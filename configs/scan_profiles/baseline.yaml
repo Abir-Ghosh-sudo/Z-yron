@@ -1,0 +1,10 @@
+name: baseline
+description: Conservative, non-destructive baseline assessment.
+defaults:
+  require_authorization: true
+  require_scope_snapshot: true
+  passive_first: true
+  human_approval_for_sensitive_actions: true
+  network_policy: restricted
+  destructive_checks: false
+  rate_limit_requests_per_second: 2

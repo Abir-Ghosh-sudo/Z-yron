@@ -1,0 +1,16 @@
+agents:
+  - commander
+  - planner
+  - recon
+  - code_audit
+  - web_security
+  - api_security
+  - identity_security
+  - business_logic
+  - cloud_security
+  - supply_chain
+  - ai_security
+  - evidence_validator
+  - remediation
+  - regression
+  - reporting

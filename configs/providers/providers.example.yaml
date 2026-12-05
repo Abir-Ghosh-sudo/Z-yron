@@ -1,0 +1,17 @@
+providers:
+  openrouter:
+    enabled: false
+    env_api_key: OPENROUTER_API_KEY
+  google_ai:
+    enabled: false
+    env_api_key: GOOGLE_AI_API_KEY
+  groq:
+    enabled: false
+    env_api_key: GROQ_API_KEY
+  cloudflare_workers_ai:
+    enabled: false
+    env_api_key: CLOUDFLARE_API_TOKEN
+  nvidia_nim:
+    enabled: false
+    env_api_key: NVIDIA_NIM_API_KEY
+# Add only verified model IDs and documented limits. Do not assume free access is unlimited.

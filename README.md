@@ -1,1 +1,71 @@
 # Z-yron
+
+**Autonomous, policy-governed security assessment platform.**
+
+Z-yron is an open-source platform for authorized security testing, combining specialist agents, deterministic scope enforcement, isolated tool execution, evidence validation and actionable reporting.
+
+> Use only against systems you own or are explicitly authorized to assess. Z-yron is designed to enforce declared scope and human approval gates; it is not a tool for unauthorized access.
+
+## Project status
+
+Early foundation scaffold — not production-ready. Security controls, integrations and agent capabilities are being implemented incrementally.
+
+## Architecture
+
+- **Web:** Next.js + TypeScript
+- **API:** Python + FastAPI + Pydantic
+- **Orchestration:** LangGraph behind typed internal interfaces
+- **Persistence:** PostgreSQL; Redis for queue/cache
+- **Model gateway:** provider adapters and capability-based routing
+- **Execution:** isolated Docker/Podman workers with network allowlists
+- **Security tools:** opt-in adapters for Semgrep, ZAP, Trivy, OSV-Scanner, Gitleaks and Bandit
+
+## Safety model
+
+1. Register a target and explicit authorization.
+2. Freeze an immutable scope snapshot before a scan.
+3. Enforce scope, tool permissions and rate limits in deterministic policy code — never delegate authorization to an LLM.
+4. Require human approval for sensitive or disruptive actions.
+5. Run tools in isolated sandboxes and retain auditable execution records.
+6. Validate evidence before reporting; distinguish confirmed findings from hypotheses.
+7. Never silently fall back to paid model APIs. Pause or queue when configured free quotas are exhausted.
+
+## Quick start
+
+Requirements: Python 3.11+, [uv](https://docs.astral.sh/uv/), Docker Compose, Node.js 20+ (web UI).
+
+```bash
+cp .env.example .env
+# Edit .env and set a strong ZYRON_SECRET_KEY and database credentials.
+docker compose up --build
+```
+
+The API health endpoint is `http://localhost:8000/health`. The web application is scaffolded under `apps/web`; frontend setup instructions will be added as it is implemented.
+
+For local Python development:
+
+```bash
+uv sync --extra dev
+uv run uvicorn zyron_api.main:app --reload --app-dir apps/api
+uv run pytest
+```
+
+## Model providers
+
+Configure only the providers you intend to use. API keys are optional and remain server-side. Free-tier availability, model IDs, rate limits and terms change; verify each provider's current official documentation before enabling it. No provider is enabled merely by adding a placeholder to `.env.example`.
+
+Initial adapter targets: OpenRouter, Google AI Studio, Groq, Cloudflare Workers AI and NVIDIA NIM. Additional providers can be added through the model gateway.
+
+## Documentation
+
+- [Architecture](docs/architecture/README.md)
+- [Agents](docs/agents/README.md)
+- [Model gateway](docs/models/README.md)
+- [Security policy](docs/security/README.md)
+- [Deployment](docs/deployment/README.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security reporting](SECURITY.md)
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
