@@ -76,6 +76,23 @@ async def get_user_for_login(email: str) -> dict[str, Any] | None:
             return await cursor.fetchone()
 
 
+async def record_failed_login(user_id: UUID) -> None:
+    """Increment failed attempts and apply a 15-minute account lock after five failures."""
+    query = """
+        UPDATE users
+        SET failed_login_count = failed_login_count + 1,
+            locked_until = CASE
+                WHEN failed_login_count + 1 >= 5 THEN NOW() + INTERVAL '15 minutes'
+                ELSE locked_until
+            END,
+            updated_at = NOW()
+        WHERE user_id = %s
+    """
+    async with await psycopg.AsyncConnection.connect(_database_url()) as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (user_id,))
+
+
 async def mark_user_login(user_id: UUID) -> None:
     """Record a successful login and clear the consecutive failure counter."""
     query = """
