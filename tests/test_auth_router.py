@@ -35,10 +35,15 @@ async def test_login_returns_access_token_for_valid_user(monkeypatch: pytest.Mon
     monkeypatch.setattr(auth_module, "mark_user_login", mark_login)
     monkeypatch.setattr(auth_module, "verify_password", lambda password, encoded: True)
     monkeypatch.setattr(auth_module, "create_access_token", lambda **kwargs: "signed-token")
+    async def issue_refresh(value: UUID):
+        assert value == user_id
+        return "refresh-token-value-which-is-long-enough"
+    monkeypatch.setattr(auth_module, "issue_refresh_token", issue_refresh)
 
     response = await login(LoginRequest(email="analyst@example.com", password="long-password"))
 
     assert response.access_token == "signed-token"
+    assert response.refresh_token == "refresh-token-value-which-is-long-enough"
     assert response.role == Role.ANALYST
     assert response.user_id == str(user_id)
     assert calls == ["login"]
