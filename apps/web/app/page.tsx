@@ -57,10 +57,13 @@ export default function Home() {
       });
       const spin = gsap.timeline({
         scrollTrigger: {
-          trigger: "#pin-windmill-wrap",
-          start: "top top",
-          end: "bottom bottom",
+          trigger: "#pin-windmill",
+          start: "50% 50%",
+          endTrigger: "#pin-windmill-wrap",
+          end: "bottom 50%",
           scrub: 1,
+          pin: true,
+          anticipatePin: 1,
         },
       });
       spin.to("#pin-windmill-svg", { rotation: 900, ease: "none" });
