@@ -7,6 +7,7 @@
 - Server-side role assignment (`owner`, `admin`, `analyst`, `viewer`).
 - Account active state, verification timestamp, lock fields and last-login timestamp.
 - Database-backed `POST /api/v1/auth/login` endpoint issuing a 15-minute JWT.
+- Five consecutive incorrect passwords trigger a 15-minute account lock; successful login clears the counter.
 
 ## Apply migration
 
@@ -25,7 +26,8 @@ Do not assign owner/admin roles based on user-supplied registration data.
 
 ## Before public deployment
 
-Add email verification, invitation flow, login rate limiting, failed-attempt tracking and
-temporary lockout, password reset, MFA, refresh-token rotation/revocation, audit events,
-and a bounded async PostgreSQL connection pool. The login route is not ready for unrestricted
-public exposure until those controls are enabled.
+Add email verification, invitation flow, IP/device-level login rate limiting, password reset,
+MFA, refresh-token rotation/revocation, audit events, and a bounded async PostgreSQL connection
+pool. Account lockout alone is not sufficient protection against credential stuffing or
+denial-of-service. The login route is not ready for unrestricted public exposure until these
+controls are enabled.
