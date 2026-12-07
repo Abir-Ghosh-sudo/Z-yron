@@ -46,18 +46,19 @@ async def login(payload: LoginRequest) -> LoginResponse:
     except ValueError:
         user = None
 
-    # Keep the response identical for unknown, disabled and incorrect-password accounts.
-    if (
-        user is None
-        or not user["is_active"]
-        or (
+    # Keep the response identical for unknown, disabled, locked and incorrect-password accounts.
+    invalid_credentials = user is None or not user["is_active"]
+    if user is not None and user["is_active"]:
+        is_locked = (
             user["locked_until"] is not None
             and user["locked_until"] > datetime.now(UTC)
         )
-        or not verify_password(payload.password, user["password_hash"])
-    ):
-        if user is not None and user["is_active"]:
+        password_matches = verify_password(payload.password, user["password_hash"])
+        if not is_locked and not password_matches:
             await record_failed_login(user["user_id"])
+        invalid_credentials = is_locked or not password_matches
+
+    if invalid_credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
