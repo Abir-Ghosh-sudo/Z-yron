@@ -107,3 +107,63 @@ async def test_active_lock_does_not_extend_on_each_attempt(monkeypatch: pytest.M
 
     assert exc.value.status_code == 401
     assert failures == []
+
+
+@pytest.mark.asyncio
+async def test_refresh_rotates_token_and_returns_new_pair(monkeypatch: pytest.MonkeyPatch) -> None:
+    user_id = UUID("00000000-0000-0000-0000-000000000123")
+
+    async def rotate(value: str):
+        assert value == "old-refresh-token-value-which-is-long-enough"
+        return user_id, "new-refresh-token-value-which-is-long-enough"
+
+    async def get_user(value: UUID):
+        assert value == user_id
+        return {"user_id": user_id, "display_name": "Analyst", "role": "analyst", "is_active": True}
+
+    monkeypatch.setattr(auth_module, "rotate_refresh_token", rotate)
+    monkeypatch.setattr(auth_module, "create_access_token", lambda **kwargs: "new-access-token")
+    from zyron_api.persistence import users as users_module
+    monkeypatch.setattr(users_module, "get_user_by_id", get_user)
+
+    response = await auth_module.refresh(
+        auth_module.RefreshRequest(
+            refresh_token="old-refresh-token-value-which-is-long-enough"
+        )
+    )
+
+    assert response.access_token == "new-access-token"
+    assert response.refresh_token == "new-refresh-token-value-which-is-long-enough"
+
+
+@pytest.mark.asyncio
+async def test_refresh_rejects_reused_or_invalid_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def rotate(value: str):
+        raise auth_module.InvalidRefreshToken("reuse")
+
+    monkeypatch.setattr(auth_module, "rotate_refresh_token", rotate)
+
+    with pytest.raises(HTTPException) as exc:
+        await auth_module.refresh(
+            auth_module.RefreshRequest(
+                refresh_token="old-refresh-token-value-which-is-long-enough"
+            )
+        )
+
+    assert exc.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_refresh_token_family(monkeypatch: pytest.MonkeyPatch) -> None:
+    revoked: list[str] = []
+
+    async def revoke(value: str):
+        revoked.append(value)
+
+    monkeypatch.setattr(auth_module, "revoke_refresh_token", revoke)
+    await auth_module.logout(
+        auth_module.LogoutRequest(
+            refresh_token="refresh-token-value-which-is-long-enough"
+        )
+    )
+    assert revoked == ["refresh-token-value-which-is-long-enough"]
