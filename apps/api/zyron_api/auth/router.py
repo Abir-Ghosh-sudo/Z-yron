@@ -5,7 +5,7 @@ exposing this endpoint to the public internet.
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
@@ -13,7 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from zyron_api.auth.rbac import Role
 from zyron_api.auth.security import create_access_token, verify_password
-from zyron_api.persistence.users import get_user_for_login, mark_user_login
+from zyron_api.persistence.users import (
+    get_user_for_login,
+    mark_user_login,
+    record_failed_login,
+)
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 
@@ -46,9 +50,14 @@ async def login(payload: LoginRequest) -> LoginResponse:
     if (
         user is None
         or not user["is_active"]
-        or user["locked_until"] is not None
+        or (
+            user["locked_until"] is not None
+            and user["locked_until"] > datetime.now(UTC)
+        )
         or not verify_password(payload.password, user["password_hash"])
     ):
+        if user is not None and user["is_active"]:
+            await record_failed_login(user["user_id"])
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
