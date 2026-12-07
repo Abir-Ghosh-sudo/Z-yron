@@ -86,7 +86,7 @@ h1 em, h2 em { font-style: normal; color: var(--accent); }
 .under-link { display: inline-flex; align-items: center; gap: 15px; border-bottom: 1px solid var(--line-strong); padding: 0 0 12px; margin-top: 22px; font-size: 11px; }
 .under-link:hover { color: var(--accent); }
 .pin-wrap { height: 220vh; position: relative; background: #0d100d; border-bottom: 1px solid var(--line); }
-.pin-stage { height: 100svh; min-height: 620px; position: sticky; top: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background-image: linear-gradient(rgba(225,235,215,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(225,235,215,.035) 1px, transparent 1px); background-size: 80px 80px; }
+.pin-stage { height: 100svh; min-height: 620px; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; background-image: linear-gradient(rgba(225,235,215,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(225,235,215,.035) 1px, transparent 1px); background-size: 80px 80px; }
 .pin-topline, .pin-bottomline { position: absolute; left: 10vw; right: 10vw; display: flex; justify-content: space-between; color: var(--muted); font: 9px var(--mono); letter-spacing: .13em; }
 .pin-topline { top: 50px; }.pin-bottomline { bottom: 43px; color: var(--dim); }
 .pin-bottomline span:last-child { color: var(--accent); }
