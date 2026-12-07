@@ -1,10 +1,14 @@
 from fastapi import FastAPI
 
+from zyron_api.providers.health import router as provider_health_router
+
 app = FastAPI(
     title="Z-yron API",
     version="0.1.0",
     description="Policy-governed security assessment API.",
 )
+
+app.include_router(provider_health_router)
 
 
 @app.get("/health", tags=["system"])
