@@ -41,6 +41,20 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
     async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(
+                """
+                INSERT INTO authorization_records (
+                    authorization_ref, authorized_by, confirmed, valid_until
+                )
+                VALUES (%s, %s, TRUE, %s)
+                ON CONFLICT (authorization_ref) DO NOTHING
+                """,
+                (
+                    snapshot.authorization.authorization_ref,
+                    snapshot.authorization.authorized_by,
+                    snapshot.authorization.valid_until,
+                ),
+            )
+            await cursor.execute(
                 query,
                 (
                     snapshot.snapshot_id,
