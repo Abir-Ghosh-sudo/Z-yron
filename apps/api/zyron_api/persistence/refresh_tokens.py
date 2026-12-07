@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID
 
 import psycopg
@@ -51,11 +51,14 @@ async def issue_refresh_token(user_id: UUID) -> str:
 async def rotate_refresh_token(raw_token: str) -> tuple[UUID, str]:
     """Atomically consume a refresh token and issue its replacement.
 
-    Reuse of a consumed token revokes the entire family, limiting replay after theft.
+    Reuse of a consumed token revokes the complete family, limiting replay after theft.
     """
     digest = _hash_token(raw_token)
     replacement = secrets.token_urlsafe(48)
     replacement_hash = _hash_token(replacement)
+    reuse_detected = False
+    result: tuple[UUID, str] | None = None
+
     async with await psycopg.AsyncConnection.connect(
         _database_url(), row_factory=dict_row
     ) as conn:
@@ -85,32 +88,44 @@ async def rotate_refresh_token(raw_token: str) -> tuple[UUID, str]:
                         """,
                         (row["family_id"],),
                     )
-                    raise InvalidRefreshToken("Refresh token reuse detected")
-
-                now = datetime.now(UTC)
-                if (
+                    await cursor.execute(
+                        """
+                        UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, NOW())
+                        WHERE family_id = %s
+                        """,
+                        (row["family_id"],),
+                    )
+                    reuse_detected = True
+                elif (
                     row["revoked_at"] is not None
                     or row["family_revoked_at"] is not None
-                    or row["expires_at"] <= now
+                    or row["expires_at"] <= datetime.now(UTC)
                 ):
                     raise InvalidRefreshToken("Expired or revoked refresh token")
+                else:
+                    await cursor.execute(
+                        """
+                        UPDATE refresh_tokens
+                        SET consumed_at = NOW(), replaced_by_hash = %s
+                        WHERE token_id = %s AND consumed_at IS NULL AND revoked_at IS NULL
+                        """,
+                        (replacement_hash, row["token_id"]),
+                    )
+                    await cursor.execute(
+                        """
+                        INSERT INTO refresh_tokens (family_id, token_hash, expires_at)
+                        VALUES (%s, %s, NOW() + (%s * INTERVAL '1 day'))
+                        """,
+                        (row["family_id"], replacement_hash, REFRESH_TOKEN_TTL_DAYS),
+                    )
+                    result = (row["user_id"], replacement)
 
-                await cursor.execute(
-                    """
-                    UPDATE refresh_tokens
-                    SET consumed_at = NOW(), replaced_by_hash = %s
-                    WHERE token_id = %s AND consumed_at IS NULL AND revoked_at IS NULL
-                    """,
-                    (replacement_hash, row["token_id"]),
-                )
-                await cursor.execute(
-                    """
-                    INSERT INTO refresh_tokens (family_id, token_hash, expires_at)
-                    VALUES (%s, %s, NOW() + (%s * INTERVAL '1 day'))
-                    """,
-                    (row["family_id"], replacement_hash, REFRESH_TOKEN_TTL_DAYS),
-                )
-                return row["user_id"], replacement
+    # Raise only after the transaction commits, so reuse-triggered revocation persists.
+    if reuse_detected:
+        raise InvalidRefreshToken("Refresh token reuse detected")
+    if result is None:
+        raise InvalidRefreshToken("Invalid refresh token")
+    return result
 
 
 async def revoke_refresh_token(raw_token: str) -> None:
