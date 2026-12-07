@@ -23,6 +23,10 @@ def _database_url() -> str:
     value = os.getenv("DATABASE_URL", "").strip()
     if not value:
         raise DatabaseNotConfigured("DATABASE_URL is not configured")
+    # psycopg expects postgresql://, while some .env templates use SQLAlchemy's
+    # postgresql+psycopg:// driver-qualified form.
+    if value.startswith("postgresql+psycopg://"):
+        value = "postgresql://" + value.removeprefix("postgresql+psycopg://")
     return value
 
 
