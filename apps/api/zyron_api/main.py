@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from zyron_api.agents.registry import list_agent_profiles
 from zyron_api.providers.health import router as provider_health_router
 
 app = FastAPI(
@@ -19,3 +20,12 @@ async def health() -> dict[str, str]:
 @app.get("/api/v1", tags=["system"])
 async def api_root() -> dict[str, str]:
     return {"service": "Z-yron", "api_version": "v1", "status": "foundation"}
+
+
+@app.get("/api/v1/agents", tags=["agents"])
+async def agents() -> dict[str, object]:
+    return {
+        "count": 18,
+        "agents": list_agent_profiles(),
+        "safety_note": "Agent metadata does not grant authorization or permit execution.",
+    }
