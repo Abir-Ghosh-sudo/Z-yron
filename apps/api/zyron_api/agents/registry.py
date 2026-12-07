@@ -29,7 +29,7 @@ AGENT_PROFILES: tuple[AgentProfile, ...] = (
     AgentProfile("cloud_security", "Cloud Security", "Review explicitly connected cloud resources and IAM posture.", ("reasoning", "tool_calling")),
     AgentProfile("code_audit", "Code Audit", "Inspect source code for security weaknesses.", ("reasoning", "code")),
     AgentProfile("supply_chain", "Supply Chain", "Review dependencies, known vulnerabilities and package provenance.", ("reasoning", "code")),
-    AgentProfile("secrets_detection", "Secrets Detection", "Identify exposed credentials without disclosing their values.", ("reasoning", "code")),
+    AgentProfile("credential_exposure", "Credential Exposure", "Identify exposed credentials without disclosing their values.", ("reasoning", "code")),
     AgentProfile("ai_security", "AI Security", "Assess AI application boundaries, prompt handling and tool permissions.", ("reasoning", "tool_calling")),
     AgentProfile("vulnerability_intel", "Vulnerability Intelligence", "Enrich findings with authoritative vulnerability intelligence.", ("reasoning", "structured_output")),
     AgentProfile("evidence_validator", "Evidence Validator", "Independently validate evidence and reduce false positives.", ("reasoning", "code", "vision")),
