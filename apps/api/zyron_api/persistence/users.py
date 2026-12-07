@@ -104,3 +104,16 @@ async def mark_user_login(user_id: UUID) -> None:
     async with await psycopg.AsyncConnection.connect(_database_url()) as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (user_id,))
+
+
+async def get_user_by_id(user_id: UUID) -> dict[str, Any] | None:
+    """Return the minimal account identity used when refreshing a session."""
+    query = """
+        SELECT user_id, display_name, role, is_active
+        FROM users
+        WHERE user_id = %s
+    """
+    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (user_id,))
+            return await cursor.fetchone()
