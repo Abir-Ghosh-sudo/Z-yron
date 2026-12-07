@@ -1,18 +1,19 @@
-"""Database-backed login endpoint.
-
-Public registration is intentionally absent. Apply gateway/IP rate limiting before
-exposing this endpoint to the public internet.
-"""
+"""Database-backed authentication endpoints."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from zyron_api.auth.rbac import Role
 from zyron_api.auth.security import create_access_token, verify_password
+from zyron_api.persistence.refresh_tokens import (
+    InvalidRefreshToken,
+    issue_refresh_token,
+    revoke_refresh_token,
+    rotate_refresh_token,
+)
 from zyron_api.persistence.users import (
     get_user_for_login,
     mark_user_login,
@@ -24,29 +25,47 @@ router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=1, max_length=1024)
 
 
-class LoginResponse(BaseModel):
+class RefreshRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    refresh_token: str = Field(min_length=32, max_length=512)
+
+
+class LogoutRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    refresh_token: str = Field(min_length=32, max_length=512)
+
+
+class TokenResponse(BaseModel):
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
     expires_in: int = 900
+    refresh_expires_in: int = 30 * 24 * 60 * 60
     user_id: str
     display_name: str
     role: Role
 
 
-@router.post("/login", response_model=LoginResponse)
-async def login(payload: LoginRequest) -> LoginResponse:
-    """Authenticate an active account and issue a short-lived access token."""
+class RefreshResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int = 900
+    refresh_expires_in: int = 30 * 24 * 60 * 60
+
+
+@router.post("/login", response_model=TokenResponse)
+async def login(payload: LoginRequest) -> TokenResponse:
+    """Authenticate an active account and issue access and refresh tokens."""
     try:
         user = await get_user_for_login(payload.email)
     except ValueError:
         user = None
 
-    # Keep the response identical for unknown, disabled, locked and incorrect-password accounts.
     invalid_credentials = user is None or not user["is_active"]
     if user is not None and user["is_active"]:
         is_locked = (
@@ -68,15 +87,51 @@ async def login(payload: LoginRequest) -> LoginResponse:
     role = Role(user["role"])
     user_id = user["user_id"]
     await mark_user_login(user_id)
-    token = create_access_token(
-        user_id=str(user_id),
-        role=role,
-        expires_in=timedelta(minutes=15),
+    access_token = create_access_token(
+        user_id=str(user_id), role=role, expires_in=timedelta(minutes=15)
     )
-    return LoginResponse(
-        access_token=token,
-        expires_in=900,
+    refresh_token = await issue_refresh_token(user_id)
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
         user_id=str(user_id),
         display_name=user["display_name"],
         role=role,
     )
+
+
+@router.post("/refresh", response_model=RefreshResponse)
+async def refresh(payload: RefreshRequest) -> RefreshResponse:
+    """Rotate a one-time refresh token and return a new token pair."""
+    try:
+        user_id, new_refresh_token = await rotate_refresh_token(payload.refresh_token)
+    except InvalidRefreshToken:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired refresh token",
+        ) from None
+
+    # Fetch current role from the account record rather than trusting refresh-token data.
+    from zyron_api.persistence.users import get_user_by_id
+
+    user = await get_user_by_id(user_id)
+    if user is None or not user["is_active"]:
+        await revoke_refresh_token(new_refresh_token)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account unavailable")
+
+    access_token = create_access_token(
+        user_id=str(user_id),
+        role=Role(user["role"]),
+        expires_in=timedelta(minutes=15),
+    )
+    return RefreshResponse(access_token=access_token, refresh_token=new_refresh_token)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(payload: LogoutRequest) -> None:
+    """Revoke the supplied refresh-token family; access tokens expire naturally."""
+    try:
+        await revoke_refresh_token(payload.refresh_token)
+    except InvalidRefreshToken:
+        # Idempotent logout: unknown tokens are treated as already logged out.
+        return
