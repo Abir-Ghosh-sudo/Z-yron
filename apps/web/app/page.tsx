@@ -1,72 +1,95 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { ReactNode } from "react";
 
-type View = "Command" | "Engagements" | "Attack surface" | "Agent runtime" | "Findings" | "Evidence" | "Reports" | "Settings";
-const navigation: { group: string; items: { name: View; icon: string }[] }[] = [
-  { group: "OPERATIONS", items: [{name:"Command",icon:"⌘"},{name:"Engagements",icon:"◈"},{name:"Attack surface",icon:"◎"}] },
-  { group: "INTELLIGENCE", items: [{name:"Agent runtime",icon:"⎇"},{name:"Findings",icon:"△"},{name:"Evidence",icon:"▤"},{name:"Reports",icon:"↗"}] },
-  { group: "CONTROL PLANE", items: [{name:"Settings",icon:"⚙"}] }
+type Tab = "Activity" | "Agents" | "Attack surface" | "Findings" | "Evidence" | "Report";
+type Agent = { id: string; name: string; domain: string; role: string };
+const agents: Agent[] = [
+  {id:"01",name:"Commander",domain:"CORE",role:"Coordinates the assessment and enforces policy gates."},
+  {id:"02",name:"Planner",domain:"PLANNING",role:"Builds a test plan from the approved scope."},
+  {id:"03",name:"Recon",domain:"RECON",role:"Maps approved assets and exposed entry points."},
+  {id:"04",name:"Web Security",domain:"WEB",role:"Assesses web application security controls."},
+  {id:"05",name:"SQL Injection",domain:"INJECTION",role:"Checks injection risks using controlled validation."},
+  {id:"06",name:"API Security",domain:"API",role:"Reviews API routes, schemas and access boundaries."},
+  {id:"07",name:"Identity & Access",domain:"IAM",role:"Reviews authentication and authorization boundaries."},
+  {id:"08",name:"Business Logic",domain:"LOGIC",role:"Looks for workflow and state-transition weaknesses."},
+  {id:"09",name:"Network Security",domain:"NETWORK",role:"Reviews explicitly scoped network exposure."},
+  {id:"10",name:"Cloud Security",domain:"CLOUD",role:"Checks cloud posture and configuration risks."},
+  {id:"11",name:"Code Audit",domain:"SAST",role:"Reviews source code for security defects."},
+  {id:"12",name:"Supply Chain",domain:"SCA",role:"Inspects dependency and package risks."},
+  {id:"13",name:"Credential Exposure",domain:"SECRETS",role:"Identifies exposed credentials in approved sources."},
+  {id:"14",name:"AI Security",domain:"AI",role:"Assesses LLM and AI application attack surfaces."},
+  {id:"15",name:"Vulnerability Intel",domain:"INTEL",role:"Correlates observations with vulnerability intelligence."},
+  {id:"16",name:"Evidence Validator",domain:"VERIFY",role:"Independently validates evidence before confirmation."},
+  {id:"17",name:"Remediation",domain:"FIX",role:"Produces actionable remediation guidance."},
+  {id:"18",name:"Regression",domain:"RETEST",role:"Verifies fixes after an approved retest."},
 ];
-const agents = [
-  ["01","Commander","Orchestration","CORE"],["02","Planner","Test planning","PLAN"],["03","Recon","Asset discovery","RECON"],
-  ["04","Web security","Application testing","WEB"],["05","SQL injection","Injection checks","SQL"],["06","API security","API assessment","API"],
-  ["07","Identity & access","Auth boundaries","IAM"],["08","Business logic","Workflow testing","BIZ"],["09","Network security","Network exposure","NET"],
-  ["10","Cloud security","Cloud posture","CLOUD"],["11","Code audit","Static analysis","SAST"],["12","Supply chain","Dependency risk","SCA"],
-  ["13","Credential exposure","Secret detection","SECRETS"],["14","AI security","LLM attack surface","AI"],["15","Vulnerability intel","CVE context","INTEL"],
-  ["16","Evidence validator","Independent verification","PROOF"],["17","Remediation","Fix guidance","FIX"],["18","Regression","Retest validation","TEST"]
-];
-const targets=[["portal.acme-lab.test","Web application","Approved"],["api.acme-lab.test","REST API","Approved"],["staging.acme-lab.test","Staging application","Review required"]];
-const sampleFindings=[["ZY-0248","Missing content security policy","portal.acme-lab.test","Medium","Needs review"],["ZY-0247","Overly permissive CORS policy","api.acme-lab.test","High","Validated"],["ZY-0246","Outdated client dependency","staging.acme-lab.test","Low","Validated"]];
-function Icon({children}:{children:ReactNode}){return <span className="glyph" aria-hidden="true">{children}</span>}
-function Pill({children,tone="muted"}:{children:ReactNode;tone?:string}){return <span className={"pill "+tone}><i/>{children}</span>}
-function Panel({children,className=""}:{children:ReactNode;className?:string}){return <section className={"panel "+className}>{children}</section>}
-function PageTitle({kicker,title,description,action}:{kicker:string;title:string;description:string;action?:ReactNode}){return <div className="page-title"><div><div className="kicker">{kicker}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>}
-function DataTable({headers,rows}:{headers:string[];rows:string[][]}){return <div className="table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{j===0?<b>{v}</b>:j===row.length-1?<Pill tone={v==="High"?"danger":v==="Medium"?"warning":v==="Low"?"info":v==="Approved"||v==="Validated"?"success":"muted"}>{v}</Pill>:v}</td>)}</tr>)}</tbody></table></div>}
-export default function Home(){
- const [view,setView]=useState<View>("Command");
- const [mobile,setMobile]=useState(false);
- const [query,setQuery]=useState("");
- const [modal,setModal]=useState(false);
- const [target,setTarget]=useState("");
- const [authorized,setAuthorized]=useState(false);
- const [draft,setDraft]=useState(false);
- const [drafts,setDrafts]=useState<string[]>([]);
- const visibleNav=useMemo(()=>navigation.map(g=>({...g,items:g.items.filter(x=>x.name.toLowerCase().includes(query.toLowerCase()))})).filter(g=>g.items.length),[query]);
- const newEngagement=<button className="button primary" onClick={()=>{setModal(true);setDraft(false);setTarget("");setAuthorized(false)}}><span>＋</span> New engagement</button>;
- const title=(kicker:string,name:string,description:string,action?:ReactNode)=><PageTitle kicker={kicker} title={name} description={description} action={action}/>;
- return <main className="app-shell">
-  <aside className={"sidebar "+(mobile?"open":"")}>
-   <button className="brand" onClick={()=>setView("Command")}><span className="brand-symbol">Z</span><span className="brand-word">Z-YRON<small>AUTONOMOUS SECURITY</small></span></button>
-   <div className="workspace-switch"><span className="workspace-icon">A</span><span><b>Acme Security Lab</b><small>Private workspace</small></span><span className="chevron">⌄</span></div>
-   <div className="nav-filter"><span>⌕</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Find a workspace view"/><kbd>⌘ K</kbd></div>
-   <nav>{visibleNav.map(group=><div className="nav-group" key={group.group}><label>{group.group}</label>{group.items.map(item=><button key={item.name} className={"nav-item "+(view===item.name?"selected":"")} onClick={()=>{setView(item.name);setMobile(false)}}><Icon>{item.icon}</Icon>{item.name}{item.name==="Findings"&&<span className="nav-count">14</span>}</button>)}</div>)}</nav>
-   <div className="sidebar-bottom"><div className="policy-state"><span className="policy-icon">◈</span><span><b>Policy enforcement</b><small>Scope locked · execution gated</small></span><Pill tone="success">ON</Pill></div><div className="user-row"><span className="user-avatar">AG</span><span><b>Workspace owner</b><small>Local session</small></span><span className="more">···</span></div></div>
-  </aside>
-  {mobile&&<button className="scrim" onClick={()=>setMobile(false)} aria-label="Close navigation"/>}
-  <section className="main-area">
-   <header className="topbar"><div className="top-left"><button className="mobile-menu" onClick={()=>setMobile(true)}>☰</button><span className="breadcrumb">Z-YRON <i>/</i> <b>{view.toUpperCase()}</b></span></div><div className="top-right"><span className="environment"><i/> LOCAL INSTANCE</span><button className="icon-button" aria-label="Notifications">♧</button><span className="top-avatar">AG</span></div></header>
-   <div className="page-content">
-    {view==="Command"&&<>
-     {title("SECURITY OPERATIONS / COMMAND CENTER","Engagement command","Orchestrate authorized assessments, inspect agent activity and validate security evidence.",newEngagement)}
-     <div className="command-banner"><div className="banner-orbit"><span> Z </span><i/><b/></div><div className="banner-copy"><div className="banner-label"><span/> COMMAND PLANE <span className="divider-dot">/</span> STANDBY</div><h2>Ready when your scope is.</h2><p>No assessment is currently running. Create an engagement with a verified authorization declaration to prepare a scoped workflow.</p><button className="button banner-button" onClick={()=>setModal(true)}>Configure an engagement <span>↗</span></button></div><div className="banner-side"><small>EXECUTION STATE</small><b>STANDBY</b><small>POLICY ENGINE</small><b className="green-text">ENFORCING</b></div></div>
-     <div className="section-heading"><div><span className="kicker">OPERATIONAL SNAPSHOT</span><h2>Workspace telemetry</h2></div><span className="data-note">ILLUSTRATIVE DATASET · NOT LIVE</span></div>
-     <div className="stat-grid"><Panel className="stat"><label>ENGAGEMENTS</label><strong>12</strong><small><span className="positive">＋ 3</span> this week</small><span className="stat-icon">◈</span></Panel><Panel className="stat"><label>ATTACK SURFACE</label><strong>28</strong><small>4 awaiting scope review</small><span className="stat-icon">◎</span></Panel><Panel className="stat"><label>OPEN FINDINGS</label><strong>14</strong><small><span className="negative">2 high</span> severity</small><span className="stat-icon">△</span></Panel><Panel className="stat"><label>AGENT PROFILES</label><strong>18</strong><small>Registry · execution gated</small><span className="stat-icon">⎇</span></Panel></div>
-     <div className="command-grid"><Panel className="agent-panel"><div className="panel-heading"><div><span className="kicker">MULTI-AGENT ORCHESTRATION</span><h2>Agent topology</h2><p>Specialist roles coordinated by the Commander agent.</p></div><button className="text-button" onClick={()=>setView("Agent runtime")}>Open runtime ↗</button></div><div className="topology"><div className="topology-core"><span>CORE</span><b>Commander</b><small>Policy-aware orchestration</small></div><div className="topology-branches"><div className="branch-line"/>{[["DISCOVER","Recon · Planner"],["ASSESS","Web · API · SQL"],["VERIFY","Evidence validator"],["IMPROVE","Remediation · Regression"]].map((x,i)=><div className="topology-node" key={x[0]}><span className="node-index">0{i+1}</span><span><b>{x[0]}</b><small>{x[1]}</small></span><Pill>REGISTERED</Pill></div>)}</div></div><div className="panel-footnote">Role registry preview · No agent tasks are executing</div></Panel>
-      <Panel className="activity-panel"><div className="panel-heading"><div><span className="kicker">RUNTIME STREAM</span><h2>Execution activity</h2><p>Live agent events will appear here.</p></div><Pill tone="warning">IDLE</Pill></div><div className="empty-stream"><span className="stream-pulse">⌁</span><b>Awaiting an engagement</b><small>Agent output, tool calls and policy decisions<br/>will be streamed into this panel.</small></div><div className="stream-footer"><span>EVENT BUS</span><b>NOT CONNECTED</b></div></Panel></div>
-     <div className="bottom-grid"><Panel><div className="panel-heading"><div><span className="kicker">SCOPE REGISTER</span><h2>Authorized attack surface</h2></div><button className="text-button" onClick={()=>setView("Attack surface")}>View inventory ↗</button></div><DataTable headers={["TARGET","ASSET TYPE","AUTHORIZATION"]} rows={targets}/></Panel><Panel><div className="panel-heading"><div><span className="kicker">VALIDATION QUEUE</span><h2>Recent findings</h2></div><button className="text-button" onClick={()=>setView("Findings")}>All findings ↗</button></div><DataTable headers={["ISSUE","SEVERITY","STATE"]} rows={sampleFindings.map(x=>[x[1],x[3],x[4]])}/></Panel></div>
-    </>}
-    {view==="Engagements"&&<>{title("OPERATIONS / ENGAGEMENTS","Engagements","Manage authorized security assessments and their execution lifecycle.",newEngagement)}<div className="callout"><b>Authorization is mandatory.</b><span>Every engagement must have an explicit owner-approved scope. Drafts created here are local previews only.</span></div><Panel><div className="panel-heading"><div><span className="kicker">ENGAGEMENT REGISTER</span><h2>Assessment history</h2></div><Pill>PREVIEW DATA</Pill></div><DataTable headers={["ENGAGEMENT","TARGET","TYPE","UPDATED","STATE"]} rows={[["Production perimeter review","portal.acme-lab.test","Web application","Today · 09:42","Completed"],["API security baseline","api.acme-lab.test","API","Yesterday · 16:18","In review"],...drafts.map((x,i)=>["Local draft "+(i+1),x,"Unconfigured","Just now","Draft"])]}/></Panel></>}
-    {view==="Attack surface"&&<>{title("OPERATIONS / ASSET INTELLIGENCE","Attack surface","Inventory targets, ownership and authorization boundaries.")}<div className="callout"><b>Scope-aware by design.</b><span>Assets are not testable until authorization is verified and a scope snapshot is accepted.</span></div><Panel><div className="panel-heading"><div><span className="kicker">REGISTERED ASSETS</span><h2>Target inventory</h2></div><Pill>PREVIEW DATA</Pill></div><DataTable headers={["TARGET","ASSET CLASS","AUTHORIZATION","SCOPE"]} rows={targets.map(x=>[x[0],x[1],x[2],"Not scanned"])}/></Panel></>}
-    {view==="Agent runtime"&&<>{title("INTELLIGENCE / ORCHESTRATION","Agent runtime","Inspect the specialist registry and the responsibilities assigned to each agent.")}<div className="callout"><b>Registry only — execution disabled.</b><span>These profiles describe intended responsibilities. No tools, credentials or live agent workers are exposed by this view.</span></div><div className="agent-grid">{agents.map(a=><Panel className="agent-card" key={a[0]}><div className="agent-card-top"><span>{a[0]} / AGENT</span><Pill>{a[3]}</Pill></div><div className="agent-glyph">⌘</div><h3>{a[1]}</h3><p>{a[2]}</p><div className="agent-card-bottom"><span>ROLE REGISTERED</span><span>◌ STANDBY</span></div></Panel>)}</div></>}
-    {view==="Findings"&&<>{title("INTELLIGENCE / VULNERABILITY MANAGEMENT","Findings","Triage issues, review validation state and track remediation.")}<div className="callout"><b>Evidence before certainty.</b><span>Sample records are illustrative. Findings must be independently validated before being marked confirmed.</span></div><Panel><div className="panel-heading"><div><span className="kicker">FINDING REGISTER</span><h2>Security observations</h2></div><Pill>DEMO DATA</Pill></div><DataTable headers={["ID","OBSERVATION","AFFECTED ASSET","SEVERITY","VALIDATION"]} rows={sampleFindings}/></Panel></>}
-    {view==="Evidence"&&<>{title("INTELLIGENCE / PROOF","Evidence vault","A traceable record of observations, requests, responses and validation artifacts.")}<Panel className="empty-state"><span>▤</span><h2>No evidence artifacts yet</h2><p>Evidence will be attached to findings after an authorized assessment has run and its observations have been validated.</p><Pill>AWAITING FIRST ENGAGEMENT</Pill></Panel></>}
-    {view==="Reports"&&<>{title("INTELLIGENCE / OUTPUTS","Reports","Generate evidence-led technical and executive assessment outputs.")}<Panel className="empty-state"><span>↗</span><h2>No reports generated</h2><p>Reports become available when an assessment has completed validation and remediation review.</p><Pill>NO OUTPUTS</Pill></Panel></>}
-    {view==="Settings"&&<>{title("CONTROL PLANE / CONFIGURATION","Platform settings","Workspace identity, integrations and security governance.")}<div className="settings-grid"><Panel><span className="kicker">WORKSPACE</span><h2>Environment</h2><label>Workspace name</label><input readOnly value="Acme Security Lab"/><label>Runtime</label><input readOnly value="Local development"/></Panel><Panel><span className="kicker">GOVERNANCE</span><h2>Security controls</h2>{["Authorization declaration required","Immutable scope snapshot","Policy engine enforcement","Audit event trail","Destructive testing disabled by default"].map(x=><div className="setting-row" key={x}><span>{x}</span><Pill tone="success">ENFORCED</Pill></div>)}</Panel></div></>}
-    <footer className="app-footer"><span>Z-YRON <i>·</i> AUTONOMOUS SECURITY PLATFORM</span><span>LOCAL PREVIEW BUILD <i>·</i> v0.1.0</span></footer>
-   </div>
-  </section>
-  {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false)}}><section className="modal"><div className="modal-top"><span className="kicker">NEW ENGAGEMENT / SCOPE SETUP</span><button onClick={()=>setModal(false)}>×</button></div>{draft?<><div className="modal-check">✓</div><h2>Draft prepared</h2><p>This is a local UI draft only. It has not been persisted, sent to the API or executed.</p><code>{target}</code><button className="button primary full" onClick={()=>setModal(false)}>Close</button></>:<><h2>Define the authorized target.</h2><p>Start with one origin. Production execution will require a verified authorization record and backend scope validation.</p><label className="field-label">TARGET ORIGIN</label><input className="target-input" placeholder="https://app.example.com" value={target} onChange={e=>setTarget(e.target.value)}/><label className="authorization-check"><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/><span>I own this target or have explicit written permission to assess it.</span></label><div className="modal-warning">◈ <span>Safe preview only. Creating this draft does not initiate network activity.</span></div><button className="button primary full" disabled={!/^https?:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(target.trim())||!authorized} onClick={()=>{setDrafts(old=>[...old,target.trim()]);setDraft(true)}}>Prepare local draft <span>→</span></button></>}</section></div>}
- </main>;
+const tabs: Tab[] = ["Activity","Agents","Attack surface","Findings","Evidence","Report"];
+function Mark({children}:{children:React.ReactNode}) { return <span className="mark">{children}</span>; }
+function Status({children,tone="neutral"}:{children:React.ReactNode;tone?:string}) { return <span className={"status "+tone}><i/>{children}</span>; }
+export default function Home() {
+  const [tab,setTab] = useState<Tab>("Activity");
+  const [modal,setModal] = useState(false);
+  const [target,setTarget] = useState("");
+  const [name,setName] = useState("");
+  const [authorized,setAuthorized] = useState(false);
+  const [draft,setDraft] = useState<{name:string;target:string}|null>(null);
+  const [agentQuery,setAgentQuery] = useState("");
+  const [mobileNav,setMobileNav] = useState(false);
+  const filteredAgents = useMemo(()=>agents.filter(a=>(a.name+" "+a.domain+" "+a.role).toLowerCase().includes(agentQuery.toLowerCase())),[agentQuery]);
+  const validTarget = /^https?:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(target.trim());
+  const createDraft = () => { if(validTarget && authorized){setDraft({name:name.trim()||"Untitled assessment",target:target.trim()});setModal(false);setTab("Activity");setTarget("");setName("");setAuthorized(false);} };
+  return <main className="shell">
+    <aside className={"sidebar "+(mobileNav?"show":"")}>
+      <button className="brand" onClick={()=>setTab("Activity")}><span className="brand-emblem">Z</span><span><b>Z-YRON</b><small>OMNI CYBERSECURITY</small></span></button>
+      <div className="workspace"><span className="workspace-mark">⌘</span><span><b>Security workspace</b><small>Local instance</small></span><span className="workspace-caret">⌄</span></div>
+      <button className="new-assessment" onClick={()=>setModal(true)}><span>＋</span> New assessment <kbd>⌘ N</kbd></button>
+      <div className="nav-label">WORKSPACE</div>
+      <nav>
+        <button className="nav-link active" onClick={()=>{setTab("Activity");setMobileNav(false)}}><Mark>◫</Mark> Assessment workspace</button>
+        <button className="nav-link" onClick={()=>{setTab("Attack surface");setMobileNav(false)}}><Mark>◎</Mark> Attack surface</button>
+        <button className="nav-link" onClick={()=>{setTab("Agents");setMobileNav(false)}}><Mark>⎇</Mark> Agent team <span className="nav-meta">18</span></button>
+        <button className="nav-link" onClick={()=>{setTab("Findings");setMobileNav(false)}}><Mark>△</Mark> Findings</button>
+        <button className="nav-link" onClick={()=>{setTab("Evidence");setMobileNav(false)}}><Mark>▤</Mark> Evidence</button>
+        <button className="nav-link" onClick={()=>{setTab("Report");setMobileNav(false)}}><Mark>↗</Mark> Reports</button>
+      </nav>
+      <div className="sidebar-bottom">
+        <div className="policy-card"><div className="policy-head"><span>◈</span><b>Policy guard</b><Status tone="good">ENABLED</Status></div><p>Scope checks are required before any assessment can execute.</p></div>
+        <div className="profile"><span className="avatar">AG</span><span><b>Workspace owner</b><small>Local development</small></span><span className="dots">···</span></div>
+      </div>
+    </aside>
+    {mobileNav&&<button className="scrim" onClick={()=>setMobileNav(false)} aria-label="Close navigation"/>}
+    <section className="main">
+      <header className="topbar"><div className="crumbs"><button className="menu-toggle" onClick={()=>setMobileNav(true)}>☰</button><span>Z-YRON</span><i>/</i><b>ASSESSMENT WORKSPACE</b></div><div className="top-actions"><span className="instance"><i/> LOCAL INSTANCE</span><span className="avatar small">AG</span></div></header>
+      <div className="content">
+        <div className="workspace-heading"><div><div className="eyebrow">OMNI SECURITY OPERATIONS <span>/</span> ASSESSMENT</div><h1>{draft?.name || "Assessment workspace"}</h1><p>{draft ? "A local draft is ready for backend integration. No network activity has started." : "Create an authorized assessment to coordinate the Z-yron specialist agent team."}</p></div><button className="button primary" onClick={()=>setModal(true)}>＋ New assessment</button></div>
+        <section className="assessment-bar">
+          <div className="assessment-identity"><span className="target-icon">◎</span><div><small>ASSESSMENT TARGET</small><b>{draft?.target || "No target selected"}</b></div></div>
+          <div className="assessment-divider"/>
+          <div className="assessment-meta"><small>EXECUTION</small><Status tone="warn">NOT STARTED</Status></div>
+          <div className="assessment-meta"><small>AUTHORIZATION</small><Status tone={draft?"good":"neutral"}>{draft?"DECLARED LOCALLY":"REQUIRED"}</Status></div>
+          <div className="assessment-meta"><small>RUNTIME</small><Status>NOT CONNECTED</Status></div>
+          <button className="quiet-button" onClick={()=>setModal(true)}>Configure scope ↗</button>
+        </section>
+        <div className="tabs" role="tablist">{tabs.map(t=><button key={t} role="tab" aria-selected={tab===t} className={tab===t?"tab selected":"tab"} onClick={()=>setTab(t)}>{t}{t==="Agents"&&<span>18</span>}</button>)}</div>
+        {tab==="Activity"&&<div className="activity-layout">
+          <section className="panel execution-panel"><div className="panel-title"><div><div className="eyebrow">ASSESSMENT EXECUTION</div><h2>Run activity</h2></div><Status tone="warn">IDLE</Status></div>
+            <div className="run-empty"><div className="empty-orbit"><span>⌁</span><i/></div><h3>{draft?"Draft prepared — awaiting API connection":"No assessment running"}</h3><p>{draft?"The target and authorization declaration are stored only in this browser session. Connect the API before creating a real assessment.":"Once an assessment is created through the secured API, agent events, tool calls and policy decisions will stream here."}</p><button className="button outline" onClick={()=>setModal(true)}>{draft?"Review assessment scope":"Create an assessment"} <span>→</span></button></div>
+            <div className="terminal"><div className="terminal-top"><div><i/><i/><i/></div><span>EXECUTION CONSOLE</span><span className="terminal-state">NO WORKER CONNECTED</span></div><div className="terminal-body"><p><span className="prompt">zyron</span> <span className="terminal-muted">/ workspace</span> <span className="terminal-muted">›</span></p><p className="terminal-muted">Waiting for an authorized assessment run...</p><p><span className="cursor"/> </p></div></div>
+          </section>
+          <aside className="right-rail">
+            <section className="panel"><div className="panel-title"><div><div className="eyebrow">ORCHESTRATION</div><h2>Specialist team</h2></div><button className="quiet-button" onClick={()=>setTab("Agents")}>View all ↗</button></div><div className="agent-preview">{agents.slice(0,7).map((a,i)=><div className="agent-row" key={a.id}><span className="agent-avatar">{a.id}</span><span><b>{a.name}</b><small>{a.domain}</small></span><Status>{i===0?"STANDBY":"REGISTERED"}</Status></div>)}</div><div className="panel-foot">18 specialist profiles · execution not connected</div></section>
+            <section className="panel scope-panel"><div className="panel-title"><div><div className="eyebrow">SCOPE & GOVERNANCE</div><h2>Authorization boundary</h2></div><span className="scope-symbol">◈</span></div><div className="scope-line"><span>Target origin</span><b>{draft?.target||"Not configured"}</b></div><div className="scope-line"><span>Scope snapshot</span><b>{draft?"Not persisted":"Not created"}</b></div><div className="scope-line"><span>Destructive tests</span><b className="safe">Disabled by default</b></div><button className="scope-action" onClick={()=>setModal(true)}>Configure authorization <span>↗</span></button></section>
+          </aside>
+        </div>}
+        {tab==="Agents"&&<section className="panel full-panel"><div className="panel-title"><div><div className="eyebrow">OMNI AGENT ORCHESTRATION</div><h2>Specialist registry</h2><p>Role definitions for the Z-yron security team. These are registered profiles, not running workers.</p></div><Status>18 PROFILES</Status></div><input className="search-input" value={agentQuery} onChange={e=>setAgentQuery(e.target.value)} placeholder="Search agents, domains or responsibilities..."/><div className="agent-grid">{filteredAgents.map(a=><article className="agent-card" key={a.id}><div className="agent-card-top"><span>{a.id} / SPECIALIST</span><Status>{a.domain}</Status></div><h3>{a.name}</h3><p>{a.role}</p><div className="agent-card-bottom"><span>PROFILE REGISTERED</span><span>◌ STANDBY</span></div></article>)}</div></section>}
+        {tab==="Attack surface"&&<section className="panel empty-panel"><span className="large-icon">◎</span><div className="eyebrow">ASSET DISCOVERY</div><h2>No assets in scope</h2><p>Approved domains, API endpoints, repositories and infrastructure assets will appear here after an authorized assessment is created and discovery is connected.</p><button className="button outline" onClick={()=>setModal(true)}>Configure target →</button></section>}
+        {tab==="Findings"&&<section className="panel empty-panel"><span className="large-icon">△</span><div className="eyebrow">VULNERABILITY INTELLIGENCE</div><h2>No findings recorded</h2><p>Validated security observations will appear with severity, affected asset, reproducible evidence and remediation guidance. No sample vulnerabilities are presented as real results.</p></section>}
+        {tab==="Evidence"&&<section className="panel empty-panel"><span className="large-icon">▤</span><div className="eyebrow">EVIDENCE VAULT</div><h2>Evidence will live here</h2><p>Request and response captures, reproduction steps, validation notes and integrity metadata will be linked to individual findings.</p></section>}
+        {tab==="Report"&&<section className="panel empty-panel"><span className="large-icon">↗</span><div className="eyebrow">ASSESSMENT OUTPUT</div><h2>No report generated</h2><p>Technical and executive reports become available after assessment execution, evidence validation and remediation review.</p></section>}
+        <footer className="footer"><span>Z-YRON <i>·</i> OMNI AI CYBERSECURITY PLATFORM</span><span>UI PREVIEW <i>·</i> API NOT CONNECTED</span></footer>
+      </div>
+    </section>
+    {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false)}}><section className="modal"><div className="modal-head"><div className="eyebrow">NEW ASSESSMENT / AUTHORIZATION</div><button onClick={()=>setModal(false)} aria-label="Close">×</button></div><h2>Define your assessment.</h2><p>Register one authorized target origin. This UI preview does not submit requests or start a scan.</p><label>ASSESSMENT NAME</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Web application security review"/><label>TARGET ORIGIN</label><input value={target} onChange={e=>setTarget(e.target.value)} placeholder="https://app.example.com"/><label className="authorization"><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/><span>I own this target or have explicit written permission to assess it.</span></label><div className="modal-note">◈ <span>Safe preview only. No DNS lookup, HTTP request, agent execution or scan will occur.</span></div><button className="button primary submit" disabled={!validTarget||!authorized} onClick={createDraft}>Prepare local assessment draft <span>→</span></button></section></div>}
+  </main>;
 }
