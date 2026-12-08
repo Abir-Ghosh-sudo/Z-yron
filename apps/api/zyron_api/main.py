@@ -4,6 +4,7 @@ from zyron_api.agents.registry import list_agent_profiles
 from zyron_api.auth.router import router as auth_router
 from zyron_api.providers.health import router as provider_health_router
 from zyron_api.scopes.router import router as scopes_router
+from zyron_api.scans.router import router as scans_router
 
 app = FastAPI(
     title="Z-yron API",
@@ -14,6 +15,7 @@ app = FastAPI(
 app.include_router(provider_health_router)
 app.include_router(auth_router)
 app.include_router(scopes_router)
+app.include_router(scans_router)
 
 
 @app.get("/health", tags=["system"])
