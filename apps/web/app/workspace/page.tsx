@@ -33,12 +33,46 @@ export default function Home() {
   const [target,setTarget] = useState("");
   const [name,setName] = useState("");
   const [authorized,setAuthorized] = useState(false);
-  const [draft,setDraft] = useState<{name:string;target:string}|null>(null);
+  const [draft,setDraft] = useState<{name:string;target:string;scopeId:string;scanId:string;status:string}|null>(null);
+  const [apiToken,setApiToken] = useState("");
+  const [apiBase,setApiBase] = useState("http://localhost:8000");
+  const [authorizationRef,setAuthorizationRef] = useState("");
+  const [authorizedBy,setAuthorizedBy] = useState("");
+  const [validUntil,setValidUntil] = useState(()=>new Date(Date.now()+24*60*60*1000).toISOString().slice(0,16));
+  const [submitting,setSubmitting] = useState(false);
+  const [apiError,setApiError] = useState("");
   const [agentQuery,setAgentQuery] = useState("");
   const [mobileNav,setMobileNav] = useState(false);
   const filteredAgents = useMemo(()=>agents.filter(a=>(a.name+" "+a.domain+" "+a.role).toLowerCase().includes(agentQuery.toLowerCase())),[agentQuery]);
   const validTarget = /^https?:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(target.trim());
-  const createDraft = () => { if(validTarget && authorized){setDraft({name:name.trim()||"Untitled assessment",target:target.trim()});setModal(false);setTab("Activity");setTarget("");setName("");setAuthorized(false);} };
+  const createDraft = async () => {
+    if(!validTarget || !authorized || !apiToken.trim() || !authorizationRef.trim() || !authorizedBy.trim() || !validUntil) return;
+    setSubmitting(true); setApiError("");
+    try {
+      const headers = {"Content-Type":"application/json","Authorization":"Bearer "+apiToken.trim()};
+      const base = apiBase.replace(/\\/$/,"");
+      const scopeResponse = await fetch(base+"/api/v1/scopes", {
+        method:"POST", headers,
+        body:JSON.stringify({
+          authorization:{authorization_ref:authorizationRef.trim(),authorized_by:authorizedBy.trim(),confirmed:true,valid_until:new Date(validUntil).toISOString()},
+          targets:[{origin:target.trim(),allow_subdomains:false}],
+          allowed_test_categories:["web","api","authentication"],
+          request_rate_per_minute:10
+        })
+      });
+      const scopeData = await scopeResponse.json();
+      if(!scopeResponse.ok) throw new Error(scopeData.detail || "Could not create authorized scope");
+      const scanResponse = await fetch(base+"/api/v1/scans", {
+        method:"POST", headers,
+        body:JSON.stringify({scope_snapshot_id:scopeData.snapshot_id})
+      });
+      const scanData = await scanResponse.json();
+      if(!scanResponse.ok) throw new Error(scanData.detail || "Scope saved, but assessment could not be queued");
+      setDraft({name:name.trim()||"Untitled assessment",target:target.trim(),scopeId:scopeData.snapshot_id,scanId:scanData.scan_id,status:scanData.status});
+      setModal(false);setTab("Activity");setTarget("");setName("");setAuthorized(false);
+    } catch(error) { setApiError(error instanceof Error?error.message:"API request failed"); }
+    finally { setSubmitting(false); }
+  };
   return <main className="shell">
     <aside className={"sidebar "+(mobileNav?"show":"")}>
       <button className="brand" onClick={()=>setTab("Activity")}><span className="brand-emblem">Z</span><span><b>Z-YRON</b><small>OMNI CYBERSECURITY</small></span></button>
@@ -62,24 +96,24 @@ export default function Home() {
     <section className="main">
       <header className="topbar"><div className="crumbs"><button className="menu-toggle" onClick={()=>setMobileNav(true)}>☰</button><span>Z-YRON</span><i>/</i><b>ASSESSMENT WORKSPACE</b></div><div className="top-actions"><span className="instance"><i/> LOCAL INSTANCE</span><span className="avatar small">AG</span></div></header>
       <div className="content">
-        <div className="workspace-heading"><div><div className="eyebrow">OMNI SECURITY OPERATIONS <span>/</span> ASSESSMENT</div><h1>{draft?.name || "Assessment workspace"}</h1><p>{draft ? "A local draft is ready for backend integration. No network activity has started." : "Create an authorized assessment to coordinate the Z-yron specialist agent team."}</p></div><button className="button primary" onClick={()=>setModal(true)}>＋ New assessment</button></div>
+        <div className="workspace-heading"><div><div className="eyebrow">OMNI SECURITY OPERATIONS <span>/</span> ASSESSMENT</div><h1>{draft?.name || "Assessment workspace"}</h1><p>{draft ? "Assessment record created and queued. Worker execution is not connected yet." : "Create an authorized assessment to coordinate the Z-yron specialist agent team."}</p></div><button className="button primary" onClick={()=>setModal(true)}>＋ New assessment</button></div>
         <section className="assessment-bar">
           <div className="assessment-identity"><span className="target-icon">◎</span><div><small>ASSESSMENT TARGET</small><b>{draft?.target || "No target selected"}</b></div></div>
           <div className="assessment-divider"/>
           <div className="assessment-meta"><small>EXECUTION</small><Status tone="warn">NOT STARTED</Status></div>
-          <div className="assessment-meta"><small>AUTHORIZATION</small><Status tone={draft?"good":"neutral"}>{draft?"DECLARED LOCALLY":"REQUIRED"}</Status></div>
+          <div className="assessment-meta"><small>AUTHORIZATION</small><Status tone={draft?"good":"neutral"}>{draft?"PERSISTED":"REQUIRED"}</Status></div>
           <div className="assessment-meta"><small>RUNTIME</small><Status>NOT CONNECTED</Status></div>
           <button className="quiet-button" onClick={()=>setModal(true)}>Configure scope ↗</button>
         </section>
         <div className="tabs" role="tablist">{tabs.map(t=><button key={t} role="tab" aria-selected={tab===t} className={tab===t?"tab selected":"tab"} onClick={()=>setTab(t)}>{t}{t==="Agents"&&<span>18</span>}</button>)}</div>
         {tab==="Activity"&&<div className="activity-layout">
           <section className="panel execution-panel"><div className="panel-title"><div><div className="eyebrow">ASSESSMENT EXECUTION</div><h2>Run activity</h2></div><Status tone="warn">IDLE</Status></div>
-            <div className="run-empty"><div className="empty-orbit"><span>⌁</span><i/></div><h3>{draft?"Draft prepared — awaiting API connection":"No assessment running"}</h3><p>{draft?"The target and authorization declaration are stored only in this browser session. Connect the API before creating a real assessment.":"Once an assessment is created through the secured API, agent events, tool calls and policy decisions will stream here."}</p><button className="button outline" onClick={()=>setModal(true)}>{draft?"Review assessment scope":"Create an assessment"} <span>→</span></button></div>
+            <div className="run-empty"><div className="empty-orbit"><span>⌁</span><i/></div><h3>{draft?`Assessment ${draft.scanId.slice(0,8)} queued`:"No assessment running"}</h3><p>{draft?`Immutable scope ${draft.scopeId} is persisted. Queue status: ${draft.status}. No worker has started.`:"Create an authorized assessment to persist its scope and add a queued assessment record."}</p><button className="button outline" onClick={()=>setModal(true)}>{draft?"Review assessment scope":"Create an assessment"} <span>→</span></button></div>
             <div className="terminal"><div className="terminal-top"><div><i/><i/><i/></div><span>EXECUTION CONSOLE</span><span className="terminal-state">NO WORKER CONNECTED</span></div><div className="terminal-body"><p><span className="prompt">zyron</span> <span className="terminal-muted">/ workspace</span> <span className="terminal-muted">›</span></p><p className="terminal-muted">Waiting for an authorized assessment run...</p><p><span className="cursor"/> </p></div></div>
           </section>
           <aside className="right-rail">
             <section className="panel"><div className="panel-title"><div><div className="eyebrow">ORCHESTRATION</div><h2>Specialist team</h2></div><button className="quiet-button" onClick={()=>setTab("Agents")}>View all ↗</button></div><div className="agent-preview">{agents.slice(0,7).map((a,i)=><div className="agent-row" key={a.id}><span className="agent-avatar">{a.id}</span><span><b>{a.name}</b><small>{a.domain}</small></span><Status>{i===0?"STANDBY":"REGISTERED"}</Status></div>)}</div><div className="panel-foot">18 specialist profiles · execution not connected</div></section>
-            <section className="panel scope-panel"><div className="panel-title"><div><div className="eyebrow">SCOPE & GOVERNANCE</div><h2>Authorization boundary</h2></div><span className="scope-symbol">◈</span></div><div className="scope-line"><span>Target origin</span><b>{draft?.target||"Not configured"}</b></div><div className="scope-line"><span>Scope snapshot</span><b>{draft?"Not persisted":"Not created"}</b></div><div className="scope-line"><span>Destructive tests</span><b className="safe">Disabled by default</b></div><button className="scope-action" onClick={()=>setModal(true)}>Configure authorization <span>↗</span></button></section>
+            <section className="panel scope-panel"><div className="panel-title"><div><div className="eyebrow">SCOPE & GOVERNANCE</div><h2>Authorization boundary</h2></div><span className="scope-symbol">◈</span></div><div className="scope-line"><span>Target origin</span><b>{draft?.target||"Not configured"}</b></div><div className="scope-line"><span>Scope snapshot</span><b>{draft?draft.scopeId:"Not created"}</b></div><div className="scope-line"><span>Destructive tests</span><b className="safe">Disabled by default</b></div><button className="scope-action" onClick={()=>setModal(true)}>Configure authorization <span>↗</span></button></section>
           </aside>
         </div>}
         {tab==="Agents"&&<section className="panel full-panel"><div className="panel-title"><div><div className="eyebrow">OMNI AGENT ORCHESTRATION</div><h2>Specialist registry</h2><p>Role definitions for the Z-yron security team. These are registered profiles, not running workers.</p></div><Status>18 PROFILES</Status></div><input className="search-input" value={agentQuery} onChange={e=>setAgentQuery(e.target.value)} placeholder="Search agents, domains or responsibilities..."/><div className="agent-grid">{filteredAgents.map(a=><article className="agent-card" key={a.id}><div className="agent-card-top"><span>{a.id} / SPECIALIST</span><Status>{a.domain}</Status></div><h3>{a.name}</h3><p>{a.role}</p><div className="agent-card-bottom"><span>PROFILE REGISTERED</span><span>◌ STANDBY</span></div></article>)}</div></section>}
@@ -87,9 +121,9 @@ export default function Home() {
         {tab==="Findings"&&<section className="panel empty-panel"><span className="large-icon">△</span><div className="eyebrow">VULNERABILITY INTELLIGENCE</div><h2>No findings recorded</h2><p>Validated security observations will appear with severity, affected asset, reproducible evidence and remediation guidance. No sample vulnerabilities are presented as real results.</p></section>}
         {tab==="Evidence"&&<section className="panel empty-panel"><span className="large-icon">▤</span><div className="eyebrow">EVIDENCE VAULT</div><h2>Evidence will live here</h2><p>Request and response captures, reproduction steps, validation notes and integrity metadata will be linked to individual findings.</p></section>}
         {tab==="Report"&&<section className="panel empty-panel"><span className="large-icon">↗</span><div className="eyebrow">ASSESSMENT OUTPUT</div><h2>No report generated</h2><p>Technical and executive reports become available after assessment execution, evidence validation and remediation review.</p></section>}
-        <footer className="footer"><span>Z-YRON <i>·</i> OMNI AI CYBERSECURITY PLATFORM</span><span>UI PREVIEW <i>·</i> API NOT CONNECTED</span></footer>
+        <footer className="footer"><span>Z-YRON <i>·</i> OMNI AI CYBERSECURITY PLATFORM</span><span>{draft?"API CONNECTED · QUEUED RECORD":"API-READY WORKSPACE"} <i>·</i> NO WORKER EXECUTION</span></footer>
       </div>
     </section>
-    {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false)}}><section className="modal"><div className="modal-head"><div className="eyebrow">NEW ASSESSMENT / AUTHORIZATION</div><button onClick={()=>setModal(false)} aria-label="Close">×</button></div><h2>Define your assessment.</h2><p>Register one authorized target origin. This UI preview does not submit requests or start a scan.</p><label>ASSESSMENT NAME</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Web application security review"/><label>TARGET ORIGIN</label><input value={target} onChange={e=>setTarget(e.target.value)} placeholder="https://app.example.com"/><label className="authorization"><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/><span>I own this target or have explicit written permission to assess it.</span></label><div className="modal-note">◈ <span>Safe preview only. No DNS lookup, HTTP request, agent execution or scan will occur.</span></div><button className="button primary submit" disabled={!validTarget||!authorized} onClick={createDraft}>Prepare local assessment draft <span>→</span></button></section></div>}
+    {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false)}}><section className="modal"><div className="modal-head"><div className="eyebrow">NEW ASSESSMENT / AUTHORIZATION</div><button onClick={()=>setModal(false)} aria-label="Close">×</button></div><h2>Define your assessment.</h2><p>Submit an authorization declaration to the API. This creates a persisted scope and queued record only; no scanner or worker is launched.</p><label>ASSESSMENT NAME</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Web application security review"/><label>TARGET ORIGIN</label><input value={target} onChange={e=>setTarget(e.target.value)} placeholder="https://app.example.com"/><label>API BASE URL</label><input value={apiBase} onChange={e=>setApiBase(e.target.value)} placeholder="http://localhost:8000"/><label>ACCESS TOKEN</label><input type="password" value={apiToken} onChange={e=>setApiToken(e.target.value)} placeholder="Paste short-lived bearer token (kept in memory only)"/><label>AUTHORIZATION REFERENCE</label><input value={authorizationRef} onChange={e=>setAuthorizationRef(e.target.value)} placeholder="e.g. AUTH-2026-001"/><label>AUTHORIZED BY</label><input value={authorizedBy} onChange={e=>setAuthorizedBy(e.target.value)} placeholder="Name of person granting permission"/><label>AUTHORIZATION VALID UNTIL</label><input type="datetime-local" value={validUntil} onChange={e=>setValidUntil(e.target.value)}/><label className="authorization"><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/><span>I own this target or have explicit written permission to assess it.</span></label><div className="modal-note">◈ <span>Scope creation and queue metadata only. No DNS lookup, target request, agent execution or scan worker is started. Token is not stored.</span></div>{apiError&&<p role="alert" className="api-error">{apiError}</p>}<button className="button primary submit" disabled={!validTarget||!authorized||!apiToken.trim()||!authorizationRef.trim()||!authorizedBy.trim()||submitting} onClick={createDraft}>{submitting?"Creating secure assessment…":"Create scope & queue assessment"} <span>→</span></button></section></div>}
   </main>;
 }
