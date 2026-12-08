@@ -40,7 +40,7 @@ async def test_login_returns_access_token_for_valid_user(monkeypatch: pytest.Mon
         return "refresh-token-value-which-is-long-enough"
     monkeypatch.setattr(auth_module, "issue_refresh_token", issue_refresh)
 
-    response = await login(LoginRequest(email="analyst@example.com", password="long-password"))
+    response = await login(LoginRequest(email="analyst@example.com", password="long-password"), make_request())
 
     assert response.access_token == "signed-token"
     assert response.refresh_token == "refresh-token-value-which-is-long-enough"
@@ -73,7 +73,7 @@ async def test_bad_password_records_failed_attempt(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(auth_module, "verify_password", lambda password, encoded: False)
 
     with pytest.raises(HTTPException) as exc:
-        await login(LoginRequest(email="analyst@example.com", password="wrong-password"))
+        await login(LoginRequest(email="analyst@example.com", password="wrong-password"), make_request())
 
     assert exc.value.status_code == 401
     assert failures == [user["user_id"]]
