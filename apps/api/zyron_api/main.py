@@ -1,4 +1,7 @@
+import os
+
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from zyron_api.agents.registry import list_agent_profiles
 from zyron_api.auth.router import router as auth_router
@@ -10,6 +13,15 @@ app = FastAPI(
     title="Z-yron API",
     version="0.1.0",
     description="Policy-governed security assessment API.",
+)
+
+cors_origins = [origin.strip() for origin in os.getenv('ZYRON_CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000').split(',') if origin.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=['GET', 'POST', 'OPTIONS'],
+    allow_headers=['Authorization', 'Content-Type'],
 )
 
 app.include_router(provider_health_router)
