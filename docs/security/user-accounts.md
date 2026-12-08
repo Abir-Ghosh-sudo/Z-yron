@@ -29,8 +29,7 @@ Do not assign owner/admin roles based on user-supplied registration data.
 
 ## Before public deployment
 
-Add email verification, invitation flow, IP/device-level login rate limiting, password reset,
-MFA, auth audit events, and a bounded async PostgreSQL connection pool. Store refresh tokens
+Add email verification, invitation flow, password reset, MFA, and a bounded async PostgreSQL connection pool. Store refresh tokens
 securely on clients; never log or expose them. Access JWTs are not immediately revoked by logout. Account lockout alone is not sufficient protection against credential stuffing or
 denial-of-service. The login route is not ready for unrestricted public exposure until these
 controls are enabled.
