@@ -34,7 +34,6 @@ export default function Home(){
  const [showConsent,setShowConsent]=useState(false);
  const [menuOpen,setMenuOpen]=useState(false);
  const valid=/^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(:[0-9]{1,5})?(\/[^\s]*)?$/i.test(domain.trim());
- const start=()=>{if(!valid){setError("Enter a valid domain or URL to continue.");return;}setError("");setShowConsent(true)};
  return <main className="landing">
   <div className="line-field field-left"/><div className="line-field field-top"/><div className="line-field field-mid"/><div className="line-field field-bottom"/>
   <header className="site-header">
