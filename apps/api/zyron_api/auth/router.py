@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from zyron_api.auth.rbac import Role
 from zyron_api.auth.security import create_access_token, verify_password
-from zyron_api.persistence.refresh_tokens import (
+from zyron_api.auth.rate_limit import enforce_auth_rate_limit\nfrom zyron_api.persistence.audit import record_audit_event\nfrom zyron_api.persistence.refresh_tokens import (
     InvalidRefreshToken,
     issue_refresh_token,
     revoke_refresh_token,
@@ -59,7 +59,7 @@ class RefreshResponse(BaseModel):
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(payload: LoginRequest) -> TokenResponse:
+async def login(payload: LoginRequest, request: Request) -> TokenResponse:\n    await enforce_auth_rate_limit(request, limit=10)
     """Authenticate an active account and issue access and refresh tokens."""
     try:
         user = await get_user_for_login(payload.email)
@@ -101,7 +101,7 @@ async def login(payload: LoginRequest) -> TokenResponse:
 
 
 @router.post("/refresh", response_model=RefreshResponse)
-async def refresh(payload: RefreshRequest) -> RefreshResponse:
+async def refresh(payload: RefreshRequest, request: Request) -> RefreshResponse:\n    await enforce_auth_rate_limit(request, limit=30)
     """Rotate a one-time refresh token and return a new token pair."""
     try:
         user_id, new_refresh_token = await rotate_refresh_token(payload.refresh_token)
@@ -124,11 +124,11 @@ async def refresh(payload: RefreshRequest) -> RefreshResponse:
         role=Role(user["role"]),
         expires_in=timedelta(minutes=15),
     )
-    return RefreshResponse(access_token=access_token, refresh_token=new_refresh_token)
+    await record_audit_event(\n        actor_id=str(user_id), action="auth.refresh", resource_type="session",\n        resource_id=str(user_id), outcome="allowed",\n    )\n    return RefreshResponse(access_token=access_token, refresh_token=new_refresh_token)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(payload: LogoutRequest) -> None:
+async def logout(payload: LogoutRequest, request: Request) -> None:\n    await enforce_auth_rate_limit(request, limit=30)
     """Revoke the supplied refresh-token family; access tokens expire naturally."""
     try:
         await revoke_refresh_token(payload.refresh_token)
