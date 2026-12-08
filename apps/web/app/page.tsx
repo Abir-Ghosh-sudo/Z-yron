@@ -1,5 +1,6 @@
 "use client";
 import {useMemo,useState} from "react";
+import type {ReactNode} from "react";
 type Tab="Overview"|"Assessments"|"Assets"|"Agent network"|"Findings"|"Reports"|"Settings";
 const tabs:Tab[]=["Overview","Assessments","Assets","Agent network","Findings","Reports","Settings"];
 const assessments=[["Production perimeter review","app.acme-example.com","Web application","Today, 09:42","Completed","7"],["API security baseline","api.northstar-example.io","API","Yesterday, 16:18","In review","4"],["Staging environment audit","staging.orbit-example.dev","Web application","Dec 06, 11:05","Completed","3"]];
@@ -8,9 +9,9 @@ const findings=[["ZY-0248","Missing content security policy","app.acme-example.c
 const agentList=[["01","Reconnaissance","Asset discovery and exposure mapping","RECON"],["02","Web application security","Application-layer assessment","WEB"],["03","API security","Authorization and API logic review","API"],["04","Identity & access","Authentication and privilege boundaries","IAM"],["05","Code intelligence","Source, dependency and secret review","SAST"],["06","Evidence validator","Independent evidence verification","PROOF"]];
 function I({n}:{n:string}){const d:Record<string,string>={search:"M11 19a8 8 0 1 1 5.66-2.34L21 21",bell:"M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",plus:"M12 5v14M5 12h14",arrow:"M7 17 17 7M7 7h10v10",shield:"M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z",filter:"M4 5h16M7 12h10m-7 7h4",download:"M12 3v12m-5-5 5 5 5-5M4 20h16"};return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d[n]||d.shield}/></svg>}
 function Status({v}:{v:string}){return <span className={"status "+v.toLowerCase().replaceAll(" ","-")}><i/>{v}</span>}
-function Title({eyebrow,title,desc,action}:{eyebrow:string,title:string,desc:string,action?:React.ReactNode}){return <div className="title-row"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{desc}</p></div>{action}</div>}
+function Title({eyebrow,title,desc,action}:{eyebrow:string,title:string,desc:string,action?:ReactNode}){return <div className="title-row"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{desc}</p></div>{action}</div>}
 function Table({rows,heads}:{rows:string[][],heads:string[]}){return <div className="table-scroll"><table><thead><tr>{heads.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{j===0?<strong>{v}</strong>:j===r.length-1&&["Completed","In review","In scope","Pending review","Confirmed","Needs review"].includes(v)?<Status v={v}/>:v}</td>)}</tr>)}</tbody></table></div>}
-function Panel({children,className=""}:{children:React.ReactNode,className?:string}){return <section className={"panel "+className}>{children}</section>}
+function Panel({children,className=""}:{children:ReactNode,className?:string}){return <section className={"panel "+className}>{children}</section>}
 export default function Home(){
  const [tab,setTab]=useState<Tab>("Overview"),[mobile,setMobile]=useState(false),[search,setSearch]=useState(""),[modal,setModal]=useState(false),[target,setTarget]=useState(""),[permission,setPermission]=useState(false),[draft,setDraft]=useState(false);
  const filtered=useMemo(()=>tabs.filter(t=>t.toLowerCase().includes(search.toLowerCase())),[search]);
