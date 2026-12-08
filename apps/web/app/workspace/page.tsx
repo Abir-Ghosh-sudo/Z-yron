@@ -50,7 +50,7 @@ export default function Home() {
     setSubmitting(true); setApiError("");
     try {
       const headers = {"Content-Type":"application/json","Authorization":"Bearer "+apiToken.trim()};
-      const base = apiBase.replace(/\\/$/,"");
+      const base = apiBase.replace(/\/$/,"");
       const scopeResponse = await fetch(base+"/api/v1/scopes", {
         method:"POST", headers,
         body:JSON.stringify({
