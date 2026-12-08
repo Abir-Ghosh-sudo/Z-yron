@@ -249,4 +249,4 @@
 
 /* Phase 7A — API-connected assessment form feedback */
 .api-error{margin:12px 0;padding:12px 14px;border:1px solid rgba(239,105,105,.28);border-radius:10px;background:rgba(239,105,105,.07);color:#ffaaa4;font-size:13px;line-height:1.5}
-.modal input[type="password"],.modal input[type="datetime-local]{color:var(--text,#f4f2e9)}
+.modal input[type="password"],.modal input[type="datetime-local"]{color:var(--text,#f4f2e9)}
