@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from zyron_api.agents.adapters import get_adapter, list_adapters
-from zyron_api.agents.models import AgentRegistration
+from zyron_api.agents.models import AgentHeartbeat, AgentRegistration
 from zyron_api.agents.service import hash_connection_token, issue_connection_token
 
 
@@ -12,6 +12,22 @@ def test_registration_normalizes_and_deduplicates_capabilities() -> None:
         capabilities=["tool_calling", " reasoning ", "tool_calling"],
     )
     assert payload.capabilities == ["reasoning", "tool_calling"]
+
+
+def test_heartbeat_normalizes_and_deduplicates_capabilities() -> None:
+    payload = AgentHeartbeat(capabilities=["tool_calling", " reasoning ", "tool_calling"])
+    assert payload.capabilities == ["reasoning", "tool_calling"]
+
+
+@pytest.mark.parametrize("capabilities", [
+    [""],
+    ["invalid capability"],
+    ["x" * 65],
+    ["bad/value"],
+])
+def test_heartbeat_rejects_invalid_capabilities(capabilities: list[str]) -> None:
+    with pytest.raises(ValidationError):
+        AgentHeartbeat(capabilities=capabilities)
 
 
 def test_registration_rejects_unknown_metadata_and_extra_fields() -> None:
