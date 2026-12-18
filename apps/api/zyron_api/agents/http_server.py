@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import hmac
 import os
-from collections.abc import Iterable
-from typing import Any
 
 import uvicorn
 from mcp.server.transport_security import TransportSecuritySettings
