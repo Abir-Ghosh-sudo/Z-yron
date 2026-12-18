@@ -101,3 +101,8 @@ def test_github_repository_query_string_is_rejected() -> None:
 def test_github_repository_fragment_is_rejected() -> None:
     with pytest.raises(OwnershipVerificationError):
         parse_github_repository("https://github.com/acme/api#readme")
+
+
+def test_github_encoded_path_separator_is_rejected() -> None:
+    with pytest.raises(OwnershipVerificationError):
+        parse_github_repository("https://github.com/acme%2Fother/api")
