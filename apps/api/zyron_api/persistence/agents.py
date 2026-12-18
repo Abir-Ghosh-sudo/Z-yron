@@ -126,3 +126,19 @@ async def revoke_agent_connection(*, connection_id: UUID, owner_id: str) -> dict
             await cursor.execute(query, (connection_id, owner_id))
             row = await cursor.fetchone()
             return dict(row) if row else None
+
+
+
+async def authenticate_agent_connection(*, token_hash: str) -> dict[str, Any] | None:
+    """Validate a live MCP agent credential and refresh its liveness timestamp."""
+    query = f"""
+        UPDATE agent_connections
+        SET last_seen_at = NOW()
+        WHERE token_hash = %s AND status = 'active'
+        RETURNING {_COLUMNS}
+    """
+    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (token_hash,))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
