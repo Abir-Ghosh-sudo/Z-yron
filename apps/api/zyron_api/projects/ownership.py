@@ -53,7 +53,13 @@ def parse_github_repository(repository_url: str) -> tuple[str, str]:
     owner, name = parts
     if name.endswith(".git"):
         name = name[:-4]
-    if not owner or not name or len(owner) > 100 or len(name) > 100:
+    if (
+        not re.fullmatch(r"[A-Za-z0-9-]+", owner)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)
+        or name in {".", ".."}
+        or len(owner) > 100
+        or len(name) > 100
+    ):
         raise OwnershipVerificationError("Repository owner or name is invalid")
     return owner, name
 
