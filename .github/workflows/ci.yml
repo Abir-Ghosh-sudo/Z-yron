@@ -48,10 +48,13 @@ jobs:
       - name: Run Ruff lint checks
         run: uv run --frozen ruff check . --ignore E501,I001
 
-      - name: Check Ruff formatting
+      - name: Check formatting for changed test files
+        shell: bash
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}" -- 'tests/*.py')"
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+            files="$(git diff --name-only "$base" "$head" -- 'tests/*.py')"
           else
             files="$(git diff --name-only HEAD^ HEAD -- 'tests/*.py')"
           fi
