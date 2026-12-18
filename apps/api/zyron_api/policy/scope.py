@@ -97,6 +97,13 @@ class ScopeRequest(BaseModel):
     allowed_test_categories: list[str] = Field(min_length=1, max_length=30)
     request_rate_per_minute: int = Field(default=30, ge=1, le=120)
 
+    @model_validator(mode="after")
+    def ensure_unique_targets(self) -> ScopeRequest:
+        origins = [target.origin for target in self.targets]
+        if len(origins) != len(set(origins)):
+            raise ValueError("Duplicate authorized origins are not allowed")
+        return self
+
     @field_validator("allowed_test_categories")
     @classmethod
     def normalize_categories(cls, values: list[str]) -> list[str]:

@@ -12,7 +12,9 @@ from zyron_api.policy.scope import (
 )
 
 
-def make_request(*, allow_subdomains: bool = False, valid_until: datetime | None = None) -> ScopeRequest:
+def make_request(
+    *, allow_subdomains: bool = False, valid_until: datetime | None = None
+) -> ScopeRequest:
     return ScopeRequest(
         authorization={
             "authorization_ref": "AUTH-2026-001",
@@ -92,3 +94,48 @@ def test_invalid_origin_declarations_are_rejected(origin: str) -> None:
             targets=[{"origin": origin}],
             allowed_test_categories=["passive"],
         )
+
+
+def test_candidate_urls_with_embedded_credentials_are_out_of_scope() -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert not is_target_in_scope("https://user:pass@example.test/private", snapshot)
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "ftp://example.test/",
+        "https:///missing-host",
+        "//example.test/path",
+        "https://outside.test/",
+    ],
+)
+def test_non_http_or_unlisted_candidate_urls_are_out_of_scope(target: str) -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert not is_target_in_scope(target, snapshot)
+
+
+def test_duplicate_authorized_origins_are_rejected() -> None:
+    request = make_request()
+    payload = request.model_dump()
+    payload["targets"] = [
+        {"origin": "https://example.test"},
+        {"origin": "https://example.test/"},
+    ]
+
+    with pytest.raises(ValidationError, match="Duplicate authorized origins"):
+        ScopeRequest.model_validate(payload)
+
+
+def test_default_http_port_is_normalized_for_scope_matching() -> None:
+    snapshot = create_scope_snapshot(
+        ScopeRequest(
+            authorization=make_request().authorization,
+            targets=[{"origin": "http://example.test:80"}],
+            allowed_test_categories=["passive"],
+        )
+    )
+
+    assert is_target_in_scope("http://example.test/", snapshot)
+    assert is_target_in_scope("http://example.test:80/health", snapshot)
+    assert not is_target_in_scope("https://example.test/", snapshot)
