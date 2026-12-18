@@ -9,7 +9,8 @@ from psycopg.rows import dict_row
 from zyron_api.persistence.postgres import _database_url
 
 _COLUMNS = """project_id, owner_id, name, kind, description, repository_url, targets,
-authorization_status, authorization_ref, authorized_by, authorization_valid_until,\nownership_status, ownership_verified_at,
+authorization_status, authorization_ref, authorized_by, authorization_valid_until,
+ownership_status, ownership_verified_at,
 created_at, updated_at"""
 
 async def create_project(*, owner_id: str, name: str, kind: str, description: str,
