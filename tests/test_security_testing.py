@@ -5,6 +5,7 @@ from zyron_api.security_testing.catalog import TECHNIQUES, catalogue_payload
 from zyron_api.security_testing.models import SourceAnalysisRequest, SourceFile
 from zyron_api.security_testing.sast import analyze_source_files
 
+
 @pytest.mark.parametrize(
     ("source", "expected_id"),
     [
