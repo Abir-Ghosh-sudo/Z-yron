@@ -1,3 +1,4 @@
+# Regression test added in PR #36.
 from datetime import datetime, timedelta
 
 import pytest
