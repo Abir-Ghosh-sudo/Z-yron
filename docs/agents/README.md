@@ -42,7 +42,51 @@ Agent registration cannot create or expand an authorized target scope, approve
 destructive testing, bypass server-side RBAC, or directly execute tools. Scan
 execution remains governed by the immutable scope and execution policies.
 
-The current Hub supplies connection lifecycle and adapter contracts. A live MCP
-server transport, vendor-specific CLI bridges, and coordinated multi-agent task
-execution are separate integrations and must not be presented as implemented merely
-because a protocol descriptor exists.
+## Live MCP server (stdio)
+
+Z-yron now includes an actual MCP server using the official MCP Python SDK. The first
+supported transport is **stdio**, intended for a local MCP host that launches one
+Z-yron process per registered agent. This is not a remote HTTP MCP endpoint.
+
+1. Apply migrations through `infra/postgres/004_agent_hub.sql`.
+2. Register an agent with `POST /api/v1/agent-hub/connections` using a user access token.
+3. Copy the returned `connection_token` immediately; it is shown only once.
+4. In the MCP host's server environment, set `ZYRON_AGENT_TOKEN` to that token.
+5. Launch from the repository root:
+
+```bash
+uv sync --extra dev
+ZYRON_AGENT_TOKEN="zyr_agent_..." uv run python -m zyron_api.agents.mcp_server
+```
+
+The host must start the process with the repository root and `apps/api` import path
+available. The recommended development invocation is:
+
+```bash
+PYTHONPATH=apps/api ZYRON_AGENT_TOKEN="zyr_agent_..." \\
+  uv run python -m zyron_api.agents.mcp_server
+```
+
+### Exposed MCP tools
+
+- `list_security_specialists` — read the specialist-agent catalogue.
+- `get_my_connection_status` — inspect this agent's connection only.
+- `list_my_assessments` — list assessment records belonging to the connection owner.
+- `get_my_assessment` — read one assessment belonging to the owner.
+- `cancel_my_queued_assessment` — cancel only an owned assessment that is still queued.
+
+Every tool call revalidates the connection token against PostgreSQL and refreshes
+its heartbeat. Revoked or missing credentials fail closed. Assessment records are
+queue metadata: listing or reading them does not imply a worker has run.
+
+The server intentionally exposes no arbitrary shell, URL fetch, scanner execution,
+scope expansion, or target-testing tool. Those capabilities must be added only after
+the execution worker, immutable scope enforcement, and approval gates are implemented.
+
+### Current transport boundary
+
+- Implemented: MCP protocol over stdio for local MCP hosts.
+- Not implemented yet: Streamable HTTP transport, OAuth 2.1 authorization-server
+  discovery, vendor-specific Claude Code/Codex/Gemini configuration validation,
+  and coordinated multi-agent task delegation.
+- The CLI and bridge descriptors remain contracts, not automatic integrations.
