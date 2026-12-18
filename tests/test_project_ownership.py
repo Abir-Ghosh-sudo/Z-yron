@@ -68,3 +68,7 @@ def test_domain_normalization(domain: str, expected: str) -> None:
 def test_invalid_domains_are_rejected(domain: str) -> None:
     with pytest.raises(OwnershipVerificationError):
         normalize_domain(domain)
+
+
+def test_generated_challenge_tokens_are_unique() -> None:
+    assert generate_challenge_token() != generate_challenge_token()
