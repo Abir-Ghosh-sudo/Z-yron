@@ -11,6 +11,7 @@ import json
 from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import Literal
+from uuid import UUID
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -73,6 +74,7 @@ class ScopeSnapshot(BaseModel):
 
     snapshot_id: str
     created_at: datetime
+    project_id: UUID | None = None
     authorization: AuthorizationDeclaration
     targets: tuple[AuthorizedTarget, ...] = Field(min_length=1, max_length=100)
     allowed_test_categories: tuple[str, ...] = Field(min_length=1, max_length=30)
@@ -93,6 +95,7 @@ class ScopeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     authorization: AuthorizationDeclaration
+    project_id: UUID | None = None
     targets: list[AuthorizedTarget] = Field(min_length=1, max_length=100)
     allowed_test_categories: list[str] = Field(min_length=1, max_length=30)
     request_rate_per_minute: int = Field(default=30, ge=1, le=120)
@@ -115,7 +118,7 @@ def create_scope_snapshot(request: ScopeRequest, *, now: datetime | None = None)
         raise ScopeError("Authorization declaration has expired")
 
     canonical = {
-        "authorization_ref": request.authorization.authorization_ref,
+        "project_id": str(request.project_id) if request.project_id else None,\n        "authorization_ref": request.authorization.authorization_ref,
         "authorized_by": request.authorization.authorized_by,
         "valid_until": request.authorization.valid_until.isoformat(),
         "targets": sorted(
