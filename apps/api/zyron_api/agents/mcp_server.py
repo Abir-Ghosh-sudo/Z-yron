@@ -16,6 +16,8 @@ import psycopg
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.provider import TokenVerifier
+from mcp.server.auth.settings import AuthSettings
 
 from zyron_api.agents.registry import list_agent_profiles
 from zyron_api.agents.service import hash_connection_token
@@ -43,7 +45,12 @@ def _public_scan(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def create_mcp_server(connection_token: str | None = None) -> MCPServer:
+def create_mcp_server(
+    connection_token: str | None = None,
+    *,
+    token_verifier: TokenVerifier | None = None,
+    auth: AuthSettings | None = None,
+) -> MCPServer:
     """Build an MCP server for legacy STDIO credentials or request-scoped OAuth identities."""
     if connection_token is not None and (len(connection_token) < 20 or len(connection_token) > 256):
         raise ValueError("A valid Z-yron agent connection token is required")
@@ -57,6 +64,8 @@ def create_mcp_server(connection_token: str | None = None) -> MCPServer:
             "Never infer authorization or expand an approved assessment scope. "
             "Use only the tools exposed by this server; no arbitrary shell or network tool exists."
         ),
+        token_verifier=token_verifier,
+        auth=auth,
     )
 
     async def require_live_connection() -> dict[str, Any]:
