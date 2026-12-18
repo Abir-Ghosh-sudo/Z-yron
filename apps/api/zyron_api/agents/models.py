@@ -11,6 +11,18 @@ Protocol = Literal["mcp", "cli", "bridge"]
 AgentStatus = Literal["active", "offline", "revoked"]
 
 
+def _normalize_capabilities(values: list[str]) -> list[str]:
+    normalized = sorted({value.strip().lower() for value in values})
+    if any(
+        not value
+        or len(value) > 64
+        or not value.replace("_", "").replace("-", "").isalnum()
+        for value in normalized
+    ):
+        raise ValueError("Capabilities must be short identifiers")
+    return normalized
+
+
 class AgentRegistration(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -23,10 +35,7 @@ class AgentRegistration(BaseModel):
     @field_validator("capabilities")
     @classmethod
     def validate_capabilities(cls, values: list[str]) -> list[str]:
-        normalized = sorted({value.strip().lower() for value in values})
-        if any(not value or len(value) > 64 or not value.replace("_", "").replace("-", "").isalnum() for value in normalized):
-            raise ValueError("Capabilities must be short identifiers")
-        return normalized
+        return _normalize_capabilities(values)
 
     @field_validator("metadata")
     @classmethod
@@ -61,3 +70,8 @@ class AgentHeartbeat(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["active"] = "active"
     capabilities: list[str] | None = Field(default=None, max_length=64)
+
+    @field_validator("capabilities")
+    @classmethod
+    def validate_capabilities(cls, values: list[str] | None) -> list[str] | None:
+        return None if values is None else _normalize_capabilities(values)

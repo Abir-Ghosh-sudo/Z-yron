@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 
 from zyron_api.agents.adapters import get_adapter, list_adapters
@@ -24,6 +25,13 @@ router = APIRouter(prefix="/api/v1/agent-hub", tags=["universal-agent-hub"])
 
 def _connection(row: dict[str, object]) -> AgentConnection:
     return AgentConnection.model_validate(row)
+
+
+def _database_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Agent Hub persistence is unavailable",
+    )
 
 
 @router.get("/adapters")
@@ -49,14 +57,11 @@ async def register_connection(
             capabilities=payload.capabilities, metadata=payload.metadata,
             token_hash=token_hash,
         )
-        await record_audit_event(
-            actor_id=principal.user_id, action="agent.connect",
-            resource_type="agent_connection", resource_id=str(row["agent_connection_id"]),
-            outcome="completed", details={"protocol": payload.protocol, "agent_id": payload.agent_id},
-        )
-        return AgentRegistrationResponse(connection=_connection(row), connection_token=token)
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Agent Hub persistence is not configured") from None
+    except psycopg.Error:
+        raise _database_unavailable() from None
+    return AgentRegistrationResponse(connection=_connection(row), connection_token=token)
 
 
 @router.get("/connections", response_model=list[AgentConnection])
@@ -69,6 +74,8 @@ async def list_connections(
         return [_connection(row) for row in rows]
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Agent Hub persistence is not configured") from None
+    except psycopg.Error:
+        raise _database_unavailable() from None
 
 
 @router.get("/connections/{connection_id}", response_model=AgentConnection)
@@ -80,6 +87,8 @@ async def read_connection(
         row = await get_agent_connection(connection_id=connection_id, owner_id=principal.user_id)
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Agent Hub persistence is not configured") from None
+    except psycopg.Error:
+        raise _database_unavailable() from None
     if row is None:
         raise HTTPException(status_code=404, detail="Agent connection not found")
     return _connection(row)
@@ -100,6 +109,8 @@ async def agent_heartbeat(
         )
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Agent Hub persistence is not configured") from None
+    except psycopg.Error:
+        raise _database_unavailable() from None
     if row is None:
         raise HTTPException(status_code=401, detail="Invalid or revoked agent connection")
     return _connection(row)
@@ -112,15 +123,17 @@ async def disconnect_agent(
 ) -> None:
     try:
         row = await revoke_agent_connection(connection_id=connection_id, owner_id=principal.user_id)
+        if row is None:
+            existing = await get_agent_connection(connection_id=connection_id, owner_id=principal.user_id)
+            if existing is None:
+                raise HTTPException(status_code=404, detail="Agent connection not found")
+            raise HTTPException(status_code=409, detail="Agent connection is already revoked")
+        await record_audit_event(
+            actor_id=principal.user_id, action="agent.disconnect",
+            resource_type="agent_connection", resource_id=str(connection_id),
+            outcome="completed",
+        )
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Agent Hub persistence is not configured") from None
-    if row is None:
-        existing = await get_agent_connection(connection_id=connection_id, owner_id=principal.user_id)
-        if existing is None:
-            raise HTTPException(status_code=404, detail="Agent connection not found")
-        raise HTTPException(status_code=409, detail="Agent connection is already revoked")
-    await record_audit_event(
-        actor_id=principal.user_id, action="agent.disconnect",
-        resource_type="agent_connection", resource_id=str(connection_id),
-        outcome="completed",
-    )
+    except psycopg.Error:
+        raise _database_unavailable() from None
