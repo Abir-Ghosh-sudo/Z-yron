@@ -1,3 +1,4 @@
+# Regression test added in PR #37.
 from zyron_api.agents.models import AgentRegistration
 
 
