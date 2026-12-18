@@ -1,8 +1,8 @@
 """Authenticated Model Context Protocol server for Z-yron.
 
-The initial transport is stdio. The host launches one process per connected agent;
-the process receives a one-time Agent Hub connection token through its environment.
-No token is accepted from tool arguments, and the token is revalidated on every call.
+Local STDIO uses a process-scoped Agent Hub token. Remote Streamable HTTP uses
+OAuth 2.1 request identities verified by the configured external authorization server.
+Every tool operation revalidates the corresponding Agent Hub connection.
 """
 from __future__ import annotations
 
