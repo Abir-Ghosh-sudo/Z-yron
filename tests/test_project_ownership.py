@@ -96,3 +96,8 @@ def test_github_default_https_port_is_accepted() -> None:
 def test_github_repository_query_string_is_rejected() -> None:
     with pytest.raises(OwnershipVerificationError):
         parse_github_repository("https://github.com/acme/api?ref=main")
+
+
+def test_github_repository_fragment_is_rejected() -> None:
+    with pytest.raises(OwnershipVerificationError):
+        parse_github_repository("https://github.com/acme/api#readme")
