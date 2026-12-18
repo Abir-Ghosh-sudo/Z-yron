@@ -1,20 +1,28 @@
 from __future__ import annotations
 
+import json
+
 import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from zyron_api.agents.oauth import ZYronJWTVerifier
 
 
 class _Response:
+    def __init__(self, jwks: dict) -> None:
+        self._jwks = jwks
+
     def raise_for_status(self) -> None:
         return None
 
     def json(self) -> dict:
-        return {"keys": [{"kid": "key-1", "kty": "RSA", "use": "sig", "alg": "RS256"}]}
+        return self._jwks
 
 
 class _Client:
+    jwks: dict = {}
+
     def __init__(self, **kwargs) -> None:
         self.kwargs = kwargs
 
@@ -26,7 +34,7 @@ class _Client:
 
     async def get(self, url: str):
         assert url == "https://identity.example.test/jwks"
-        return _Response()
+        return _Response(self.jwks)
 
 
 @pytest.fixture
@@ -37,15 +45,11 @@ def oauth_env(monkeypatch) -> None:
     monkeypatch.setenv("ZYRON_OAUTH_ALGORITHMS", "RS256")
 
 
-@pytest.mark.asyncio
-async def test_verifier_accepts_valid_scoped_identity(oauth_env, monkeypatch) -> None:
-    monkeypatch.setattr("zyron_api.agents.oauth.httpx.AsyncClient", _Client)
-    monkeypatch.setattr(jwt, "get_unverified_header", lambda token: {"alg": "RS256", "kid": "key-1"})
-
-    class _JWK:
-        key = object()
-
-    monkeypatch.setattr(jwt.PyJWK, "from_dict", classmethod(lambda cls, data, algorithm=None: _JWK()))
+def _signed_token(*, scope: str) -> str:
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
+    public_jwk.update({"kid": "key-1", "use": "sig", "alg": "RS256"})
+    _Client.jwks = {"keys": [public_jwk]}
     claims = {
         "iss": "https://identity.example.test/",
         "aud": "https://api.example.test/zyron",
@@ -54,11 +58,15 @@ async def test_verifier_accepts_valid_scoped_identity(oauth_env, monkeypatch) ->
         "client_id": "claude-code-client",
         "zyron_agent_id": "claude-code",
         "zyron_connection_id": "00000000-0000-4000-8000-000000000123",
-        "scope": "mcp:connect assessments:read",
+        "scope": scope,
     }
-    monkeypatch.setattr(jwt, "decode", lambda *args, **kwargs: claims)
+    return jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": "key-1", "typ": "at+jwt"})
 
-    result = await ZYronJWTVerifier().verify_token("signed.jwt.token")
+
+@pytest.mark.asyncio
+async def test_verifier_accepts_valid_scoped_identity(oauth_env, monkeypatch) -> None:
+    monkeypatch.setattr("zyron_api.agents.oauth.httpx.AsyncClient", _Client)
+    result = await ZYronJWTVerifier().verify_token(_signed_token(scope="mcp:connect assessments:read"))
 
     assert result is not None
     assert result.subject == "user-123"
@@ -71,23 +79,16 @@ async def test_verifier_accepts_valid_scoped_identity(oauth_env, monkeypatch) ->
 @pytest.mark.asyncio
 async def test_verifier_rejects_tokens_without_connect_scope(oauth_env, monkeypatch) -> None:
     monkeypatch.setattr("zyron_api.agents.oauth.httpx.AsyncClient", _Client)
-    monkeypatch.setattr(jwt, "get_unverified_header", lambda token: {"alg": "RS256", "kid": "key-1"})
+    token = _signed_token(scope="assessments:read")
+    assert await ZYronJWTVerifier().verify_token(token) is None
 
-    class _JWK:
-        key = object()
 
-    monkeypatch.setattr(jwt.PyJWK, "from_dict", classmethod(lambda cls, data, algorithm=None: _JWK()))
-    monkeypatch.setattr(jwt, "decode", lambda *args, **kwargs: {
-        "iss": "https://identity.example.test/",
-        "aud": "https://api.example.test/zyron",
-        "sub": "user-123",
-        "exp": 2_000_000_000,
-        "client_id": "claude-code-client",
-        "zyron_agent_id": "claude-code",
-        "scope": "assessments:read",
-    })
-
-    assert await ZYronJWTVerifier().verify_token("signed.jwt.token") is None
+@pytest.mark.asyncio
+async def test_verifier_rejects_wrong_audience(oauth_env, monkeypatch) -> None:
+    monkeypatch.setattr("zyron_api.agents.oauth.httpx.AsyncClient", _Client)
+    token = _signed_token(scope="mcp:connect")
+    monkeypatch.setenv("ZYRON_OAUTH_AUDIENCE", "https://another.example.test")
+    assert await ZYronJWTVerifier().verify_token(token) is None
 
 
 def test_verifier_rejects_unsupported_algorithms(oauth_env, monkeypatch) -> None:
