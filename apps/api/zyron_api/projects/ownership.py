@@ -7,7 +7,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import ipaddress
-import json
 import re
 import secrets
 from urllib.parse import urlsplit
@@ -42,7 +41,7 @@ def parse_github_repository(repository_url: str) -> tuple[str, str]:
     parsed = urlsplit(repository_url)
     if parsed.scheme != "https" or parsed.hostname != _GITHUB_HOST:
         raise OwnershipVerificationError("Only HTTPS github.com repository URLs can be verified")
-    if parsed.username or parsed.password or parsed.port not in (None, 443):
+    if parsed.username or parsed.password or parsed.port not in (None, 443) or parsed.query or parsed.fragment:
         raise OwnershipVerificationError("Repository URL authority is invalid")
     parts = [part for part in parsed.path.strip("/").split("/") if part]
     if len(parts) != 2 or any(part in {".", ".."} for part in parts):
@@ -57,7 +56,10 @@ def parse_github_repository(repository_url: str) -> tuple[str, str]:
 
 def normalize_domain(domain: str) -> str:
     """Normalize a DNS name and reject IP literals and unsafe syntax."""
-    value = domain.strip().rstrip(".").encode("idna").decode("ascii").lower()
+    try:
+        value = domain.strip().rstrip(".").encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise OwnershipVerificationError("Invalid DNS domain") from exc
     if len(value) > 253 or not value or "/" in value or ":" in value:
         raise OwnershipVerificationError("Invalid DNS domain")
     try:
@@ -88,14 +90,24 @@ async def verify_github_file(repository_url: str, expected_digest: str) -> bool:
         if data.get("full_name", "").lower() != f"{owner}/{name}".lower():
             return False
         branch = data.get("default_branch")
-        if not isinstance(branch, str) or not branch or "/" in branch:
+        if not isinstance(branch, str) or not branch or len(branch) > 255:
             return False
         response = await client.get(
-            f"https://raw.githubusercontent.com/{owner}/{name}/{branch}/.well-known/zyron-ownership.txt"
+            f"{_GITHUB_API}/repos/{owner}/{name}/contents/.well-known/zyron-ownership.txt",
+            params={"ref": branch},
         )
-        if response.status_code != 200 or len(response.content) > 4096:
+        if response.status_code != 200:
             return False
-        for line in response.text.splitlines():
+        content_data = response.json()
+        encoded = content_data.get("content", "")
+        if content_data.get("encoding") != "base64" or not isinstance(encoded, str) or len(encoded) > 8192:
+            return False
+        import base64
+        try:
+            file_content = base64.b64decode(encoded, validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return False
+        for line in file_content.splitlines():
             candidate = line.strip()
             if not candidate.startswith(_CHALLENGE_PREFIX):
                 continue
