@@ -9,6 +9,13 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 WINDOW_SECONDS = 60
+_INCREMENT_WITH_FIRST_EXPIRY = """
+local count = redis.call("INCR", KEYS[1])
+if count == 1 then
+    redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return count
+"""
 
 
 def _client_key(request: Request) -> str:
@@ -19,10 +26,11 @@ def _client_key(request: Request) -> str:
 
 
 async def enforce_auth_rate_limit(request: Request, *, limit: int = 10) -> None:
-    """Allow a bounded number of auth requests per client IP in a rolling minute.
+    """Allow a bounded number of auth requests in a fixed 60-second window.
 
-    The counter is shared through Redis across API workers. Missing Redis configuration
-    or Redis failure is fail-closed for auth endpoints.
+    The counter and its initial expiry are updated atomically through Redis Lua,
+    so subsequent requests cannot extend the window indefinitely. Missing Redis
+    configuration or Redis failure is fail-closed for auth endpoints.
     """
     redis_url = os.getenv("REDIS_URL", "").strip()
     if not redis_url:
@@ -34,11 +42,7 @@ async def enforce_auth_rate_limit(request: Request, *, limit: int = 10) -> None:
     client = Redis.from_url(redis_url, decode_responses=True, socket_connect_timeout=2)
     try:
         key = _client_key(request)
-        async with client.pipeline(transaction=True) as pipe:
-            pipe.incr(key)
-            pipe.expire(key, WINDOW_SECONDS)
-            results = await pipe.execute()
-        count = int(results[0])
+        count = int(await client.eval(_INCREMENT_WITH_FIRST_EXPIRY, 1, key, WINDOW_SECONDS))
         if count > limit:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
