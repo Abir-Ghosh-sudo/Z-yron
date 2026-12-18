@@ -110,3 +110,10 @@ def test_scope_snapshot_retains_project_id() -> None:
     project_id = uuid4()
     snapshot = create_scope_snapshot(make_request().model_copy(update={"project_id": project_id}))
     assert snapshot.project_id == project_id
+
+
+def test_duplicate_target_origins_are_rejected() -> None:
+    request = make_request()
+    duplicate = request.model_copy(update={"targets": [request.targets[0], request.targets[0]]})
+    with pytest.raises(ValidationError, match="Duplicate authorized origins"):
+        create_scope_snapshot(duplicate)
