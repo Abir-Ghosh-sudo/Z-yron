@@ -75,7 +75,13 @@ class ZYronJWTVerifier(TokenVerifier):
             header = jwt.get_unverified_header(token)
             algorithm = header.get("alg")
             kid = header.get("kid")
-            if algorithm not in self.algorithms or not isinstance(kid, str) or not kid:
+            token_type = header.get("typ")
+            if (
+                algorithm not in self.algorithms
+                or token_type not in {"at+jwt", "application/at+jwt"}
+                or not isinstance(kid, str)
+                or not kid
+            ):
                 return None
 
             keys = await self._load_jwks()
@@ -104,13 +110,14 @@ class ZYronJWTVerifier(TokenVerifier):
                 algorithms=[algorithm],
                 issuer=self.issuer,
                 audience=self.audience,
-                options={"require": ["exp", "sub", "iss", "aud"]},
+                options={"require": ["exp", "iat", "jti", "sub", "iss", "aud"]},
                 leeway=30,
             )
             subject = claims.get("sub")
             agent_id = claims.get("zyron_agent_id")
             connection_id = claims.get("zyron_connection_id")
             client_id = claims.get("client_id") or claims.get("azp")
+            token_id = claims.get("jti")
             raw_scope = claims.get("scope", "")
             scopes = raw_scope.split() if isinstance(raw_scope, str) else []
             if (
@@ -118,6 +125,7 @@ class ZYronJWTVerifier(TokenVerifier):
                 or not isinstance(agent_id, str) or not agent_id
                 or not isinstance(connection_id, str) or not connection_id
                 or not isinstance(client_id, str) or not client_id
+                or not isinstance(token_id, str) or not token_id
                 or "mcp:connect" not in scopes
             ):
                 return None
