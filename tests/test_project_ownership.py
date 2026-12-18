@@ -87,3 +87,7 @@ def test_challenge_digest_changes_when_token_changes() -> None:
 
 def test_github_host_and_scheme_are_case_insensitive() -> None:
     assert parse_github_repository("HTTPS://GITHUB.COM/Acme/Api") == ("Acme", "Api")
+
+
+def test_github_default_https_port_is_accepted() -> None:
+    assert parse_github_repository("https://github.com:443/acme/api") == ("acme", "api")
