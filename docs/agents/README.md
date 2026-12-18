@@ -90,3 +90,8 @@ the execution worker, immutable scope enforcement, and approval gates are implem
   discovery, vendor-specific Claude Code/Codex/Gemini configuration validation,
   and coordinated multi-agent task delegation.
 - The CLI and bridge descriptors remain contracts, not automatic integrations.
+
+
+## Remote MCP (Streamable HTTP)
+
+For a remote, single-connection deployment, see [Remote MCP deployment](remote-mcp.md). It uses bearer-token authentication, stateless Streamable HTTP, request-size limits, and an explicit Host/Origin allowlist. OAuth 2.1 authorization-server discovery and multi-tenant request identity routing are not implemented yet.
