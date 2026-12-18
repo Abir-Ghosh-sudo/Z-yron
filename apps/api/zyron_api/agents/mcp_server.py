@@ -77,10 +77,15 @@ def create_mcp_server(
                 claims = access_token.claims if access_token is not None else {}
                 owner_id = access_token.subject if access_token is not None else None
                 agent_id = claims.get("zyron_agent_id") if isinstance(claims, dict) else None
-                if not isinstance(owner_id, str) or not isinstance(agent_id, str):
+                raw_connection_id = claims.get("zyron_connection_id") if isinstance(claims, dict) else None
+                if not isinstance(owner_id, str) or not isinstance(agent_id, str) or not isinstance(raw_connection_id, str):
                     raise ToolError("An authenticated Z-yron OAuth identity is required.")
+                try:
+                    connection_id = UUID(raw_connection_id)
+                except ValueError as exc:
+                    raise ToolError("The OAuth token has an invalid Z-yron connection claim.") from exc
                 connection = await authenticate_agent_connection_identity(
-                    owner_id=owner_id, agent_id=agent_id
+                    owner_id=owner_id, connection_id=connection_id, agent_id=agent_id
                 )
         except DatabaseNotConfigured as exc:
             raise ToolError("Z-yron database is not configured.") from exc
