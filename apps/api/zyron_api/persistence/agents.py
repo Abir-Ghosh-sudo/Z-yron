@@ -1,0 +1,104 @@
+"""PostgreSQL persistence for user-owned agent connections."""
+from __future__ import annotations
+
+import json
+from typing import Any
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import dict_row
+
+from zyron_api.persistence.postgres import _database_url
+
+
+_COLUMNS = """
+agent_connection_id, owner_id, agent_id, display_name, protocol,
+capabilities, metadata, status, connected_at, last_seen_at, revoked_at
+"""
+
+
+async def create_agent_connection(
+    *, owner_id: str, agent_id: str, display_name: str, protocol: str,
+    capabilities: list[str], metadata: dict[str, str], token_hash: str,
+) -> dict[str, Any]:
+    query = f"""
+        INSERT INTO agent_connections (
+            owner_id, agent_id, display_name, protocol, capabilities, metadata, token_hash
+        ) VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, %s)
+        RETURNING {_COLUMNS}
+    """
+    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (
+                owner_id, agent_id, display_name, protocol, json.dumps(capabilities),
+                json.dumps(metadata), token_hash,
+            ))
+            row = await cursor.fetchone()
+            return dict(row)
+
+
+async def list_agent_connections(*, owner_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    query = f"""
+        SELECT {_COLUMNS},
+            CASE WHEN status = 'active' AND last_seen_at < NOW() - INTERVAL '90 seconds'
+                 THEN 'offline' ELSE status END AS effective_status
+        FROM agent_connections
+        WHERE owner_id = %s
+        ORDER BY connected_at DESC
+        LIMIT %s
+    """
+    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (owner_id, limit))
+            rows = [dict(row) for row in await cursor.fetchall()]
+            for row in rows:
+                row["status"] = row.pop("effective_status")
+            return rows
+
+
+async def get_agent_connection(*, connection_id: UUID, owner_id: str) -> dict[str, Any] | None:
+    query = f"SELECT {_COLUMNS} FROM agent_connections WHERE agent_connection_id = %s AND owner_id = %s"
+    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (connection_id, owner_id))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+
+async def heartbeat_agent_connection(
+    *, token_hash: str, capabilities: list[str] | None = None,
+) -> dict[str, Any] | None:
+    if capabilities is None:
+        query = f"""
+            UPDATE agent_connections SET last_seen_at = NOW(), status = 'active'
+            WHERE token_hash = %s AND status != 'revoked'
+            RETURNING {_COLUMNS}
+        """
+        params: tuple[Any, ...] = (token_hash,)
+    else:
+        query = f"""
+            UPDATE agent_connections SET last_seen_at = NOW(), status = 'active',
+                capabilities = %s::jsonb
+            WHERE token_hash = %s AND status != 'revoked'
+            RETURNING {_COLUMNS}
+        """
+        params = (json.dumps(capabilities), token_hash)
+    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, params)
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+
+async def revoke_agent_connection(*, connection_id: UUID, owner_id: str) -> dict[str, Any] | None:
+    query = f"""
+        UPDATE agent_connections
+        SET status = 'revoked', revoked_at = NOW()
+        WHERE agent_connection_id = %s AND owner_id = %s AND status != 'revoked'
+        RETURNING {_COLUMNS}
+    """
+    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (connection_id, owner_id))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
