@@ -67,7 +67,7 @@ async def create_ownership_challenge(
     async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(
-                """UPDATE project_ownership_challenges SET expires_at = NOW()
+                """DELETE FROM project_ownership_challenges
                 WHERE project_id = %s AND method = %s AND resource = %s AND verified_at IS NULL""",
                 (project_id, method, resource),
             )
