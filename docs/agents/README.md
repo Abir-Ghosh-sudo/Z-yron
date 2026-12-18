@@ -90,3 +90,8 @@ the execution worker, immutable scope enforcement, and approval gates are implem
   discovery, vendor-specific Claude Code/Codex/Gemini configuration validation,
   and coordinated multi-agent task delegation.
 - The CLI and bridge descriptors remain contracts, not automatic integrations.
+
+
+## MCP host configuration guides
+
+See [MCP client setup](mcp-client-setup.md) for local STDIO configuration examples for Claude Code, Codex CLI, and Gemini CLI, plus prerequisites, security notes, and troubleshooting.
