@@ -1,0 +1,1 @@
+"""Developer-owned project registry."""
