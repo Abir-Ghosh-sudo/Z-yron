@@ -1,78 +1,76 @@
-# Remote Z-yron MCP (Streamable HTTP)
+# Remote Z-yron MCP (OAuth 2.1 Streamable HTTP)
 
-Z-yron supports a remote **Streamable HTTP** MCP endpoint in addition to the local STDIO process. This first remote deployment is intentionally single-connection: run one isolated process/service per registered Agent Hub connection token.
+Z-yron's remote MCP endpoint is an OAuth 2.1 **resource server**. It verifies access tokens issued by an external authorization server (for example, Keycloak, Auth0, Microsoft Entra, or another standards-compatible provider). Z-yron does not issue tokens or host a login/consent page.
 
-## Security model
+## Multi-tenant identity model
 
-- Every HTTP request must include `Authorization: Bearer <agent-connection-token>`.
-- The token is checked in constant time at the HTTP boundary and then revalidated against the Agent Hub database by the MCP tools.
-- Revoked or unknown tokens fail closed.
-- The service uses stateless Streamable HTTP and JSON responses, with a 1 MiB request-body limit.
-- DNS-rebinding protection is explicitly configured through the allowed Host and Origin lists.
-- Use HTTPS at the public reverse proxy/load balancer. Never expose this service over plain public HTTP.
-- Do not put the token in a URL, query string, browser bundle, source file, shared config, or logs.
+One shared MCP service can serve many users and agent connections:
 
-This is **not yet multi-tenant**: one process is bound to one registered connection token. Do not share one process/token across unrelated users. OAuth 2.1 authorization-server discovery and per-request multi-tenant identity routing are follow-up work.
+1. The OAuth access token's `sub` identifies the Z-yron account (`owner_id`).
+2. The token must contain a `zyron_agent_id` claim matching the registered Agent Hub `agent_id`.
+3. The `client_id` or `azp` claim identifies the OAuth client application.
+4. Z-yron resolves `(sub, zyron_agent_id)` to exactly one active database connection. Missing, revoked, or ambiguous mappings fail closed.
+5. Each tool revalidates the database connection and applies its required scope.
 
-## Prerequisites
+Configure the authorization server to issue access tokens with these claims:
 
-1. Apply database migrations `001` through `004`.
-2. Register one Agent Hub connection and securely retain its one-time token.
-3. Install dependencies from the repository root:
+- `iss`: exact configured issuer.
+- `sub`: Z-yron account ID used as Agent Hub `owner_id`.
+- `aud`: configured Z-yron API audience.
+- `exp`: expiry.
+- `client_id` or `azp`: OAuth client identifier.
+- `zyron_agent_id`: registered Agent Hub `agent_id`.
+- `scope`: space-separated scopes, including `mcp:connect`.
 
-   ```bash
-   uv sync
-   ```
+The mapping is deliberately explicit. Do not use email addresses as stable account identifiers. An OAuth identity must not be able to choose another user's owner ID or agent ID through MCP tool arguments.
 
-4. Configure the environment:
+## OAuth scopes
 
-   ```bash
-   export ZYRON_AGENT_TOKEN="zyr_agent_..."
-   export ZYRON_MCP_ALLOWED_HOSTS="mcp.example.com,mcp.example.com:*"
-   export ZYRON_MCP_BIND_HOST="0.0.0.0"
-   export ZYRON_MCP_PORT="8001"
-   ```
+- `mcp:connect`: required for every MCP request.
+- `assessments:read`: list and read the caller's own assessment records.
+- `assessments:cancel`: cancel the caller's own queued assessment records.
 
-   Use only the exact hostname(s) served by your deployment. If no browser-based MCP client is used, the origin list may be empty. The TLS proxy should preserve the public Host header.
+The identity provider must issue the scopes needed by each client. STDIO remains a local process boundary and continues to use a one-time Agent Hub connection token.
 
-5. Start the service:
+## Configuration
 
-   ```bash
-   PYTHONPATH=apps/api uv run python -m zyron_api.agents.http_server
-   ```
+Set these server-side environment variables:
 
-The MCP endpoint is `https://mcp.example.com/mcp` after TLS termination at your reverse proxy.
-
-## Client configuration
-
-Configure an MCP client to use the Streamable HTTP URL and send the registered connection token as a bearer credential. For example, a compatible client configuration has the shape:
-
-```json
-{
-  "mcpServers": {
-    "zyron": {
-      "url": "https://mcp.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer <agent-connection-token>"
-      }
-    }
-  }
-}
+```bash
+ZYRON_OAUTH_ISSUER_URL="https://identity.example.com/"
+ZYRON_OAUTH_JWKS_URL="https://identity.example.com/.well-known/jwks.json"
+ZYRON_OAUTH_AUDIENCE="https://api.example.com/zyron"
+ZYRON_OAUTH_ALGORITHMS="RS256"
+ZYRON_MCP_RESOURCE_URL="https://mcp.example.com/mcp"
+ZYRON_MCP_ALLOWED_HOSTS="mcp.example.com,mcp.example.com:*"
+ZYRON_MCP_BIND_HOST="0.0.0.0"
+ZYRON_MCP_PORT="8001"
 ```
 
-Exact configuration keys vary by host and version. Keep this configuration local and untracked. Do not commit a real token.
+Only RS256 and ES256 are accepted. The JWKS URL and issuer must use HTTPS outside local development. The verifier fetches the pinned JWKS endpoint for token verification and fails closed on network, signature, issuer, audience, expiry, or claim errors. Keep the JWKS endpoint highly available and rate-limited; production deployments should add a bounded JWKS cache with key-rotation handling.
 
-## Operational notes
+Start the server:
 
-- Run one isolated deployment per agent connection. Rotate by registering a new connection, deploying with the new token, validating it, and revoking the old connection.
-- A process restart is required after token rotation because the process is intentionally bound to its startup token.
-- Restrict inbound traffic at the reverse proxy/firewall to the intended clients; rate-limit requests and enforce TLS there.
-- The current MCP tool set is limited to specialist catalogue and owner-scoped assessment record operations. It does not execute scanners or authorize targets.
-- This service does not implement an OAuth authorization server or automatic OAuth login. The bearer token is provisioned out-of-band from the Agent Hub.
+```bash
+PYTHONPATH=apps/api uv run python -m zyron_api.agents.http_server
+```
 
-## Local STDIO remains available
+The MCP endpoint is `https://mcp.example.com/mcp`. The SDK publishes OAuth Protected Resource Metadata at the matching `/.well-known/oauth-protected-resource/mcp` path. Clients discover the authorization server from that metadata and obtain tokens from it.
 
-For local MCP hosts, continue using:
+## Security boundaries
+
+- Terminate public traffic with HTTPS; never expose plain HTTP.
+- Keep the Host allowlist exact. Do not use wildcard hosts.
+- Keep the Origin allowlist empty unless a trusted browser client is intentionally supported.
+- Never place access tokens in URLs, logs, browser bundles, or committed configuration.
+- Tokens are verified on every HTTP request. Tool handlers also resolve the live Agent Hub connection in PostgreSQL on each operation.
+- Revoke the Agent Hub connection to block subsequent tool calls even before the OAuth access token expires.
+- The resource server does not implement the authorization server, account login, consent UI, or token issuance. Those belong to the configured identity provider.
+- The current MCP tool set exposes specialist metadata and owner-scoped assessment record operations; it does not execute scanners or authorize targets.
+
+## Local STDIO
+
+For local MCP hosts, continue using the one-time Agent Hub connection token:
 
 ```bash
 PYTHONPATH=apps/api ZYRON_AGENT_TOKEN="zyr_agent_..." \
