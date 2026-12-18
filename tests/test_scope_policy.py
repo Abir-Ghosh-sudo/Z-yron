@@ -146,3 +146,8 @@ def test_scope_rate_limit_must_be_positive() -> None:
 def test_default_https_port_matches_normalized_origin() -> None:
     snapshot = create_scope_snapshot(make_request())
     assert is_target_in_scope("https://example.test:443/", snapshot)
+
+
+def test_malformed_target_port_fails_closed() -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert not is_target_in_scope("https://example.test:not-a-port/", snapshot)
