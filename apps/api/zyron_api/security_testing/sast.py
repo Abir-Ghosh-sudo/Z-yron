@@ -33,7 +33,7 @@ RULES: tuple[Rule, ...] = (
          re.compile(r"(?:open|Path)\s*\(\s*(?:request\.|user_|input\b)", re.I),
          "Resolve paths against a fixed base directory and verify the resolved path remains beneath it."),
     Rule("ZY-LFI-001", 6, "File inclusion API may receive request-controlled paths", "high", .68,
-         re.compile(r"(?:send_file|send_from_directory|include|readfile)\\s*\\(\\s*(?:request\\.|user_|input\\b)", re.I),
+         re.compile(r"(?:send_file|send_from_directory|include|readfile)\s*\(\s*(?:request\.|user_|input\b)", re.I),
          "Map user-visible file identifiers to fixed server-side paths; reject traversal and resolve beneath an approved directory."),
     Rule("ZY-XXE-001", 9, "XML parser configuration may permit external entities", "high", .78,
          re.compile(r"(?:resolve_entities\s*=\s*True|etree\.XMLParser\s*\()", re.I),
