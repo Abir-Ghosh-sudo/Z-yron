@@ -45,12 +45,15 @@ class ZYronJWTVerifier(TokenVerifier):
             raise OAuthConfigurationError("ZYRON_OAUTH_ALGORITHMS supports RS256 and ES256 only")
         for name, value in (("issuer", self.issuer), ("JWKS", self.jwks_url)):
             parsed = urlparse(value)
+            if not parsed.hostname:
+                raise OAuthConfigurationError(f"OAuth {name} URL must include a hostname")
             if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1"}:
                 raise OAuthConfigurationError(f"OAuth {name} URL must use HTTPS")
         if urlparse(self.issuer).query or urlparse(self.issuer).fragment:
             raise OAuthConfigurationError("OAuth issuer URL must not contain query or fragment")
         self._jwks: list[dict[str, Any]] = []
         self._jwks_expires_at = 0.0
+        self._jwks_last_forced_refresh = 0.0
         self._jwks_lock = asyncio.Lock()
 
     async def _load_jwks(self, *, force: bool = False) -> list[dict[str, Any]]:
@@ -92,7 +95,8 @@ class ZYronJWTVerifier(TokenVerifier):
                 and item.get("use", "sig") == "sig"
                 and item.get("alg", algorithm) == algorithm
             ]
-            if not matching:
+            if not matching and time.monotonic() - self._jwks_last_forced_refresh > 30:
+                self._jwks_last_forced_refresh = time.monotonic()
                 keys = await self._load_jwks(force=True)
                 matching = [
                     item for item in keys
