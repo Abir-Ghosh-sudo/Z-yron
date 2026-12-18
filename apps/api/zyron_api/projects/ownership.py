@@ -4,6 +4,7 @@ Only fixed, trusted verification endpoints are contacted. User-controlled URLs a
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import ipaddress
@@ -96,8 +97,11 @@ async def verify_github_file(repository_url: str, expected_digest: str) -> bool:
         metadata = await client.get(f"{_GITHUB_API}/repos/{owner}/{name}")
         if metadata.status_code != 200:
             return False
-        data = metadata.json()
-        if data.get("full_name", "").lower() != f"{owner}/{name}".lower():
+        try:
+            data = metadata.json()
+        except ValueError:
+            return False
+        if not isinstance(data, dict) or data.get("full_name", "").lower() != f"{owner}/{name}".lower():
             return False
         branch = data.get("default_branch")
         if not isinstance(branch, str) or not branch or len(branch) > 255:
@@ -108,11 +112,15 @@ async def verify_github_file(repository_url: str, expected_digest: str) -> bool:
         )
         if response.status_code != 200:
             return False
-        content_data = response.json()
+        try:
+            content_data = response.json()
+        except ValueError:
+            return False
+        if not isinstance(content_data, dict) or content_data.get("type") != "file":
+            return False
         encoded = content_data.get("content", "")
         if content_data.get("encoding") != "base64" or not isinstance(encoded, str) or len(encoded) > 8192:
             return False
-        import base64
         try:
             file_content = base64.b64decode("".join(encoded.split()), validate=True).decode("utf-8")
         except (ValueError, UnicodeDecodeError):
@@ -139,13 +147,18 @@ async def verify_dns_txt(domain: str, expected_digest: str) -> bool:
         response = await client.get(_DNS_JSON, params={"name": name, "type": "TXT", "do": "true"})
         if response.status_code != 200:
             return False
-        payload = response.json()
-    if payload.get("Status") != 0 or not isinstance(payload.get("Answer", []), list):
+        try:
+            payload = response.json()
+        except ValueError:
+            return False
+    if not isinstance(payload, dict) or payload.get("Status") != 0 or not isinstance(payload.get("Answer", []), list):
         return False
     for answer in payload.get("Answer", []):
         if not isinstance(answer, dict) or answer.get("type") != 16:
             continue
         value = answer.get("data", "")
+        if not isinstance(value, str):
+            continue
         # DNS TXT strings may be split into quoted chunks; concatenate only quoted chunks.
         chunks = re.findall(r'"([^"]*)"', value)
         value_text = "".join(chunks)
