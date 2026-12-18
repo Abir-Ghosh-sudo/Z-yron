@@ -9,7 +9,7 @@ One shared MCP service can serve many users and agent connections:
 1. The OAuth access token's `sub` identifies the Z-yron account (`owner_id`).
 2. The token must contain `zyron_agent_id` matching the registered Agent Hub `agent_id`, plus `zyron_connection_id` matching that exact registered connection UUID.
 3. The `client_id` or `azp` claim identifies the OAuth client application.
-4. Z-yron resolves `(sub, zyron_agent_id)` to exactly one active database connection. Missing, revoked, or ambiguous mappings fail closed.
+4. Z-yron resolves `(sub, zyron_connection_id, zyron_agent_id)` to one exact active database connection. Missing, revoked, or ambiguous mappings fail closed.
 5. Each tool revalidates the database connection and applies its required scope.
 
 Configure the authorization server to issue access tokens with these claims:
@@ -48,7 +48,7 @@ ZYRON_MCP_BIND_HOST="0.0.0.0"
 ZYRON_MCP_PORT="8001"
 ```
 
-Only RS256 and ES256 are accepted. The JWKS URL and issuer must use HTTPS outside local development. The verifier fetches the pinned JWKS endpoint for token verification and fails closed on network, signature, issuer, audience, expiry, or claim errors. Keep the JWKS endpoint highly available and rate-limited; production deployments should add a bounded JWKS cache with key-rotation handling.
+Only RS256 and ES256 are accepted. The JWKS URL and issuer must use HTTPS outside local development. The verifier pins the JWKS endpoint, caches its keys for five minutes, refreshes once when a token presents an unknown key ID, and fails closed on signature, issuer, audience, expiry, or claim errors. A JWKS network outage is surfaced as an upstream server error rather than a misleading invalid-token response.
 
 Start the server:
 
