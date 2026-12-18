@@ -44,9 +44,10 @@ execution remains governed by the immutable scope and execution policies.
 
 ## Live MCP server (stdio)
 
-Z-yron now includes an actual MCP server using the official MCP Python SDK. The first
-supported transport is **stdio**, intended for a local MCP host that launches one
-Z-yron process per registered agent. This is not a remote HTTP MCP endpoint.
+Z-yron now includes an actual MCP server using the official MCP Python SDK. The local
+transport is **stdio**, intended for a local MCP host that launches a Z-yron process
+with one registered Agent Hub token. Remote clients use the shared OAuth-protected
+Streamable HTTP resource server.
 
 1. Apply migrations through `infra/postgres/004_agent_hub.sql`.
 2. Register an agent with `POST /api/v1/agent-hub/connections` using a user access token.
@@ -75,9 +76,11 @@ PYTHONPATH=apps/api ZYRON_AGENT_TOKEN="zyr_agent_..." \\
 - `get_my_assessment` — read one assessment belonging to the owner.
 - `cancel_my_queued_assessment` — cancel only an owned assessment that is still queued.
 
-Every tool call revalidates the connection token against PostgreSQL and refreshes
-its heartbeat. Revoked or missing credentials fail closed. Assessment records are
-queue metadata: listing or reading them does not imply a worker has run.
+Every STDIO tool call revalidates the connection token against PostgreSQL. Remote
+OAuth requests validate the JWT and resolve its `sub`, `zyron_connection_id`, and
+`zyron_agent_id` claims to the exact active connection. Revoked, missing, or ambiguous identities fail
+closed. Assessment records are queue metadata: listing or reading them does not
+imply a worker has run.
 
 The server intentionally exposes no arbitrary shell, URL fetch, scanner execution,
 scope expansion, or target-testing tool. Those capabilities must be added only after
@@ -85,13 +88,13 @@ the execution worker, immutable scope enforcement, and approval gates are implem
 
 ### Current transport boundary
 
-- Implemented: MCP protocol over stdio for local MCP hosts.
-- Not implemented yet: Streamable HTTP transport, OAuth 2.1 authorization-server
-  discovery, vendor-specific Claude Code/Codex/Gemini configuration validation,
-  and coordinated multi-agent task delegation.
+- Implemented: local MCP over STDIO and remote Streamable HTTP as an OAuth 2.1
+  resource server with RFC 9728 Protected Resource Metadata.
+- OAuth token issuance, login, and consent are delegated to the configured external
+  identity provider; Z-yron does not run an authorization server.
+- Vendor-specific Claude Code/Codex/Gemini configuration validation and coordinated
+  multi-agent task delegation remain future work.
 - The CLI and bridge descriptors remain contracts, not automatic integrations.
 
-
-## Remote MCP (Streamable HTTP)
-
-For a remote, single-connection deployment, see [Remote MCP deployment](remote-mcp.md). It uses bearer-token authentication, stateless Streamable HTTP, request-size limits, and an explicit Host/Origin allowlist. OAuth 2.1 authorization-server discovery and multi-tenant request identity routing are not implemented yet.
+See [Remote MCP deployment](remote-mcp.md) for issuer/JWKS configuration, token
+claims, required scopes, multi-tenant identity mapping, and deployment security.

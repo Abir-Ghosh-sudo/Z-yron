@@ -142,3 +142,21 @@ async def authenticate_agent_connection(*, token_hash: str) -> dict[str, Any] | 
             await cursor.execute(query, (token_hash,))
             row = await cursor.fetchone()
             return dict(row) if row else None
+
+
+async def authenticate_agent_connection_identity(
+    *, owner_id: str, connection_id: UUID, agent_id: str,
+) -> dict[str, Any] | None:
+    """Resolve an OAuth subject and explicit connection claim to one active connection."""
+    query = f"""
+        UPDATE agent_connections
+        SET last_seen_at = NOW()
+        WHERE owner_id = %s AND agent_connection_id = %s
+          AND agent_id = %s AND status = 'active'
+        RETURNING {_COLUMNS}
+    """
+    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (owner_id, connection_id, agent_id))
+            row = await cursor.fetchone()
+            return dict(row) if row else None

@@ -1,8 +1,8 @@
 """Authenticated Model Context Protocol server for Z-yron.
 
-The initial transport is stdio. The host launches one process per connected agent;
-the process receives a one-time Agent Hub connection token through its environment.
-No token is accepted from tool arguments, and the token is revalidated on every call.
+Local STDIO uses a process-scoped Agent Hub token. Remote Streamable HTTP uses
+OAuth 2.1 request identities verified by the configured external authorization server.
+Every tool operation revalidates the corresponding Agent Hub connection.
 """
 from __future__ import annotations
 
@@ -14,11 +14,17 @@ from uuid import UUID
 
 import psycopg
 from mcp.server import MCPServer
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.provider import TokenVerifier
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver.exceptions import ToolError
 
 from zyron_api.agents.registry import list_agent_profiles
 from zyron_api.agents.service import hash_connection_token
-from zyron_api.persistence.agents import authenticate_agent_connection
+from zyron_api.persistence.agents import (
+    authenticate_agent_connection,
+    authenticate_agent_connection_identity,
+)
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.postgres import DatabaseNotConfigured
 from zyron_api.persistence.scans import cancel_queued_scan, get_scan, list_scans
@@ -39,25 +45,48 @@ def _public_scan(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def create_mcp_server(connection_token: str) -> MCPServer:
-    """Build an MCP server bound to one registered, user-owned agent credential."""
-    if len(connection_token) < 20 or len(connection_token) > 256:
+def create_mcp_server(
+    connection_token: str | None = None,
+    *,
+    token_verifier: TokenVerifier | None = None,
+    auth: AuthSettings | None = None,
+) -> MCPServer:
+    """Build an MCP server for legacy STDIO credentials or request-scoped OAuth identities."""
+    if connection_token is not None and (len(connection_token) < 20 or len(connection_token) > 256):
         raise ValueError("A valid Z-yron agent connection token is required")
-    token_hash = hash_connection_token(connection_token)
+    token_hash = hash_connection_token(connection_token) if connection_token else None
     server = MCPServer(
         "Z-yron",
         instructions=(
             "You are connected to the user's Z-yron security platform. "
-            "Only access data belonging to this registered agent owner. "
+            "Only access data belonging to the authenticated registered agent owner. "
             "A scan record being queued does not mean a security scan has executed. "
             "Never infer authorization or expand an approved assessment scope. "
             "Use only the tools exposed by this server; no arbitrary shell or network tool exists."
         ),
+        token_verifier=token_verifier,
+        auth=auth,
     )
 
     async def require_live_connection() -> dict[str, Any]:
         try:
-            connection = await authenticate_agent_connection(token_hash=token_hash)
+            if token_hash is not None:
+                connection = await authenticate_agent_connection(token_hash=token_hash)
+            else:
+                access_token = get_access_token()
+                claims = access_token.claims if access_token is not None else {}
+                owner_id = access_token.subject if access_token is not None else None
+                agent_id = claims.get("zyron_agent_id") if isinstance(claims, dict) else None
+                raw_connection_id = claims.get("zyron_connection_id") if isinstance(claims, dict) else None
+                if not isinstance(owner_id, str) or not isinstance(agent_id, str) or not isinstance(raw_connection_id, str):
+                    raise ToolError("An authenticated Z-yron OAuth identity is required.")
+                try:
+                    connection_id = UUID(raw_connection_id)
+                except ValueError as exc:
+                    raise ToolError("The OAuth token has an invalid Z-yron connection claim.") from exc
+                connection = await authenticate_agent_connection_identity(
+                    owner_id=owner_id, connection_id=connection_id, agent_id=agent_id
+                )
         except DatabaseNotConfigured as exc:
             raise ToolError("Z-yron database is not configured.") from exc
         except psycopg.Error as exc:
@@ -66,6 +95,12 @@ def create_mcp_server(connection_token: str) -> MCPServer:
         if connection is None:
             raise ToolError("This Z-yron agent connection is invalid or revoked.")
         return connection
+
+    def require_oauth_scope(scope: str) -> None:
+        """Enforce per-tool scopes for HTTP OAuth requests; STDIO remains process-scoped."""
+        access_token = get_access_token()
+        if access_token is not None and scope not in access_token.scopes:
+            raise ToolError(f"This operation requires the {scope} scope.")
 
     @server.tool()
     async def list_security_specialists() -> str:
@@ -92,6 +127,7 @@ def create_mcp_server(connection_token: str) -> MCPServer:
     @server.tool()
     async def list_my_assessments(limit: int = 20) -> str:
         """List assessment records created by this agent owner's account (1-50)."""
+        require_oauth_scope("assessments:read")
         if not 1 <= limit <= 50:
             raise ToolError("limit must be between 1 and 50.")
         connection = await require_live_connection()
@@ -104,6 +140,7 @@ def create_mcp_server(connection_token: str) -> MCPServer:
     @server.tool()
     async def get_my_assessment(scan_id: str) -> str:
         """Read one assessment record owned by the authenticated agent owner's account."""
+        require_oauth_scope("assessments:read")
         connection = await require_live_connection()
         try:
             parsed_id = UUID(scan_id)
@@ -120,6 +157,7 @@ def create_mcp_server(connection_token: str) -> MCPServer:
     @server.tool()
     async def cancel_my_queued_assessment(scan_id: str) -> str:
         """Cancel an assessment only if it belongs to this owner and is still queued."""
+        require_oauth_scope("assessments:cancel")
         connection = await require_live_connection()
         try:
             parsed_id = UUID(scan_id)
