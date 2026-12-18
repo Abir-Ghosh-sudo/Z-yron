@@ -4,13 +4,38 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 from uuid import UUID
-import httpx\nfrom fastapi import APIRouter, Depends, HTTPException, Query, status
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.postgres import DatabaseNotConfigured
-from zyron_api.persistence.projects import (\n    attest_project_authorization,\n    complete_ownership_verification,\n    create_ownership_challenge,\n    create_project,\n    get_pending_ownership_challenge,\n    get_project,\n    list_projects,\n)
-from zyron_api.projects.models import (\n    AuthorizationAttestation,\n    OwnershipChallengeRequest,\n    OwnershipChallengeResponse,\n    OwnershipVerificationResponse,\n    ProjectAuthorizationResponse,\n    ProjectCreate,\n    ProjectRecord,\n)\nfrom zyron_api.projects.ownership import (\n    OwnershipVerificationError,\n    generate_challenge_token,\n    normalize_domain,\n    token_digest,\n    verify_dns_txt,\n    verify_github_file,\n)
+from zyron_api.persistence.projects import (
+    attest_project_authorization,
+    complete_ownership_verification,
+    create_ownership_challenge,
+    create_project,
+    get_pending_ownership_challenge,
+    get_project,
+    list_projects,
+)
+from zyron_api.projects.models import (
+    AuthorizationAttestation,
+    OwnershipChallengeRequest,
+    OwnershipChallengeResponse,
+    OwnershipVerificationResponse,
+    ProjectAuthorizationResponse,
+    ProjectCreate,
+    ProjectRecord,
+)
+from zyron_api.projects.ownership import (
+    OwnershipVerificationError,
+    generate_challenge_token,
+    normalize_domain,
+    token_digest,
+    verify_dns_txt,
+    verify_github_file,
+)
 
 router = APIRouter(prefix="/api/v1/projects", tags=["developer-projects"])
 
