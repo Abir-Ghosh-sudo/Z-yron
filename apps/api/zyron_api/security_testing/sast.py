@@ -51,7 +51,7 @@ RULES: tuple[Rule, ...] = (
          re.compile(r"(?:pickle\.loads?|yaml\.load|marshal\.loads?)\s*\(", re.I),
          "Do not deserialize untrusted data with object constructors; use JSON or a safe schema-based format."),
     Rule("ZY-JWT-001", 21, "JWT verification may be disabled or weakly configured", "critical", .82,
-         re.compile(r"(?:verify_signature\s*=\s*False|algorithms\s*=\s*\[\s*['\"]none)", re.I),
+         re.compile(r"(?:verify_signature['\"]?\s*(?:=|:)\s*False|algorithms\s*=\s*\[\s*['\"]none)", re.I),
          "Pin an explicit asymmetric algorithm allowlist and validate issuer, audience, expiry and token type."),
     Rule("ZY-CORS-001", 23, "Wildcard CORS origin is configured", "medium", .8,
          re.compile(r"(?:allow_origins|Access-Control-Allow-Origin)[^\n]{0,100}['\"]\*['\"]", re.I),
