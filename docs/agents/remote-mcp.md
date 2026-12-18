@@ -7,7 +7,7 @@ Z-yron's remote MCP endpoint is an OAuth 2.1 **resource server**. It verifies ac
 One shared MCP service can serve many users and agent connections:
 
 1. The OAuth access token's `sub` identifies the Z-yron account (`owner_id`).
-2. The token must contain a `zyron_agent_id` claim matching the registered Agent Hub `agent_id`.
+2. The token must contain `zyron_agent_id` matching the registered Agent Hub `agent_id`, plus `zyron_connection_id` matching that exact registered connection UUID.
 3. The `client_id` or `azp` claim identifies the OAuth client application.
 4. Z-yron resolves `(sub, zyron_agent_id)` to exactly one active database connection. Missing, revoked, or ambiguous mappings fail closed.
 5. Each tool revalidates the database connection and applies its required scope.
@@ -20,6 +20,7 @@ Configure the authorization server to issue access tokens with these claims:
 - `exp`: expiry.
 - `client_id` or `azp`: OAuth client identifier.
 - `zyron_agent_id`: registered Agent Hub `agent_id`.
+- `zyron_connection_id`: exact Agent Hub connection UUID.
 - `scope`: space-separated scopes, including `mcp:connect`.
 
 The mapping is deliberately explicit. Do not use email addresses as stable account identifiers. An OAuth identity must not be able to choose another user's owner ID or agent ID through MCP tool arguments.
