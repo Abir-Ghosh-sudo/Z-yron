@@ -1,4 +1,5 @@
 name: Z-yron CI
+# Validates the locked Python environment, tests, lint rules, and formatting.
 
 on:
   push:
