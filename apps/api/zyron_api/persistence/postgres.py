@@ -75,8 +75,8 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot, *, owner_id: str) -> str:
             if row:
                 return str(row["snapshot_id"])
             await cursor.execute(
-                "SELECT snapshot_id, snapshot_json FROM scope_snapshots WHERE snapshot_id = %s",
-                (snapshot.snapshot_id,),
+                "SELECT snapshot_id, snapshot_json FROM scope_snapshots WHERE snapshot_id = %s AND owner_id = %s",
+                (snapshot.snapshot_id, owner_id),
             )
             existing = await cursor.fetchone()
             if not existing or existing["snapshot_json"] != payload:
