@@ -125,3 +125,11 @@ def test_duplicate_categories_are_rejected() -> None:
     payload["allowed_test_categories"] = ["passive", "passive"]
     with pytest.raises(ValidationError, match="Duplicate test categories"):
         ScopeRequest.model_validate(payload)
+
+
+def test_scope_rate_limit_cannot_exceed_upper_bound() -> None:
+    request = make_request()
+    payload = request.model_dump(mode="python")
+    payload["request_rate_per_minute"] = 121
+    with pytest.raises(ValidationError):
+        ScopeRequest.model_validate(payload)
