@@ -4,6 +4,12 @@ ALTER TABLE projects
         CHECK (ownership_status IN ('unverified', 'verified')),
     ADD COLUMN IF NOT EXISTS ownership_verified_at TIMESTAMPTZ;
 
+ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_ownership_state_consistency;
+ALTER TABLE projects ADD CONSTRAINT projects_ownership_state_consistency CHECK (
+    (ownership_status = 'unverified' AND ownership_verified_at IS NULL)
+    OR (ownership_status = 'verified' AND ownership_verified_at IS NOT NULL)
+);
+
 CREATE TABLE IF NOT EXISTS project_ownership_challenges (
     challenge_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
