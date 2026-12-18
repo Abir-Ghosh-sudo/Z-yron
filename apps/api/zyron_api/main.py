@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from zyron_api.agents.registry import list_agent_profiles
+from zyron_api.agents.router import router as agent_hub_router
 from zyron_api.auth.router import router as auth_router
 from zyron_api.providers.health import router as provider_health_router
 from zyron_api.scopes.router import router as scopes_router
@@ -15,19 +16,27 @@ app = FastAPI(
     description="Policy-governed security assessment API.",
 )
 
-cors_origins = [origin.strip() for origin in os.getenv('ZYRON_CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000').split(',') if origin.strip()]
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "ZYRON_CORS_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000",
+    ).split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
     allow_credentials=False,
-    allow_methods=['GET', 'POST', 'OPTIONS'],
-    allow_headers=['Authorization', 'Content-Type'],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Agent-Token"],
 )
 
 app.include_router(provider_health_router)
 app.include_router(auth_router)
 app.include_router(scopes_router)
 app.include_router(scans_router)
+app.include_router(agent_hub_router)
 
 
 @app.get("/health", tags=["system"])
@@ -42,8 +51,9 @@ async def api_root() -> dict[str, str]:
 
 @app.get("/api/v1/agents", tags=["agents"])
 async def agents() -> dict[str, object]:
+    profiles = list_agent_profiles()
     return {
-        "count": 18,
-        "agents": list_agent_profiles(),
+        "count": len(profiles),
+        "agents": profiles,
         "safety_note": "Agent metadata does not grant authorization or permit execution.",
     }
