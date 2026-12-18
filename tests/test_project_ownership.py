@@ -111,3 +111,8 @@ def test_github_encoded_path_separator_is_rejected() -> None:
 def test_github_owner_whitespace_is_rejected() -> None:
     with pytest.raises(OwnershipVerificationError):
         parse_github_repository("https://github.com/ac me/api")
+
+
+def test_github_repository_name_whitespace_is_rejected() -> None:
+    with pytest.raises(OwnershipVerificationError):
+        parse_github_repository("https://github.com/acme/my api")
