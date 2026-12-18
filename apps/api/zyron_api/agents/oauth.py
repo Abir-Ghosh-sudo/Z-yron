@@ -6,7 +6,9 @@ expiry, scopes, and Z-yron agent identity on every request.
 """
 from __future__ import annotations
 
+import asyncio
 import os
+import time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -30,7 +32,7 @@ class ZYronJWTVerifier(TokenVerifier):
     """Verify JWT access tokens against a pinned issuer and JWKS endpoint."""
 
     def __init__(self) -> None:
-        self.issuer = _required_env("ZYRON_OAUTH_ISSUER_URL").rstrip("/")
+        self.issuer = _required_env("ZYRON_OAUTH_ISSUER_URL")
         self.jwks_url = _required_env("ZYRON_OAUTH_JWKS_URL")
         self.audience = _required_env("ZYRON_OAUTH_AUDIENCE")
         self.algorithms = [
@@ -46,6 +48,24 @@ class ZYronJWTVerifier(TokenVerifier):
                 raise OAuthConfigurationError(f"OAuth {name} URL must use HTTPS")
         if urlparse(self.issuer).query or urlparse(self.issuer).fragment:
             raise OAuthConfigurationError("OAuth issuer URL must not contain query or fragment")
+        self._jwks: list[dict[str, Any]] = []
+        self._jwks_expires_at = 0.0
+        self._jwks_lock = asyncio.Lock()
+
+    async def _load_jwks(self, *, force: bool = False) -> list[dict[str, Any]]:
+        async with self._jwks_lock:
+            if not force and self._jwks and time.monotonic() < self._jwks_expires_at:
+                return self._jwks
+            async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
+                response = await client.get(self.jwks_url)
+                response.raise_for_status()
+                payload = response.json()
+            keys = payload.get("keys", []) if isinstance(payload, dict) else []
+            if not isinstance(keys, list):
+                raise ValueError("OAuth JWKS response has an invalid keys collection")
+            self._jwks = [item for item in keys if isinstance(item, dict)]
+            self._jwks_expires_at = time.monotonic() + 300
+            return self._jwks
 
     async def verify_token(self, token: str) -> AccessToken | None:
         if not token or len(token) > 16_384:
@@ -57,12 +77,7 @@ class ZYronJWTVerifier(TokenVerifier):
             if algorithm not in self.algorithms or not isinstance(kid, str) or not kid:
                 return None
 
-            async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
-                response = await client.get(self.jwks_url)
-                response.raise_for_status()
-                jwks = response.json()
-
-            keys = jwks.get("keys", []) if isinstance(jwks, dict) else []
+            keys = await self._load_jwks()
             matching = [
                 item for item in keys
                 if isinstance(item, dict)
@@ -70,6 +85,14 @@ class ZYronJWTVerifier(TokenVerifier):
                 and item.get("use", "sig") == "sig"
                 and item.get("alg", algorithm) == algorithm
             ]
+            if not matching:
+                keys = await self._load_jwks(force=True)
+                matching = [
+                    item for item in keys
+                    if item.get("kid") == kid
+                    and item.get("use", "sig") == "sig"
+                    and item.get("alg", algorithm) == algorithm
+                ]
             if len(matching) != 1:
                 return None
 
@@ -101,8 +124,11 @@ class ZYronJWTVerifier(TokenVerifier):
                 client_id=client_id,
                 scopes=scopes,
                 subject=subject,
+                expires_at=int(claims["exp"]),
                 resource=self.audience,
                 claims=claims,
             )
-        except (jwt.PyJWTError, httpx.HTTPError, ValueError, TypeError, KeyError):
+        except httpx.HTTPError as exc:
+            raise RuntimeError("OAuth JWKS endpoint is unavailable") from exc
+        except (jwt.PyJWTError, ValueError, TypeError, KeyError):
             return None
