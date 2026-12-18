@@ -64,7 +64,9 @@ def test_domain_normalization(domain: str, expected: str) -> None:
     assert normalize_domain(domain) == expected
 
 
-@pytest.mark.parametrize("domain", ["127.0.0.1", "localhost", "bad/path", "-bad.example", "a..example"])
+@pytest.mark.parametrize(
+    "domain", ["127.0.0.1", "localhost", "bad/path", "-bad.example", "a..example"]
+)
 def test_invalid_domains_are_rejected(domain: str) -> None:
     with pytest.raises(OwnershipVerificationError):
         normalize_domain(domain)
