@@ -83,7 +83,7 @@ class OwnershipChallengeRequest(BaseModel):
     domain: str | None = Field(default=None, min_length=3, max_length=253)
 
     @model_validator(mode="after")
-    def validate_method_fields(self) -> "OwnershipChallengeRequest":
+    def validate_method_fields(self) -> OwnershipChallengeRequest:
         if self.method == "dns_txt" and not self.domain:
             raise ValueError("domain is required for DNS TXT verification")
         if self.method == "github_file" and self.domain is not None:
