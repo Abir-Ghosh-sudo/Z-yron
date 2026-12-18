@@ -83,3 +83,7 @@ def test_challenge_digest_changes_when_token_changes() -> None:
     first = generate_challenge_token()
     second = generate_challenge_token()
     assert token_digest(first) != token_digest(second)
+
+
+def test_github_host_and_scheme_are_case_insensitive() -> None:
+    assert parse_github_repository("HTTPS://GITHUB.COM/Acme/Api") == ("Acme", "Api")
