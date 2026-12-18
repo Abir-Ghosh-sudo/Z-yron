@@ -118,7 +118,8 @@ def create_scope_snapshot(request: ScopeRequest, *, now: datetime | None = None)
         raise ScopeError("Authorization declaration has expired")
 
     canonical = {
-        "project_id": str(request.project_id) if request.project_id else None,\n        "authorization_ref": request.authorization.authorization_ref,
+        "project_id": str(request.project_id) if request.project_id else None,
+        "authorization_ref": request.authorization.authorization_ref,
         "authorized_by": request.authorization.authorized_by,
         "valid_until": request.authorization.valid_until.isoformat(),
         "targets": sorted(
