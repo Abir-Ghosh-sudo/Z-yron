@@ -171,5 +171,5 @@ The package directories under packages/ currently include lightweight README con
 - [x] REST, MCP, CLI, and UI transport rules documented.
 - [x] Local, cloud, and hybrid deployment invariants documented.
 - [x] Security invariants and canonical scan lifecycle documented.
-- [ ] Architecture review against all existing imports and runtime entry points.
-- [ ] Phase 3 dependency/environment plan aligned to these boundaries.
+- [x] Architecture review against existing runtime entry points and import boundaries documented in phase-02-repository-review.md.
+- [x] Phase 3 dependency/environment plan aligned to these boundaries.
