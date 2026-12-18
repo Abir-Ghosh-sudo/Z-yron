@@ -102,3 +102,11 @@ def test_scope_snapshot_digest_is_bound_to_project_id() -> None:
     first = create_scope_snapshot(base.model_copy(update={"project_id": uuid4()}), now=now)
     second = create_scope_snapshot(base.model_copy(update={"project_id": uuid4()}), now=now)
     assert first.snapshot_id != second.snapshot_id
+
+
+def test_scope_snapshot_retains_project_id() -> None:
+    from uuid import uuid4
+
+    project_id = uuid4()
+    snapshot = create_scope_snapshot(make_request().model_copy(update={"project_id": project_id}))
+    assert snapshot.project_id == project_id
