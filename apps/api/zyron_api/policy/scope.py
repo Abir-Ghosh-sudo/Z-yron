@@ -133,6 +133,7 @@ def create_scope_snapshot(request: ScopeRequest, *, now: datetime | None = None)
     return ScopeSnapshot(
         snapshot_id=f"scope_{digest[:24]}",
         created_at=current,
+        project_id=request.project_id,
         authorization=request.authorization,
         targets=tuple(request.targets),
         allowed_test_categories=tuple(request.allowed_test_categories),
