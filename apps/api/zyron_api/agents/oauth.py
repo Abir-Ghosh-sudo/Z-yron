@@ -11,6 +11,7 @@ import os
 import time
 from typing import Any
 from urllib.parse import urlparse
+from uuid import UUID
 
 import httpx
 import jwt
@@ -122,7 +123,6 @@ class ZYronJWTVerifier(TokenVerifier):
                 return None
 
             try:
-                from uuid import UUID
                 UUID(connection_id)
             except ValueError:
                 return None
