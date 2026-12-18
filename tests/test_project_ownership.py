@@ -91,3 +91,8 @@ def test_github_host_and_scheme_are_case_insensitive() -> None:
 
 def test_github_default_https_port_is_accepted() -> None:
     assert parse_github_repository("https://github.com:443/acme/api") == ("acme", "api")
+
+
+def test_github_repository_query_string_is_rejected() -> None:
+    with pytest.raises(OwnershipVerificationError):
+        parse_github_repository("https://github.com/acme/api?ref=main")
