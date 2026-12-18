@@ -82,7 +82,7 @@ class ScopeSnapshot(BaseModel):
     destructive_testing: Literal[False] = False
 
     @model_validator(mode="after")
-    def ensure_unique_targets(self) -> "ScopeSnapshot":
+    def ensure_unique_targets(self) -> ScopeSnapshot:
         origins = [target.origin for target in self.targets]
         if len(origins) != len(set(origins)):
             raise ValueError("Duplicate authorized origins are not allowed")
