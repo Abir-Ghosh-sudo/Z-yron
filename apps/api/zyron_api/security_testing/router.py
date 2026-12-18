@@ -1,0 +1,47 @@
+"""Owner-isolated source analysis API; performs no remote target testing."""
+from __future__ import annotations
+from datetime import UTC, datetime
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException
+from zyron_api.auth.dependencies import Principal, require_permissions
+from zyron_api.auth.rbac import Permission
+from zyron_api.persistence.audit import record_audit_event
+from zyron_api.persistence.postgres import DatabaseNotConfigured
+from zyron_api.persistence.projects import get_project
+from zyron_api.security_testing.catalog import catalogue_payload
+from zyron_api.security_testing.models import SourceAnalysisRequest, SourceAnalysisResponse
+from zyron_api.security_testing.sast import analyze_source_files
+
+router = APIRouter(prefix="/api/v1", tags=["security-analysis"])
+
+@router.get("/security-techniques")
+async def get_security_techniques(
+    principal: Principal = Depends(require_permissions(Permission.PROJECT_READ)),
+) -> dict[str, object]:
+    return {"count": 40, "techniques": catalogue_payload(),
+            "note": "Catalogue status describes source-rule availability, not full DAST/API coverage."}
+
+@router.post("/projects/{project_id}/source-analysis", response_model=SourceAnalysisResponse)
+async def analyze_project_source(
+    project_id: UUID,
+    payload: SourceAnalysisRequest,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
+) -> SourceAnalysisResponse:
+    try:
+        project = await get_project(project_id=project_id, owner_id=principal.user_id)
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Project persistence is not configured") from None
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project["authorization_status"] != "attested":
+        raise HTTPException(status_code=403, detail="Project authorization must be attested before analysis")
+    expiry = project.get("authorization_valid_until")
+    if expiry is None or expiry <= datetime.now(UTC):
+        raise HTTPException(status_code=403, detail="Project authorization is missing or expired")
+    findings = analyze_source_files(payload.files)
+    await record_audit_event(actor_id=principal.user_id, action="project.source_analysis",
+        resource_type="project", resource_id=str(project_id), outcome="completed",
+        details={"files_analyzed": len(payload.files), "findings_count": len(findings),
+                 "execution": "static-source-only"})
+    return SourceAnalysisResponse(project_id=str(project_id), files_analyzed=len(payload.files),
+        findings_count=len(findings), findings=findings)
