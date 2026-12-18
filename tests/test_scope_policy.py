@@ -12,7 +12,9 @@ from zyron_api.policy.scope import (
 )
 
 
-def make_request(*, allow_subdomains: bool = False, valid_until: datetime | None = None) -> ScopeRequest:
+def make_request(
+    *, allow_subdomains: bool = False, valid_until: datetime | None = None
+) -> ScopeRequest:
     return ScopeRequest(
         authorization={
             "authorization_ref": "AUTH-2026-001",
