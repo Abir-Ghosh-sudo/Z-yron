@@ -43,3 +43,10 @@ def test_sast_detects_static_indicators_without_executing_source() -> None:
 def test_invalid_python_is_not_executed_or_crashed() -> None:
     request = SourceAnalysisRequest(files=[{"path": "broken.py", "content": "def broken(:\n"}])
     assert analyze_source_files(request.files) == []
+
+def test_sast_detects_request_controlled_file_inclusion() -> None:
+    request = SourceAnalysisRequest(files=[
+        {"path": "views.py", "content": "send_file(request.args['path'])\\n"}
+    ])
+    findings = analyze_source_files(request.files)
+    assert any(item.technique_id == 6 and item.rule_id == "ZY-LFI-001" for item in findings)
