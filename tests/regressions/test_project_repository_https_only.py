@@ -1,3 +1,4 @@
+# Regression test added in PR #35.
 import pytest
 from pydantic import ValidationError
 
