@@ -141,3 +141,8 @@ def test_scope_rate_limit_must_be_positive() -> None:
     payload["request_rate_per_minute"] = 0
     with pytest.raises(ValidationError):
         ScopeRequest.model_validate(payload)
+
+
+def test_default_https_port_matches_normalized_origin() -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert is_target_in_scope("https://example.test:443/", snapshot)
