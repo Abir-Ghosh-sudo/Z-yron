@@ -1,3 +1,4 @@
+# Regression test added in PR #27.
 from zyron_api.policy.scope import AuthorizedTarget
 
 
