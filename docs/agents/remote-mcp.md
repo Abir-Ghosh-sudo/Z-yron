@@ -29,7 +29,6 @@ This is **not yet multi-tenant**: one process is bound to one registered connect
    ```bash
    export ZYRON_AGENT_TOKEN="zyr_agent_..."
    export ZYRON_MCP_ALLOWED_HOSTS="mcp.example.com,mcp.example.com:*"
-   export ZYRON_MCP_ALLOWED_ORIGINS="https://your-approved-client.example"
    export ZYRON_MCP_BIND_HOST="0.0.0.0"
    export ZYRON_MCP_PORT="8001"
    ```
