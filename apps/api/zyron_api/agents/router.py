@@ -88,10 +88,10 @@ async def read_connection(
 @router.post("/heartbeat", response_model=AgentConnection)
 async def agent_heartbeat(
     payload: AgentHeartbeat,
-    x_agent_token: str = Header(default="", alias="X-Agent-Token", min_length=20, max_length=256),
+    x_agent_token: str = Header(default="", alias="X-Agent-Token", max_length=256),
 ) -> AgentConnection:
     """Agent-to-hub liveness endpoint; revoked credentials cannot reconnect."""
-    if not x_agent_token:
+    if len(x_agent_token) < 20:
         raise HTTPException(status_code=401, detail="Agent connection token required")
     try:
         row = await heartbeat_agent_connection(
