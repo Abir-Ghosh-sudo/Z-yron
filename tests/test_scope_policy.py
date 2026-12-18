@@ -12,8 +12,9 @@ from zyron_api.policy.scope import (
 )
 
 
-
-def make_request(*, allow_subdomains: bool = False, valid_until: datetime | None = None) -> ScopeRequest:
+def make_request(
+    *, allow_subdomains: bool = False, valid_until: datetime | None = None
+) -> ScopeRequest:
     return ScopeRequest(
         authorization={
             "authorization_ref": "AUTH-2026-001",
@@ -24,7 +25,6 @@ def make_request(*, allow_subdomains: bool = False, valid_until: datetime | None
         targets=[{"origin": "https://example.test", "allow_subdomains": allow_subdomains}],
         allowed_test_categories=["headers", "passive"],
     )
-
 
 
 def test_snapshot_is_created_and_stable_for_same_scope() -> None:
@@ -38,17 +38,14 @@ def test_snapshot_is_created_and_stable_for_same_scope() -> None:
     assert first.targets[0].origin == "https://example.test"
 
 
-
 def test_exact_origin_is_in_scope() -> None:
     snapshot = create_scope_snapshot(make_request())
     assert is_target_in_scope("https://example.test/login", snapshot)
 
 
-
 def test_subdomains_are_excluded_by_default() -> None:
     snapshot = create_scope_snapshot(make_request())
     assert not is_target_in_scope("https://api.example.test/", snapshot)
-
 
 
 def test_explicit_subdomain_permission_is_honored() -> None:
@@ -57,12 +54,10 @@ def test_explicit_subdomain_permission_is_honored() -> None:
     assert not is_target_in_scope("https://notexample.test/", snapshot)
 
 
-
 def test_scheme_and_port_must_match() -> None:
     snapshot = create_scope_snapshot(make_request())
     assert not is_target_in_scope("http://example.test/", snapshot)
     assert not is_target_in_scope("https://example.test:8443/", snapshot)
-
 
 
 def test_out_of_scope_target_fails_closed() -> None:
@@ -71,12 +66,10 @@ def test_out_of_scope_target_fails_closed() -> None:
         enforce_scope("https://outside.test/", snapshot)
 
 
-
 def test_expired_authorization_is_rejected() -> None:
     expired = datetime.now(UTC) - timedelta(minutes=1)
     with pytest.raises(ScopeError, match="expired"):
         create_scope_snapshot(make_request(valid_until=expired))
-
 
 
 @pytest.mark.parametrize(
@@ -103,11 +96,9 @@ def test_invalid_origin_declarations_are_rejected(origin: str) -> None:
         )
 
 
-
 def test_candidate_urls_with_embedded_credentials_are_out_of_scope() -> None:
     snapshot = create_scope_snapshot(make_request())
     assert not is_target_in_scope("https://user:pass@example.test/private", snapshot)
-
 
 
 @pytest.mark.parametrize(
@@ -124,7 +115,6 @@ def test_non_http_or_unlisted_candidate_urls_are_out_of_scope(target: str) -> No
     assert not is_target_in_scope(target, snapshot)
 
 
-
 def test_duplicate_authorized_origins_are_rejected() -> None:
     request = make_request()
     payload = request.model_dump()
@@ -135,7 +125,6 @@ def test_duplicate_authorized_origins_are_rejected() -> None:
 
     with pytest.raises(ValidationError, match="Duplicate authorized origins"):
         ScopeRequest.model_validate(payload)
-
 
 
 def test_default_http_port_is_normalized_for_scope_matching() -> None:
