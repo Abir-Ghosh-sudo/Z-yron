@@ -1,15 +1,19 @@
+# Canonical specialist roster; connection protocols are listed by the Agent Hub API.
 agents:
-  - commander
   - planner
   - recon
-  - code_audit
   - web_security
+  - sql_injection
   - api_security
-  - identity_security
+  - identity_auth
   - business_logic
+  - network_security
   - cloud_security
+  - code_audit
   - supply_chain
+  - credential_exposure
   - ai_security
+  - vulnerability_intel
   - evidence_validator
   - remediation
   - regression
