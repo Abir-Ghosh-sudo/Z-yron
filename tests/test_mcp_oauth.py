@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import pytest
 import jwt
+import pytest
 
 from zyron_api.agents.oauth import ZYronJWTVerifier
 
