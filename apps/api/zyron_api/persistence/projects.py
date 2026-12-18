@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from typing import Any
 from uuid import UUID
-import psycopg
 from psycopg.rows import dict_row
 from zyron_api.persistence.postgres import _database_url
 
