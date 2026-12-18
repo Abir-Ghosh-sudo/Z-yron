@@ -18,22 +18,36 @@ capabilities, metadata, status, connected_at, last_seen_at, revoked_at
 
 
 async def create_agent_connection(
-    *, owner_id: str, agent_id: str, display_name: str, protocol: str,
+    *,
+    owner_id: str, agent_id: str, display_name: str, protocol: str,
     capabilities: list[str], metadata: dict[str, str], token_hash: str,
 ) -> dict[str, Any]:
-    query = f"""
+    """Create a connection and its audit event atomically."""
+    insert_query = f"""
         INSERT INTO agent_connections (
             owner_id, agent_id, display_name, protocol, capabilities, metadata, token_hash
         ) VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, %s)
         RETURNING {_COLUMNS}
     """
+    audit_query = """
+        INSERT INTO audit_events (
+            actor_id, action, resource_type, resource_id, outcome, details
+        ) VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+    """
     async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute(query, (
+            await cursor.execute(insert_query, (
                 owner_id, agent_id, display_name, protocol, json.dumps(capabilities),
                 json.dumps(metadata), token_hash,
             ))
             row = await cursor.fetchone()
+            if row is None:
+                raise RuntimeError("Agent connection insert returned no row")
+            await cursor.execute(audit_query, (
+                owner_id, "agent.connect", "agent_connection",
+                str(row["agent_connection_id"]), "completed",
+                json.dumps({"protocol": protocol, "agent_id": agent_id}),
+            ))
             return dict(row)
 
 
@@ -57,12 +71,22 @@ async def list_agent_connections(*, owner_id: str, limit: int = 50) -> list[dict
 
 
 async def get_agent_connection(*, connection_id: UUID, owner_id: str) -> dict[str, Any] | None:
-    query = f"SELECT {_COLUMNS} FROM agent_connections WHERE agent_connection_id = %s AND owner_id = %s"
+    query = f"""
+        SELECT {_COLUMNS},
+            CASE WHEN status = 'active' AND last_seen_at < NOW() - INTERVAL '90 seconds'
+                 THEN 'offline' ELSE status END AS effective_status
+        FROM agent_connections
+        WHERE agent_connection_id = %s AND owner_id = %s
+    """
     async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (connection_id, owner_id))
             row = await cursor.fetchone()
-            return dict(row) if row else None
+            if row is None:
+                return None
+            result = dict(row)
+            result["status"] = result.pop("effective_status")
+            return result
 
 
 async def heartbeat_agent_connection(
