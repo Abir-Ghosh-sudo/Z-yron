@@ -41,7 +41,11 @@ def parse_github_repository(repository_url: str) -> tuple[str, str]:
     parsed = urlsplit(repository_url)
     if parsed.scheme != "https" or parsed.hostname != _GITHUB_HOST:
         raise OwnershipVerificationError("Only HTTPS github.com repository URLs can be verified")
-    if parsed.username or parsed.password or parsed.port not in (None, 443) or parsed.query or parsed.fragment:
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise OwnershipVerificationError("Repository URL port is invalid") from exc
+    if parsed.username or parsed.password or port not in (None, 443) or parsed.query or parsed.fragment:
         raise OwnershipVerificationError("Repository URL authority is invalid")
     parts = [part for part in parsed.path.strip("/").split("/") if part]
     if len(parts) != 2 or any(part in {".", ".."} for part in parts):
@@ -77,7 +81,7 @@ def normalize_domain(domain: str) -> str:
 async def verify_github_file(repository_url: str, expected_digest: str) -> bool:
     """Verify a public repository contains the exact challenge file.
 
-    The repository API and raw-content host are fixed constants; no arbitrary URL is fetched.
+    The GitHub API host is fixed; no arbitrary URL is fetched.
     """
     owner, name = parse_github_repository(repository_url)
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "Z-yron-Ownership-Verifier"}
@@ -104,7 +108,7 @@ async def verify_github_file(repository_url: str, expected_digest: str) -> bool:
             return False
         import base64
         try:
-            file_content = base64.b64decode(encoded, validate=True).decode("utf-8")
+            file_content = base64.b64decode("".join(encoded.split()), validate=True).decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             return False
         for line in file_content.splitlines():
