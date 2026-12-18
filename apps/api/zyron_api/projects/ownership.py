@@ -5,6 +5,7 @@ Only fixed, trusted verification endpoints are contacted. User-controlled URLs a
 from __future__ import annotations
 
 import hashlib
+import hmac
 import ipaddress
 import json
 import re
@@ -71,7 +72,7 @@ def normalize_domain(domain: str) -> str:
     return value
 
 
-async def verify_github_file(repository_url: str, token: str) -> bool:
+async def verify_github_file(repository_url: str, expected_digest: str) -> bool:
     """Verify a public repository contains the exact challenge file.
 
     The repository API and raw-content host are fixed constants; no arbitrary URL is fetched.
@@ -94,11 +95,20 @@ async def verify_github_file(repository_url: str, token: str) -> bool:
         )
         if response.status_code != 200 or len(response.content) > 4096:
             return False
-        expected = f"{_CHALLENGE_PREFIX}{token}"
-        return any(line.strip() == expected for line in response.text.splitlines())
+        for line in response.text.splitlines():
+            candidate = line.strip()
+            if not candidate.startswith(_CHALLENGE_PREFIX):
+                continue
+            try:
+                digest = token_digest(candidate.removeprefix(_CHALLENGE_PREFIX))
+            except OwnershipVerificationError:
+                continue
+            if hmac.compare_digest(digest, expected_digest):
+                return True
+        return False
 
 
-async def verify_dns_txt(domain: str, token: str) -> bool:
+async def verify_dns_txt(domain: str, expected_digest: str) -> bool:
     """Verify the exact challenge value at _zyron-verification.<domain> via DNS-over-HTTPS."""
     normalized = normalize_domain(domain)
     name = f"_zyron-verification.{normalized}"
@@ -110,13 +120,19 @@ async def verify_dns_txt(domain: str, token: str) -> bool:
         payload = response.json()
     if payload.get("Status") != 0 or not isinstance(payload.get("Answer", []), list):
         return False
-    expected = f'"{_CHALLENGE_PREFIX}{token}"'
     for answer in payload.get("Answer", []):
         if not isinstance(answer, dict) or answer.get("type") != 16:
             continue
         value = answer.get("data", "")
         # DNS TXT strings may be split into quoted chunks; concatenate only quoted chunks.
         chunks = re.findall(r'"([^"]*)"', value)
-        if "".join(chunks) == expected.strip('"'):
+        value_text = "".join(chunks)
+        if not value_text.startswith(_CHALLENGE_PREFIX):
+            continue
+        try:
+            digest = token_digest(value_text.removeprefix(_CHALLENGE_PREFIX))
+        except OwnershipVerificationError:
+            continue
+        if hmac.compare_digest(digest, expected_digest):
             return True
     return False
