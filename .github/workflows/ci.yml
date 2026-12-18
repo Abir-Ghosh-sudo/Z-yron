@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -46,5 +48,15 @@ jobs:
       - name: Run Ruff lint checks
         run: uv run --frozen ruff check . --ignore E501,I001
 
-      - name: Check formatting for changed tests
-        run: uv run --frozen ruff format --check apps/api/zyron_api/security_testing tests/test_security_testing.py
+      - name: Check Ruff formatting
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}" -- 'tests/*.py')"
+          else
+            files="$(git diff --name-only HEAD^ HEAD -- 'tests/*.py')"
+          fi
+          if [[ -n "$files" ]]; then
+            uv run --frozen ruff format --check $files
+          else
+            echo "No changed test files to format-check."
+          fi
