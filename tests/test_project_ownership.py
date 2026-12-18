@@ -72,3 +72,8 @@ def test_invalid_domains_are_rejected(domain: str) -> None:
 
 def test_generated_challenge_tokens_are_unique() -> None:
     assert generate_challenge_token() != generate_challenge_token()
+
+
+def test_challenge_digest_is_deterministic() -> None:
+    token = generate_challenge_token()
+    assert token_digest(token) == token_digest(token)
