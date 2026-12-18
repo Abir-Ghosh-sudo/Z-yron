@@ -7,6 +7,7 @@ Z-yron uses a **modular monolith for the control plane** with **separate isolate
 - [Phase 02 — Final System Architecture](phase-02-system-architecture.md): system context, control/execution planes, lifecycle, security invariants, transport and deployment profiles.
 - [Module Boundaries](module-boundaries.md): package ownership, allowed/forbidden dependencies, current implementation map.
 - [Shared Contracts](contracts.md): principal, project, scope, job, policy, evidence, finding, and event contracts.
+- [Phase 02 Repository Review](phase-02-repository-review.md): actual runtime entry points, implemented-vs-planned status, import-boundary review, and Phase 3 prerequisites.
 - [ADR-001 — Modular Monolith](decisions/ADR-001-modular-monolith.md): accepted architecture decision and alternatives.
 - [Persistence Foundation](persistence.md): PostgreSQL schema and repository notes.
 - [Project Registry](project-registry.md): project onboarding and authorization boundary.
