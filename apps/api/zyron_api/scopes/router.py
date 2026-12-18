@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.audit import record_audit_event
+from zyron_api.persistence.projects import get_project
 from zyron_api.persistence.postgres import (
     DatabaseNotConfigured,
     get_scope_snapshot,
@@ -27,8 +28,21 @@ async def create_assessment_scope(
     launch agents, or start a scan.
     """
     try:
+        if payload.project_id is None:
+            raise HTTPException(status_code=422, detail="project_id is required")
+        project = await get_project(project_id=payload.project_id, owner_id=principal.user_id)
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        if project.get("ownership_status") != "verified":
+            raise HTTPException(status_code=403, detail="Project ownership must be verified before scope creation")
+        registered_origins = {
+            item.get("origin") for item in project.get("targets", []) if isinstance(item, dict)
+        }
+        requested_origins = {target.origin for target in payload.targets}
+        if not requested_origins.issubset(registered_origins):
+            raise HTTPException(status_code=403, detail="Scope targets must be registered on the verified project")
         snapshot = create_scope_snapshot(payload)
-        await save_scope_snapshot(snapshot)
+        await save_scope_snapshot(snapshot, owner_id=principal.user_id)
         await record_audit_event(
             actor_id=principal.user_id,
             action="scope.create",
@@ -60,7 +74,7 @@ async def read_assessment_scope(
     if len(snapshot_id) > 80 or not snapshot_id.startswith("scope_"):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scope snapshot not found")
     try:
-        snapshot = await get_scope_snapshot(snapshot_id)
+        snapshot = await get_scope_snapshot(snapshot_id, owner_id=principal.user_id)
     except DatabaseNotConfigured:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
