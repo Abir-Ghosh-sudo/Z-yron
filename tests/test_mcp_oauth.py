@@ -55,6 +55,8 @@ def _signed_token(*, scope: str) -> str:
         "aud": "https://api.example.test/zyron",
         "sub": "user-123",
         "exp": 2_000_000_000,
+        "iat": 1_800_000_000,
+        "jti": "token-unique-123",
         "client_id": "claude-code-client",
         "zyron_agent_id": "claude-code",
         "zyron_connection_id": "00000000-0000-4000-8000-000000000123",
