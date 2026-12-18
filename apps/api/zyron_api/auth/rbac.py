@@ -25,47 +25,25 @@ class Permission(StrEnum):
     SCAN_CANCEL = "scan:cancel"
     FINDING_READ = "finding:read"
     FINDING_UPDATE = "finding:update"
+    AGENT_READ = "agent:read"
+    AGENT_MANAGE = "agent:manage"
     USER_MANAGE = "user:manage"
     AUDIT_READ = "audit:read"
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.OWNER: frozenset(Permission),
-    Role.ADMIN: frozenset(
-        {
-            Permission.PROJECT_READ,
-            Permission.PROJECT_WRITE,
-            Permission.SCOPE_READ,
-            Permission.SCOPE_CREATE,
-            Permission.SCAN_READ,
-            Permission.SCAN_CREATE,
-            Permission.SCAN_CANCEL,
-            Permission.FINDING_READ,
-            Permission.FINDING_UPDATE,
-            Permission.USER_MANAGE,
-            Permission.AUDIT_READ,
-        }
-    ),
-    Role.ANALYST: frozenset(
-        {
-            Permission.PROJECT_READ,
-            Permission.SCOPE_READ,
-            Permission.SCOPE_CREATE,
-            Permission.SCAN_READ,
-            Permission.SCAN_CREATE,
-            Permission.SCAN_CANCEL,
-            Permission.FINDING_READ,
-            Permission.FINDING_UPDATE,
-        }
-    ),
-    Role.VIEWER: frozenset(
-        {
-            Permission.PROJECT_READ,
-            Permission.SCOPE_READ,
-            Permission.SCAN_READ,
-            Permission.FINDING_READ,
-        }
-    ),
+    Role.ADMIN: frozenset(Permission),
+    Role.ANALYST: frozenset({
+        Permission.PROJECT_READ, Permission.SCOPE_READ, Permission.SCOPE_CREATE,
+        Permission.SCAN_READ, Permission.SCAN_CREATE, Permission.SCAN_CANCEL,
+        Permission.FINDING_READ, Permission.FINDING_UPDATE,
+        Permission.AGENT_READ, Permission.AGENT_MANAGE,
+    }),
+    Role.VIEWER: frozenset({
+        Permission.PROJECT_READ, Permission.SCOPE_READ, Permission.SCAN_READ,
+        Permission.FINDING_READ, Permission.AGENT_READ,
+    }),
 }
 
 
