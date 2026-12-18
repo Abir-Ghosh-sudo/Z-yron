@@ -91,6 +91,12 @@ def create_mcp_server(
             raise ToolError("This Z-yron agent connection is invalid or revoked.")
         return connection
 
+    def require_oauth_scope(scope: str) -> None:
+        """Enforce per-tool scopes for HTTP OAuth requests; STDIO remains process-scoped."""
+        access_token = get_access_token()
+        if access_token is not None and scope not in access_token.scopes:
+            raise ToolError(f"This operation requires the {scope} scope.")
+
     @server.tool()
     async def list_security_specialists() -> str:
         """List Z-yron's specialist security-agent profiles and their responsibilities."""
@@ -116,6 +122,7 @@ def create_mcp_server(
     @server.tool()
     async def list_my_assessments(limit: int = 20) -> str:
         """List assessment records created by this agent owner's account (1-50)."""
+        require_oauth_scope("assessments:read")
         if not 1 <= limit <= 50:
             raise ToolError("limit must be between 1 and 50.")
         connection = await require_live_connection()
@@ -128,6 +135,7 @@ def create_mcp_server(
     @server.tool()
     async def get_my_assessment(scan_id: str) -> str:
         """Read one assessment record owned by the authenticated agent owner's account."""
+        require_oauth_scope("assessments:read")
         connection = await require_live_connection()
         try:
             parsed_id = UUID(scan_id)
@@ -144,6 +152,7 @@ def create_mcp_server(
     @server.tool()
     async def cancel_my_queued_assessment(scan_id: str) -> str:
         """Cancel an assessment only if it belongs to this owner and is still queued."""
+        require_oauth_scope("assessments:cancel")
         connection = await require_live_connection()
         try:
             parsed_id = UUID(scan_id)
