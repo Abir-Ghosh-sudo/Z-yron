@@ -9,7 +9,7 @@ from psycopg.rows import dict_row
 from zyron_api.persistence.postgres import _database_url
 
 _COLUMNS = """project_id, owner_id, name, kind, description, repository_url, targets,
-authorization_status, authorization_ref, authorized_by, authorization_valid_until,
+authorization_status, authorization_ref, authorized_by, authorization_valid_until,\nownership_status, ownership_verified_at,
 created_at, updated_at"""
 
 async def create_project(*, owner_id: str, name: str, kind: str, description: str,
@@ -65,6 +65,11 @@ async def create_ownership_challenge(
     """
     async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
         async with conn.cursor() as cursor:
+            await cursor.execute(
+                """UPDATE project_ownership_challenges SET expires_at = NOW()
+                WHERE project_id = %s AND method = %s AND resource = %s AND verified_at IS NULL""",
+                (project_id, method, resource),
+            )
             await cursor.execute(query, (method, resource, token_sha256, expires_at, project_id, owner_id))
             row = await cursor.fetchone()
             if row is None:
