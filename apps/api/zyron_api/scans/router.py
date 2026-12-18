@@ -49,7 +49,7 @@ async def enqueue_assessment(
 ) -> ScanRecord:
     """Create a queued assessment record against an existing persisted scope."""
     try:
-        scope = await get_scope_snapshot(payload.scope_snapshot_id)
+        scope = await get_scope_snapshot(payload.scope_snapshot_id, owner_id=principal.user_id)
         if scope is None:
             raise HTTPException(status_code=404, detail="Scope snapshot not found")
         if scope.authorization.valid_until <= datetime.now(scope.authorization.valid_until.tzinfo):
