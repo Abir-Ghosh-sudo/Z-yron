@@ -77,3 +77,9 @@ def test_generated_challenge_tokens_are_unique() -> None:
 def test_challenge_digest_is_deterministic() -> None:
     token = generate_challenge_token()
     assert token_digest(token) == token_digest(token)
+
+
+def test_challenge_digest_changes_when_token_changes() -> None:
+    first = generate_challenge_token()
+    second = generate_challenge_token()
+    assert token_digest(first) != token_digest(second)
