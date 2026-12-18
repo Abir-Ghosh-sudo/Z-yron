@@ -53,6 +53,7 @@ async def test_verifier_accepts_valid_scoped_identity(oauth_env, monkeypatch) ->
         "exp": 2_000_000_000,
         "client_id": "claude-code-client",
         "zyron_agent_id": "claude-code",
+        "zyron_connection_id": "00000000-0000-4000-8000-000000000123",
         "scope": "mcp:connect assessments:read",
     }
     monkeypatch.setattr(jwt, "decode", lambda *args, **kwargs: claims)
