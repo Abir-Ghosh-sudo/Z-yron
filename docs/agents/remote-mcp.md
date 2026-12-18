@@ -17,7 +17,8 @@ Configure the authorization server to issue access tokens with these claims:
 - `iss`: exact configured issuer.
 - `sub`: Z-yron account ID used as Agent Hub `owner_id`.
 - `aud`: configured Z-yron API audience.
-- `exp`: expiry.
+- `exp`, `iat`, `jti`: RFC 9068 access-token lifetime and identifier claims.
+- JWT header `typ`: `at+jwt` or `application/at+jwt`.
 - `client_id` or `azp`: OAuth client identifier.
 - `zyron_agent_id`: registered Agent Hub `agent_id`.
 - `zyron_connection_id`: exact Agent Hub connection UUID.
@@ -48,7 +49,7 @@ ZYRON_MCP_BIND_HOST="0.0.0.0"
 ZYRON_MCP_PORT="8001"
 ```
 
-Only RS256 and ES256 are accepted. The JWKS URL and issuer must use HTTPS outside local development. The verifier pins the JWKS endpoint, caches its keys for five minutes, refreshes once when a token presents an unknown key ID, and fails closed on signature, issuer, audience, expiry, or claim errors. A JWKS network outage is surfaced as an upstream server error rather than a misleading invalid-token response.
+Only RS256 and ES256 are accepted. The verifier requires an RFC 9068 JWT access-token type (`at+jwt` or `application/at+jwt`) and the standard `iss`, `sub`, `aud`, `exp`, `iat`, and `jti` claims; ID tokens are rejected. The JWKS URL and issuer must use HTTPS outside local development. The verifier pins the JWKS endpoint, caches its keys for five minutes, refreshes once when a token presents an unknown key ID, and fails closed on signature, issuer, audience, expiry, or claim errors. A JWKS network outage is surfaced as an upstream server error rather than a misleading invalid-token response.
 
 Start the server:
 
