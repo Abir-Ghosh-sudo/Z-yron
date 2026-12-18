@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import json
 
-from cryptography.hazmat.primitives.asymmetric import rsa
-
 import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from zyron_api.agents.oauth import ZYronJWTVerifier
 
