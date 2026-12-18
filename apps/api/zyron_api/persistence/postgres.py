@@ -30,15 +30,15 @@ def _database_url() -> str:
     return value
 
 
-async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
+async def save_scope_snapshot(snapshot: ScopeSnapshot, *, owner_id: str) -> str:
     """Persist a frozen scope snapshot; duplicate IDs are treated as idempotent."""
     payload = snapshot.model_dump(mode="json")
     query = """
         INSERT INTO scope_snapshots (
             snapshot_id, authorization_ref, authorized_by, valid_until,
-            created_at, snapshot_json
+            created_at, snapshot_json, owner_id, project_id
         )
-        VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s)
         ON CONFLICT (snapshot_id) DO NOTHING
         RETURNING snapshot_id
     """
@@ -67,6 +67,8 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
                     snapshot.authorization.valid_until,
                     snapshot.created_at,
                     json.dumps(payload),
+                    owner_id,
+                    snapshot.project_id,
                 ),
             )
             row = await cursor.fetchone()
@@ -82,12 +84,12 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
             return str(existing["snapshot_id"])
 
 
-async def get_scope_snapshot(snapshot_id: str) -> ScopeSnapshot | None:
+async def get_scope_snapshot(snapshot_id: str, *, owner_id: str) -> ScopeSnapshot | None:
     """Load a previously persisted snapshot by its immutable identifier."""
-    query = "SELECT snapshot_json FROM scope_snapshots WHERE snapshot_id = %s"
+    query = "SELECT snapshot_json FROM scope_snapshots WHERE snapshot_id = %s AND owner_id = %s"
     async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute(query, (snapshot_id,))
+            await cursor.execute(query, (snapshot_id, owner_id))
             row: dict[str, Any] | None = await cursor.fetchone()
             if row is None:
                 return None
