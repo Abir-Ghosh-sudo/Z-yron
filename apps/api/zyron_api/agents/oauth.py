@@ -108,15 +108,23 @@ class ZYronJWTVerifier(TokenVerifier):
             )
             subject = claims.get("sub")
             agent_id = claims.get("zyron_agent_id")
+            connection_id = claims.get("zyron_connection_id")
             client_id = claims.get("client_id") or claims.get("azp")
             raw_scope = claims.get("scope", "")
             scopes = raw_scope.split() if isinstance(raw_scope, str) else []
             if (
                 not isinstance(subject, str) or not subject
                 or not isinstance(agent_id, str) or not agent_id
+                or not isinstance(connection_id, str) or not connection_id
                 or not isinstance(client_id, str) or not client_id
                 or "mcp:connect" not in scopes
             ):
+                return None
+
+            try:
+                from uuid import UUID
+                UUID(connection_id)
+            except ValueError:
                 return None
 
             return AccessToken(
