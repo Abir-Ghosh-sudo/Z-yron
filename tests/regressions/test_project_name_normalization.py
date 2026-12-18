@@ -1,3 +1,4 @@
+# Regression test added in PR #34.
 from zyron_api.projects.models import ProjectCreate, ProjectKind
 
 
