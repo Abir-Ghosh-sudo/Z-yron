@@ -77,8 +77,8 @@ PYTHONPATH=apps/api ZYRON_AGENT_TOKEN="zyr_agent_..." \\
 - `cancel_my_queued_assessment` — cancel only an owned assessment that is still queued.
 
 Every STDIO tool call revalidates the connection token against PostgreSQL. Remote
-OAuth requests validate the JWT and resolve its `sub` plus `zyron_agent_id` claims
-to exactly one active connection. Revoked, missing, or ambiguous identities fail
+OAuth requests validate the JWT and resolve its `sub`, `zyron_connection_id`, and
+`zyron_agent_id` claims to the exact active connection. Revoked, missing, or ambiguous identities fail
 closed. Assessment records are queue metadata: listing or reading them does not
 imply a worker has run.
 
