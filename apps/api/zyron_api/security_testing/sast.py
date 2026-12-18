@@ -1,0 +1,114 @@
+"""Non-executing, bounded source heuristics. Findings are always marked potential."""
+from __future__ import annotations
+import ast
+import re
+from dataclasses import dataclass
+from zyron_api.security_testing.catalog import TECHNIQUE_BY_ID
+from zyron_api.security_testing.models import Evidence, Finding, SourceFile
+
+@dataclass(frozen=True, slots=True)
+class Rule:
+    rule_id: str
+    technique_id: int
+    title: str
+    severity: str
+    confidence: float
+    pattern: re.Pattern[str]
+    remediation: str
+
+RULES: tuple[Rule, ...] = (
+    Rule("ZY-SQL-001", 1, "SQL query appears to interpolate untrusted data", "high", .72,
+         re.compile(r"(?:execute|executemany|raw)\s*\(\s*(?:f['\"]|['\"][^'\"]*%s?\s*\+)", re.I),
+         "Use parameterized queries and keep SQL structure separate from user-controlled values."),
+    Rule("ZY-XSS-001", 2, "HTML is assigned through an unsafe rendering sink", "high", .76,
+         re.compile(r"(?:innerHTML\s*=|dangerouslySetInnerHTML\s*=)", re.I),
+         "Prefer textContent or framework escaping; sanitize HTML with a maintained allowlist sanitizer when rich HTML is required."),
+    Rule("ZY-SSRF-001", 4, "HTTP client appears to receive a dynamically sourced URL", "high", .61,
+         re.compile(r"(?:requests|httpx|urllib)\.(?:get|post|request)\s*\(\s*(?:request\.|user_|input\b)", re.I),
+         "Use a strict destination allowlist, reject private/link-local addresses after resolution, and revalidate redirects."),
+    Rule("ZY-RCE-001", 5, "Dynamic code evaluation is present", "critical", .88,
+         re.compile(r"\b(?:eval|exec)\s*\(", re.I),
+         "Remove dynamic evaluation; use a constrained parser or explicit dispatch table."),
+    Rule("ZY-PATH-001", 8, "File path may be built from request-controlled input", "high", .62,
+         re.compile(r"(?:open|Path)\s*\(\s*(?:request\.|user_|input\b)", re.I),
+         "Resolve paths against a fixed base directory and verify the resolved path remains beneath it."),
+    Rule("ZY-XXE-001", 9, "XML parser configuration may permit external entities", "high", .78,
+         re.compile(r"(?:resolve_entities\s*=\s*True|etree\.XMLParser\s*\()", re.I),
+         "Disable entity resolution and network access; use hardened XML parser defaults."),
+    Rule("ZY-NOSQL-001", 10, "NoSQL query uses operator-like user-controlled input", "high", .63,
+         re.compile(r"\$where|\$regex|\$ne", re.I),
+         "Validate request fields against a strict schema and construct query operators server-side."),
+    Rule("ZY-CMD-001", 11, "Subprocess invocation enables shell interpretation", "critical", .86,
+         re.compile(r"subprocess\.(?:run|Popen|call|check_output)\s*\([^\n]{0,240}shell\s*=\s*True", re.I),
+         "Pass an argument array with shell=False and validate each argument against an allowlist."),
+    Rule("ZY-SSTI-001", 12, "Template may be constructed from dynamic input", "high", .7,
+         re.compile(r"(?:render_template_string|Template)\s*\(\s*(?:request\.|user_|input\b)", re.I),
+         "Keep templates trusted and pass untrusted values only as escaped template data."),
+    Rule("ZY-DESER-001", 13, "Unsafe object deserialization API is present", "critical", .8,
+         re.compile(r"(?:pickle\.loads?|yaml\.load|marshal\.loads?)\s*\(", re.I),
+         "Do not deserialize untrusted data with object constructors; use JSON or a safe schema-based format."),
+    Rule("ZY-JWT-001", 21, "JWT verification may be disabled or weakly configured", "critical", .82,
+         re.compile(r"(?:verify_signature\s*=\s*False|algorithms\s*=\s*\[\s*['\"]none)", re.I),
+         "Pin an explicit asymmetric algorithm allowlist and validate issuer, audience, expiry and token type."),
+    Rule("ZY-CORS-001", 23, "Wildcard CORS origin is configured", "medium", .8,
+         re.compile(r"(?:allow_origins|Access-Control-Allow-Origin)[^\n]{0,100}['\"]\*['\"]", re.I),
+         "Use an explicit origin allowlist; never combine wildcard origins with credentialed requests."),
+    Rule("ZY-REDIRECT-001", 25, "Redirect destination may be request-controlled", "medium", .65,
+         re.compile(r"(?:redirect|RedirectResponse)\s*\(\s*(?:request\.|next_url|return_url|url\b)", re.I),
+         "Accept only relative paths or destinations matching a strict trusted-host allowlist."),
+    Rule("ZY-DOMXSS-001", 31, "DOM-based XSS sink is present", "high", .76,
+         re.compile(r"(?:document\.write\s*\(|location\.hash[^\n]{0,120}innerHTML)", re.I),
+         "Treat URL fragments as untrusted and render them with text APIs rather than HTML sinks."),
+    Rule("ZY-INFO-001", 40, "Debug or secret-like configuration may be exposed", "medium", .55,
+         re.compile(r"(?:DEBUG\s*=\s*True|print\s*\([^\n]*(?:token|password|secret|api_key))", re.I),
+         "Disable debug mode in production and redact credentials and tokens from logs."),
+)
+
+
+def _python_ast_findings(source: SourceFile) -> list[Finding]:
+    if not source.path.endswith(".py"):
+        return []
+    try:
+        tree = ast.parse(source.content, filename=source.path)
+    except (SyntaxError, ValueError):
+        return []
+    found: list[Finding] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = node.func.id if isinstance(node.func, ast.Name) else (
+            node.func.attr if isinstance(node.func, ast.Attribute) else ""
+        )
+        if name in {"system", "popen"}:
+            technique = TECHNIQUE_BY_ID[11]
+            found.append(Finding(technique_id=11, technique=technique.name, rule_id="ZY-CMD-AST-001",
+                title="OS command execution API is used", severity="high", confidence=.78,
+                evidence=Evidence(file=source.path, line=node.lineno,
+                    excerpt=ast.get_source_segment(source.content, node) or name, rule_id="ZY-CMD-AST-001"),
+                remediation="Avoid shell command construction; use safe library APIs or subprocess argument arrays with shell=False."))
+    return found
+
+
+def analyze_source_files(files: list[SourceFile]) -> list[Finding]:
+    """Analyze source text only; never import, execute, compile, or contact project code."""
+    findings: list[Finding] = []
+    for source in files:
+        lines = source.content.splitlines()
+        for rule in RULES:
+            technique = TECHNIQUE_BY_ID[rule.technique_id]
+            for line_number, line in enumerate(lines, start=1):
+                match = rule.pattern.search(line)
+                if not match:
+                    continue
+                excerpt = line.strip()[:300]
+                findings.append(Finding(technique_id=rule.technique_id, technique=technique.name,
+                    rule_id=rule.rule_id, title=rule.title, severity=rule.severity,
+                    confidence=rule.confidence, evidence=Evidence(file=source.path, line=line_number,
+                    excerpt=excerpt, rule_id=rule.rule_id), remediation=rule.remediation))
+        findings.extend(_python_ast_findings(source))
+    # Stable de-duplication for repeated rules on the same line.
+    unique: dict[tuple[str, str, int], Finding] = {}
+    for item in findings:
+        key = (item.rule_id, item.evidence.file, item.evidence.line)
+        unique.setdefault(key, item)
+    return sorted(unique.values(), key=lambda item: (item.evidence.file, item.evidence.line, item.rule_id))
