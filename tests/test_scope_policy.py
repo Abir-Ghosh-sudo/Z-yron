@@ -92,3 +92,13 @@ def test_invalid_origin_declarations_are_rejected(origin: str) -> None:
             targets=[{"origin": origin}],
             allowed_test_categories=["passive"],
         )
+
+
+def test_scope_snapshot_digest_is_bound_to_project_id() -> None:
+    from uuid import uuid4
+
+    base = make_request()
+    now = datetime(2026, 12, 7, tzinfo=UTC)
+    first = create_scope_snapshot(base.model_copy(update={"project_id": uuid4()}), now=now)
+    second = create_scope_snapshot(base.model_copy(update={"project_id": uuid4()}), now=now)
+    assert first.snapshot_id != second.snapshot_id
