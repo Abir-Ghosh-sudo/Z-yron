@@ -1,0 +1,122 @@
+"""Proof-of-control verification helpers for GitHub repositories and DNS domains.
+
+Only fixed, trusted verification endpoints are contacted. User-controlled URLs are never fetched.
+"""
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import json
+import re
+import secrets
+from urllib.parse import urlsplit
+
+import httpx
+
+_CHALLENGE_PREFIX = "zyron-ownership="
+_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
+_GITHUB_HOST = "github.com"
+_GITHUB_API = "https://api.github.com"
+_DNS_JSON = "https://dns.google/resolve"
+
+
+class OwnershipVerificationError(ValueError):
+    """Raised when ownership proof cannot be established."""
+
+
+def generate_challenge_token() -> str:
+    """Return a high-entropy, URL/DNS-safe challenge token."""
+    return secrets.token_urlsafe(36)
+
+
+def token_digest(token: str) -> str:
+    """Hash a challenge token before persistence."""
+    if not _TOKEN_RE.fullmatch(token):
+        raise OwnershipVerificationError("Malformed ownership challenge token")
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def parse_github_repository(repository_url: str) -> tuple[str, str]:
+    """Accept only canonical github.com owner/repository URLs."""
+    parsed = urlsplit(repository_url)
+    if parsed.scheme != "https" or parsed.hostname != _GITHUB_HOST:
+        raise OwnershipVerificationError("Only HTTPS github.com repository URLs can be verified")
+    if parsed.username or parsed.password or parsed.port not in (None, 443):
+        raise OwnershipVerificationError("Repository URL authority is invalid")
+    parts = [part for part in parsed.path.strip("/").split("/") if part]
+    if len(parts) != 2 or any(part in {".", ".."} for part in parts):
+        raise OwnershipVerificationError("Repository URL must be https://github.com/owner/repository")
+    owner, name = parts
+    if name.endswith(".git"):
+        name = name[:-4]
+    if not owner or not name or len(owner) > 100 or len(name) > 100:
+        raise OwnershipVerificationError("Repository owner or name is invalid")
+    return owner, name
+
+
+def normalize_domain(domain: str) -> str:
+    """Normalize a DNS name and reject IP literals and unsafe syntax."""
+    value = domain.strip().rstrip(".").encode("idna").decode("ascii").lower()
+    if len(value) > 253 or not value or "/" in value or ":" in value:
+        raise OwnershipVerificationError("Invalid DNS domain")
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        pass
+    else:
+        raise OwnershipVerificationError("IP addresses cannot be verified with DNS TXT challenges")
+    labels = value.split(".")
+    if len(labels) < 2 or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x) for x in labels):
+        raise OwnershipVerificationError("Invalid DNS domain")
+    return value
+
+
+async def verify_github_file(repository_url: str, token: str) -> bool:
+    """Verify a public repository contains the exact challenge file.
+
+    The repository API and raw-content host are fixed constants; no arbitrary URL is fetched.
+    """
+    owner, name = parse_github_repository(repository_url)
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Z-yron-Ownership-Verifier"}
+    timeout = httpx.Timeout(8.0, connect=3.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, headers=headers) as client:
+        metadata = await client.get(f"{_GITHUB_API}/repos/{owner}/{name}")
+        if metadata.status_code != 200:
+            return False
+        data = metadata.json()
+        if data.get("full_name", "").lower() != f"{owner}/{name}".lower():
+            return False
+        branch = data.get("default_branch")
+        if not isinstance(branch, str) or not branch or "/" in branch:
+            return False
+        response = await client.get(
+            f"https://raw.githubusercontent.com/{owner}/{name}/{branch}/.well-known/zyron-ownership.txt"
+        )
+        if response.status_code != 200 or len(response.content) > 4096:
+            return False
+        expected = f"{_CHALLENGE_PREFIX}{token}"
+        return any(line.strip() == expected for line in response.text.splitlines())
+
+
+async def verify_dns_txt(domain: str, token: str) -> bool:
+    """Verify the exact challenge value at _zyron-verification.<domain> via DNS-over-HTTPS."""
+    normalized = normalize_domain(domain)
+    name = f"_zyron-verification.{normalized}"
+    timeout = httpx.Timeout(8.0, connect=3.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+        response = await client.get(_DNS_JSON, params={"name": name, "type": "TXT", "do": "true"})
+        if response.status_code != 200:
+            return False
+        payload = response.json()
+    if payload.get("Status") != 0 or not isinstance(payload.get("Answer", []), list):
+        return False
+    expected = f'"{_CHALLENGE_PREFIX}{token}"'
+    for answer in payload.get("Answer", []):
+        if not isinstance(answer, dict) or answer.get("type") != 16:
+            continue
+        value = answer.get("data", "")
+        # DNS TXT strings may be split into quoted chunks; concatenate only quoted chunks.
+        chunks = re.findall(r'"([^"]*)"', value)
+        if "".join(chunks) == expected.strip('"'):
+            return True
+    return False
