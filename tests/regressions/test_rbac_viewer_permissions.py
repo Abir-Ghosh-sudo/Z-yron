@@ -1,3 +1,4 @@
+# Regression test added in PR #39.
 from zyron_api.auth.rbac import Permission, Role, has_permissions
 
 
