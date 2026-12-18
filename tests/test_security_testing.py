@@ -1,5 +1,5 @@
-import pytest
 from pydantic import ValidationError
+import pytest
 from zyron_api.security_testing.catalog import TECHNIQUES, catalogue_payload
 from zyron_api.security_testing.models import SourceAnalysisRequest
 from zyron_api.security_testing.sast import analyze_source_files
@@ -36,7 +36,7 @@ def test_sast_detects_static_indicators_without_executing_source() -> None:
     ])
     findings = analyze_source_files(request.files)
     ids = {item.technique_id for item in findings}
-    assert {1, 2, 5, 11}.issubset(ids)
+    assert {1, 2, 5, 6, 11}.issubset(ids)
     assert all(item.status == "potential" for item in findings)
     assert all(item.evidence.line >= 1 for item in findings)
 
