@@ -14,10 +14,10 @@ from uuid import UUID
 
 import psycopg
 from mcp.server import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import TokenVerifier
 from mcp.server.auth.settings import AuthSettings
+from mcp.server.mcpserver.exceptions import ToolError
 
 from zyron_api.agents.registry import list_agent_profiles
 from zyron_api.agents.service import hash_connection_token
