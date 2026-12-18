@@ -12,7 +12,9 @@ from zyron_api.policy.scope import (
 )
 
 
-def make_request(*, allow_subdomains: bool = False, valid_until: datetime | None = None) -> ScopeRequest:
+def make_request(
+    *, allow_subdomains: bool = False, valid_until: datetime | None = None
+) -> ScopeRequest:
     return ScopeRequest(
         authorization={
             "authorization_ref": "AUTH-2026-001",
@@ -92,3 +94,62 @@ def test_invalid_origin_declarations_are_rejected(origin: str) -> None:
             targets=[{"origin": origin}],
             allowed_test_categories=["passive"],
         )
+
+
+def test_scope_snapshot_digest_is_bound_to_project_id() -> None:
+    from uuid import uuid4
+
+    base = make_request()
+    now = datetime(2026, 12, 7, tzinfo=UTC)
+    first = create_scope_snapshot(base.model_copy(update={"project_id": uuid4()}), now=now)
+    second = create_scope_snapshot(base.model_copy(update={"project_id": uuid4()}), now=now)
+    assert first.snapshot_id != second.snapshot_id
+
+
+def test_scope_snapshot_retains_project_id() -> None:
+    from uuid import uuid4
+
+    project_id = uuid4()
+    snapshot = create_scope_snapshot(make_request().model_copy(update={"project_id": project_id}))
+    assert snapshot.project_id == project_id
+
+
+def test_duplicate_target_origins_are_rejected() -> None:
+    request = make_request()
+    duplicate = request.model_copy(update={"targets": [request.targets[0], request.targets[0]]})
+    with pytest.raises(ValidationError, match="Duplicate authorized origins"):
+        create_scope_snapshot(duplicate)
+
+
+def test_duplicate_categories_are_rejected() -> None:
+    request = make_request()
+    payload = request.model_dump(mode="python")
+    payload["allowed_test_categories"] = ["passive", "passive"]
+    with pytest.raises(ValidationError, match="Duplicate test categories"):
+        ScopeRequest.model_validate(payload)
+
+
+def test_scope_rate_limit_cannot_exceed_upper_bound() -> None:
+    request = make_request()
+    payload = request.model_dump(mode="python")
+    payload["request_rate_per_minute"] = 121
+    with pytest.raises(ValidationError):
+        ScopeRequest.model_validate(payload)
+
+
+def test_scope_rate_limit_must_be_positive() -> None:
+    request = make_request()
+    payload = request.model_dump(mode="python")
+    payload["request_rate_per_minute"] = 0
+    with pytest.raises(ValidationError):
+        ScopeRequest.model_validate(payload)
+
+
+def test_default_https_port_matches_normalized_origin() -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert is_target_in_scope("https://example.test:443/", snapshot)
+
+
+def test_malformed_target_port_fails_closed() -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert not is_target_in_scope("https://example.test:not-a-port/", snapshot)
