@@ -1,0 +1,46 @@
+from datetime import UTC, datetime, timedelta
+import pytest
+from pydantic import ValidationError
+from zyron_api.security_testing.catalog import TECHNIQUES, catalogue_payload
+from zyron_api.security_testing.models import SourceAnalysisRequest
+from zyron_api.security_testing.sast import analyze_source_files
+
+def test_catalogue_has_exactly_40_unique_techniques() -> None:
+    assert len(TECHNIQUES) == 40
+    assert [item.id for item in TECHNIQUES] == list(range(1, 41))
+    assert len({item.name for item in TECHNIQUES}) == 40
+    assert len(catalogue_payload()) == 40
+
+def test_catalogue_does_not_claim_full_dynamic_coverage() -> None:
+    items = {item["id"]: item for item in catalogue_payload()}
+    assert items[1]["status"] == "implemented"
+    assert items[14]["status"] == "planned"
+
+def test_source_analysis_request_rejects_traversal_paths() -> None:
+    with pytest.raises(ValidationError):
+        SourceAnalysisRequest(files=[{"path": "../secrets.env", "content": "x"}])
+
+def test_source_analysis_request_rejects_duplicate_paths() -> None:
+    with pytest.raises(ValidationError):
+        SourceAnalysisRequest(files=[{"path": "app.py", "content": "x"}, {"path": "app.py", "content": "y"}])
+
+def test_source_analysis_request_enforces_total_byte_limit() -> None:
+    with pytest.raises(ValidationError):
+        SourceAnalysisRequest(files=[{"path": "large.txt", "content": "a" * 1_000_001},
+                                     {"path": "large2.txt", "content": "b" * 1_000_001}])
+
+def test_sast_detects_static_indicators_without_executing_source() -> None:
+    request = SourceAnalysisRequest(files=[
+        {"path": "app.py", "content": "cursor.execute(f\"SELECT * FROM users WHERE id={user_id}\")\n" +
+         "subprocess.run(command, shell=True)\n" + "value = eval(user_input)\n"},
+        {"path": "ui.tsx", "content": "element.innerHTML = userValue\n"},
+    ])
+    findings = analyze_source_files(request.files)
+    ids = {item.technique_id for item in findings}
+    assert {1, 2, 5, 11}.issubset(ids)
+    assert all(item.status == "potential" for item in findings)
+    assert all(item.evidence.line >= 1 for item in findings)
+
+def test_invalid_python_is_not_executed_or_crashed() -> None:
+    request = SourceAnalysisRequest(files=[{"path": "broken.py", "content": "def broken(:\n"}])
+    assert analyze_source_files(request.files) == []
