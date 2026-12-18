@@ -15,10 +15,14 @@ from uuid import UUID
 import psycopg
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.auth.middleware.auth_context import get_access_token
 
 from zyron_api.agents.registry import list_agent_profiles
 from zyron_api.agents.service import hash_connection_token
-from zyron_api.persistence.agents import authenticate_agent_connection
+from zyron_api.persistence.agents import (
+    authenticate_agent_connection,
+    authenticate_agent_connection_identity,
+)
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.postgres import DatabaseNotConfigured
 from zyron_api.persistence.scans import cancel_queued_scan, get_scan, list_scans
@@ -39,16 +43,16 @@ def _public_scan(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def create_mcp_server(connection_token: str) -> MCPServer:
-    """Build an MCP server bound to one registered, user-owned agent credential."""
-    if len(connection_token) < 20 or len(connection_token) > 256:
+def create_mcp_server(connection_token: str | None = None) -> MCPServer:
+    """Build an MCP server for legacy STDIO credentials or request-scoped OAuth identities."""
+    if connection_token is not None and (len(connection_token) < 20 or len(connection_token) > 256):
         raise ValueError("A valid Z-yron agent connection token is required")
-    token_hash = hash_connection_token(connection_token)
+    token_hash = hash_connection_token(connection_token) if connection_token else None
     server = MCPServer(
         "Z-yron",
         instructions=(
             "You are connected to the user's Z-yron security platform. "
-            "Only access data belonging to this registered agent owner. "
+            "Only access data belonging to the authenticated registered agent owner. "
             "A scan record being queued does not mean a security scan has executed. "
             "Never infer authorization or expand an approved assessment scope. "
             "Use only the tools exposed by this server; no arbitrary shell or network tool exists."
@@ -57,7 +61,18 @@ def create_mcp_server(connection_token: str) -> MCPServer:
 
     async def require_live_connection() -> dict[str, Any]:
         try:
-            connection = await authenticate_agent_connection(token_hash=token_hash)
+            if token_hash is not None:
+                connection = await authenticate_agent_connection(token_hash=token_hash)
+            else:
+                access_token = get_access_token()
+                claims = access_token.claims if access_token is not None else {}
+                owner_id = access_token.subject if access_token is not None else None
+                agent_id = claims.get("zyron_agent_id") if isinstance(claims, dict) else None
+                if not isinstance(owner_id, str) or not isinstance(agent_id, str):
+                    raise ToolError("An authenticated Z-yron OAuth identity is required.")
+                connection = await authenticate_agent_connection_identity(
+                    owner_id=owner_id, agent_id=agent_id
+                )
         except DatabaseNotConfigured as exc:
             raise ToolError("Z-yron database is not configured.") from exc
         except psycopg.Error as exc:
