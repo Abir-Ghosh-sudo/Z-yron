@@ -117,3 +117,11 @@ def test_duplicate_target_origins_are_rejected() -> None:
     duplicate = request.model_copy(update={"targets": [request.targets[0], request.targets[0]]})
     with pytest.raises(ValidationError, match="Duplicate authorized origins"):
         create_scope_snapshot(duplicate)
+
+
+def test_duplicate_categories_are_rejected() -> None:
+    request = make_request()
+    payload = request.model_dump(mode="python")
+    payload["allowed_test_categories"] = ["passive", "passive"]
+    with pytest.raises(ValidationError, match="Duplicate test categories"):
+        ScopeRequest.model_validate(payload)
