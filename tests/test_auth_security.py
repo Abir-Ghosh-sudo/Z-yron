@@ -84,3 +84,9 @@ def test_decode_rejects_tampered_signature() -> None:
     replacement = ("A" if token[-1] != "A" else "B")
     with pytest.raises(AuthenticationError):
         decode_access_token(token[:-1] + replacement)
+
+def test_decode_rejects_wrong_issuer() -> None:
+    now = datetime.now(UTC)
+    token = jwt.encode({"sub":"user-123", "role":"viewer", "token_use":"access", "iss":"other", "aud":"zyron-client", "iat":now, "nbf":now, "exp":now + timedelta(minutes=5), "jti":"test"}, "unit-test-signing-secret-at-least-32-bytes-long", algorithm="HS256")
+    with pytest.raises(AuthenticationError):
+        decode_access_token(token)
