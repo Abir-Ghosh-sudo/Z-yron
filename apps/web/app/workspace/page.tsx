@@ -1,5 +1,4 @@
 "use client";
-import "../workspace-redesign.css";
 
 import { useMemo, useState } from "react";
 
