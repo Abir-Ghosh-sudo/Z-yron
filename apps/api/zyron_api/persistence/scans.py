@@ -29,7 +29,7 @@ async def list_scans(*, requested_by: str, limit: int = 50) -> list[dict[str, An
         FROM scans WHERE requested_by = %s
         ORDER BY created_at DESC LIMIT %s
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (requested_by, limit))
             return [dict(row) for row in await cursor.fetchall()]
@@ -41,7 +41,7 @@ async def get_scan(*, scan_id: UUID, requested_by: str) -> dict[str, Any] | None
                started_at, finished_at, error_code
         FROM scans WHERE scan_id = %s AND requested_by = %s
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (scan_id, requested_by))
             row = await cursor.fetchone()
@@ -55,7 +55,7 @@ async def cancel_queued_scan(*, scan_id: UUID, requested_by: str) -> dict[str, A
         RETURNING scan_id, scope_snapshot_id, status, requested_by, created_at,
                   started_at, finished_at, error_code
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (scan_id, requested_by))
             row = await cursor.fetchone()

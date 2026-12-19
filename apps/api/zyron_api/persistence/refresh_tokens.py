@@ -55,9 +55,7 @@ async def rotate_refresh_token(raw_token: str) -> tuple[UUID, str]:
     reuse_detected = False
     result: tuple[UUID, str] | None = None
 
-    async with await psycopg.AsyncConnection.connect(
-        _database_url(), row_factory=dict_row
-    ) as conn:
+    async with connection() as conn:
         async with conn.transaction():
             async with conn.cursor() as cursor:
                 await cursor.execute(
@@ -149,5 +147,5 @@ async def revoke_refresh_token(raw_token: str) -> None:
                         UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, NOW())
                         WHERE family_id = %s
                         """,
-                        (row[0],),
+                        (row["family_id"],),
                     )

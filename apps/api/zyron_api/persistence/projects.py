@@ -21,14 +21,14 @@ async def create_project(*, owner_id: str, name: str, kind: str, description: st
 
 async def list_projects(*, owner_id: str, limit: int = 50) -> list[dict[str, Any]]:
     query = f"SELECT {_COLUMNS} FROM projects WHERE owner_id = %s ORDER BY created_at DESC LIMIT %s"
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (owner_id, limit))
             return [dict(row) for row in await cursor.fetchall()]
 
 async def get_project(*, project_id: UUID, owner_id: str) -> dict[str, Any] | None:
     query = f"SELECT {_COLUMNS} FROM projects WHERE project_id = %s AND owner_id = %s"
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (project_id, owner_id))
             row = await cursor.fetchone()
@@ -41,7 +41,7 @@ async def attest_project_authorization(*, project_id: UUID, owner_id: str,
     query = f"""UPDATE projects SET authorization_status = 'attested', authorization_ref = %s,
         authorized_by = %s, authorization_valid_until = %s, updated_at = NOW()
         WHERE project_id = %s AND owner_id = %s RETURNING {_COLUMNS}"""
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (authorization_ref, authorized_by, valid_until, project_id, owner_id))
             row = await cursor.fetchone()

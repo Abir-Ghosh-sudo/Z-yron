@@ -68,7 +68,7 @@ async def get_user_for_login(email: str) -> dict[str, Any] | None:
         FROM users
         WHERE email_normalized = %s
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (normalized,))
             return await cursor.fetchone()
@@ -99,7 +99,7 @@ async def mark_user_login(user_id: UUID) -> None:
             locked_until = NULL, updated_at = NOW()
         WHERE user_id = %s
     """
-    async with await psycopg.AsyncConnection.connect(_database_url()) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (user_id,))
 
@@ -111,7 +111,7 @@ async def get_user_by_id(user_id: UUID) -> dict[str, Any] | None:
         FROM users
         WHERE user_id = %s
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (user_id,))
             return await cursor.fetchone()

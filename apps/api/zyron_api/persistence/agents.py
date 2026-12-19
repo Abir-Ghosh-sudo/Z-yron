@@ -45,7 +45,7 @@ async def list_agent_connections(*, owner_id: str, limit: int = 50) -> list[dict
         ORDER BY connected_at DESC
         LIMIT %s
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (owner_id, limit))
             rows = [dict(row) for row in await cursor.fetchall()]
@@ -56,7 +56,7 @@ async def list_agent_connections(*, owner_id: str, limit: int = 50) -> list[dict
 
 async def get_agent_connection(*, connection_id: UUID, owner_id: str) -> dict[str, Any] | None:
     query = f"SELECT {_COLUMNS} FROM agent_connections WHERE agent_connection_id = %s AND owner_id = %s"
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (connection_id, owner_id))
             row = await cursor.fetchone()
@@ -81,7 +81,7 @@ async def heartbeat_agent_connection(
             RETURNING {_COLUMNS}
         """
         params = (json.dumps(capabilities), token_hash)
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, params)
             row = await cursor.fetchone()
@@ -95,7 +95,7 @@ async def revoke_agent_connection(*, connection_id: UUID, owner_id: str) -> dict
         WHERE agent_connection_id = %s AND owner_id = %s AND status != 'revoked'
         RETURNING {_COLUMNS}
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (connection_id, owner_id))
             row = await cursor.fetchone()
