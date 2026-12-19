@@ -132,3 +132,9 @@ def test_origin_normalization_lowercases_scheme_and_hostname() -> None:
 def test_origin_normalization_removes_default_https_port() -> None:
     request = ScopeRequest(authorization=make_request().authorization, targets=[{"origin":"https://example.test:443/"}], allowed_test_categories=["passive"])
     assert request.targets[0].origin == "https://example.test"
+
+def test_snapshot_rejects_duplicate_target_origins() -> None:
+    request = make_request()
+    duplicated = ScopeRequest(authorization=request.authorization, targets=[{"origin":"https://example.test"}, {"origin":"https://example.test/"}], allowed_test_categories=["passive"])
+    with pytest.raises(ValidationError, match="Duplicate"):
+        create_scope_snapshot(duplicated, owner_id="owner-1")
