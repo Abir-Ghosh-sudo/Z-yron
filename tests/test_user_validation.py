@@ -36,3 +36,8 @@ def test_email_normalization_preserves_plus_addressing() -> None:
 
 def test_email_normalization_uses_unicode_casefold() -> None:
     assert normalize_email("Straße@example.test") == "strasse@example.test"
+
+def test_email_normalization_accepts_320_character_address() -> None:
+    address = "a" * 64 + "@" + "b" * 250 + ".test"
+    assert len(address) == 320
+    assert normalize_email(address) == address
