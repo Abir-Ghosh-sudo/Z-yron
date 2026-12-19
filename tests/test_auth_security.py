@@ -50,3 +50,9 @@ def test_access_token_contains_expected_identity_claims() -> None:
     assert claims["sub"] == "user-123"
     assert claims["role"] == Role.VIEWER.value
     assert claims["token_use"] == "access"
+
+def test_access_token_has_fifteen_minute_default_lifetime() -> None:
+    now = datetime(2026, 12, 20, tzinfo=UTC)
+    token = create_access_token(user_id="user-123", role=Role.VIEWER, now=now)
+    claims = jwt.decode(token, "unit-test-signing-secret-at-least-32-bytes-long", algorithms=["HS256"], audience="zyron-client", issuer="zyron-api")
+    assert claims["exp"] - claims["iat"] == 900
