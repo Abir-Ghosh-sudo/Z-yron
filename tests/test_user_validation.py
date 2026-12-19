@@ -30,3 +30,6 @@ def test_email_normalization_rejects_domain_without_dot() -> None:
 def test_email_normalization_rejects_oversized_address() -> None:
     with pytest.raises(ValueError, match="valid email"):
         normalize_email("a" * 310 + "@example.test")
+
+def test_email_normalization_preserves_plus_addressing() -> None:
+    assert normalize_email("security+alerts@example.test") == "security+alerts@example.test"
