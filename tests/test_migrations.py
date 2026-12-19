@@ -1,0 +1,27 @@
+from pathlib import Path
+
+import pytest
+
+from zyron_api.persistence.migrations import discover_migrations
+
+
+def test_migrations_are_ordered_and_have_sha256_checksums(tmp_path: Path) -> None:
+    (tmp_path / "002_users.sql").write_text("SELECT 2;", encoding="utf-8")
+    (tmp_path / "001_initial_schema.sql").write_text("SELECT 1;", encoding="utf-8")
+    (tmp_path / "README.md").write_text("not a migration", encoding="utf-8")
+
+    migrations = discover_migrations(tmp_path)
+
+    assert [item[0] for item in migrations] == [
+        "001_initial_schema.sql",
+        "002_users.sql",
+    ]
+    assert all(len(checksum) == 64 for _, _, checksum in migrations)
+
+
+def test_duplicate_migration_versions_are_rejected(tmp_path: Path) -> None:
+    (tmp_path / "001_initial_schema.sql").write_text("SELECT 1;", encoding="utf-8")
+    (tmp_path / "001_users.sql").write_text("SELECT 2;", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="Duplicate"):
+        discover_migrations(tmp_path)

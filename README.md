@@ -36,11 +36,11 @@ Requirements: Python 3.11+, [uv](https://docs.astral.sh/uv/), Docker Compose, No
 
 ```bash
 cp .env.example .env
-# Edit .env and set a strong ZYRON_SECRET_KEY and database credentials.
+# Set ZYRON_SECRET_KEY to at least 32 random bytes and POSTGRES_PASSWORD to a URL-safe random value.
 docker compose up --build
 ```
 
-The API health endpoint is `http://localhost:8000/health`. The web application is scaffolded under `apps/web`; frontend setup instructions will be added as it is implemented.
+The API liveness endpoint is `http://localhost:8000/health`; dependency readiness is reported by `http://localhost:8000/ready`. Docker Compose waits for healthy PostgreSQL and Redis services before starting the API. The web application is scaffolded under `apps/web`.
 
 For local Python development:
 

@@ -92,3 +92,15 @@ def test_invalid_origin_declarations_are_rejected(origin: str) -> None:
             targets=[{"origin": origin}],
             allowed_test_categories=["passive"],
         )
+
+
+
+def test_snapshot_identity_is_bound_to_authenticated_owner() -> None:
+    request = make_request()
+    now = datetime(2026, 12, 7, tzinfo=UTC)
+    first = create_scope_snapshot(request, owner_id="user-a", now=now)
+    second = create_scope_snapshot(request, owner_id="user-b", now=now)
+
+    assert first.owner_id == "user-a"
+    assert second.owner_id == "user-b"
+    assert first.snapshot_id != second.snapshot_id

@@ -1,5 +1,5 @@
 name: Z-yron CI
-# Validates the locked Python environment, tests, lint rules, and formatting.
+# Validates Python tests against a real PostgreSQL service and checks code quality.
 
 on:
   push:
@@ -21,7 +21,37 @@ jobs:
   quality:
     name: Tests and code quality
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://zyron:zyron-ci-password@localhost:5432/zyron
+      PYTHONPATH: apps/api
+      ZYRON_SECRET_KEY: ci-only-secret-key-do-not-use-outside-tests-123456789
+      REDIS_URL: redis://localhost:6379/0
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: zyron
+          POSTGRES_USER: zyron
+          POSTGRES_PASSWORD: zyron-ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zyron -d zyron"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
 
     steps:
       - name: Checkout repository
@@ -42,24 +72,17 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --extra dev --frozen
 
+      - name: Apply PostgreSQL migrations
+        run: uv run --frozen python -m zyron_api.persistence.migrations
+
+      - name: Verify migration checksums
+        run: uv run --frozen python -m zyron_api.persistence.migrations --check
+
       - name: Run test suite
         run: uv run --frozen pytest -q
 
       - name: Run Ruff lint checks
         run: uv run --frozen ruff check . --ignore E501,I001
 
-      - name: Check formatting for changed test files
-        shell: bash
-        run: |
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            base="${{ github.event.pull_request.base.sha }}"
-            head="${{ github.event.pull_request.head.sha }}"
-            files="$(git diff --name-only "$base" "$head" -- 'tests/*.py')"
-          else
-            files="$(git diff --name-only HEAD^ HEAD -- 'tests/*.py')"
-          fi
-          if [[ -n "$files" ]]; then
-            uv run --frozen ruff format --check $files
-          else
-            echo "No changed test files to format-check."
-          fi
+      - name: Check formatting for changed Python tests
+        run: uv run --frozen ruff format --check tests apps/api/tests
