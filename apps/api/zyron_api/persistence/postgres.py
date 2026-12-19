@@ -35,10 +35,10 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
     payload = snapshot.model_dump(mode="json")
     query = """
         INSERT INTO scope_snapshots (
-            snapshot_id, authorization_ref, authorized_by, valid_until,
+            snapshot_id, owner_id, authorization_ref, authorized_by, valid_until,
             created_at, snapshot_json
         )
-        VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb)
         ON CONFLICT (snapshot_id) DO NOTHING
         RETURNING snapshot_id
     """
@@ -62,6 +62,7 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
                 query,
                 (
                     snapshot.snapshot_id,
+                    snapshot.owner_id,
                     snapshot.authorization.authorization_ref,
                     snapshot.authorization.authorized_by,
                     snapshot.authorization.valid_until,
@@ -73,8 +74,8 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
             if row:
                 return str(row["snapshot_id"])
             await cursor.execute(
-                "SELECT snapshot_id, snapshot_json FROM scope_snapshots WHERE snapshot_id = %s",
-                (snapshot.snapshot_id,),
+                "SELECT snapshot_id, snapshot_json FROM scope_snapshots WHERE snapshot_id = %s AND owner_id = %s",
+                (snapshot.snapshot_id, snapshot.owner_id),
             )
             existing = await cursor.fetchone()
             if not existing or existing["snapshot_json"] != payload:
@@ -82,12 +83,12 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
             return str(existing["snapshot_id"])
 
 
-async def get_scope_snapshot(snapshot_id: str) -> ScopeSnapshot | None:
-    """Load a previously persisted snapshot by its immutable identifier."""
-    query = "SELECT snapshot_json FROM scope_snapshots WHERE snapshot_id = %s"
+async def get_scope_snapshot(snapshot_id: str, *, owner_id: str) -> ScopeSnapshot | None:
+    """Load a snapshot only when it belongs to the authenticated principal."""
+    query = "SELECT snapshot_json FROM scope_snapshots WHERE snapshot_id = %s AND owner_id = %s"
     async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute(query, (snapshot_id,))
+            await cursor.execute(query, (snapshot_id, owner_id))
             row: dict[str, Any] | None = await cursor.fetchone()
             if row is None:
                 return None
