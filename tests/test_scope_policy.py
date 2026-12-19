@@ -104,3 +104,7 @@ def test_snapshot_identity_is_bound_to_authenticated_owner() -> None:
     assert first.owner_id == "user-a"
     assert second.owner_id == "user-b"
     assert first.snapshot_id != second.snapshot_id
+
+def test_snapshot_rejects_empty_owner() -> None:
+    with pytest.raises(ScopeError, match="owner"):
+        create_scope_snapshot(make_request(), owner_id=" ")
