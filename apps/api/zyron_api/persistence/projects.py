@@ -4,9 +4,7 @@ import json
 from typing import Any
 from uuid import UUID
 
-import psycopg
-from psycopg.rows import dict_row
-from zyron_api.persistence.postgres import _database_url
+from zyron_api.persistence.db_pool import connection
 
 _COLUMNS = """project_id, owner_id, name, kind, description, repository_url, targets,
 authorization_status, authorization_ref, authorized_by, authorization_valid_until,
@@ -16,7 +14,7 @@ async def create_project(*, owner_id: str, name: str, kind: str, description: st
                          repository_url: str | None, targets: list[dict[str, Any]]) -> dict[str, Any]:
     query = f"""INSERT INTO projects (owner_id, name, kind, description, repository_url, targets)
         VALUES (%s, %s, %s, %s, %s, %s::jsonb) RETURNING {_COLUMNS}"""
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (owner_id, name, kind, description, repository_url, json.dumps(targets)))
             return dict(await cursor.fetchone())

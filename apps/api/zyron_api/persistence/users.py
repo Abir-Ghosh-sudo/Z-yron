@@ -8,12 +8,10 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-import psycopg
-from psycopg.rows import dict_row
 
 from zyron_api.auth.rbac import Role
 from zyron_api.auth.security import hash_password
-from zyron_api.persistence.postgres import _database_url
+from zyron_api.persistence.db_pool import connection
 
 
 class DuplicateUserError(ValueError):
@@ -49,7 +47,7 @@ async def create_user(
         ON CONFLICT (email_normalized) DO NOTHING
         RETURNING user_id
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(
                 query,
@@ -88,7 +86,7 @@ async def record_failed_login(user_id: UUID) -> None:
             updated_at = NOW()
         WHERE user_id = %s
     """
-    async with await psycopg.AsyncConnection.connect(_database_url()) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (user_id,))
 

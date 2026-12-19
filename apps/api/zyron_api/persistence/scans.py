@@ -4,10 +4,8 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-import psycopg
-from psycopg.rows import dict_row
 
-from zyron_api.persistence.postgres import _database_url
+from zyron_api.persistence.db_pool import connection
 
 
 async def create_scan(*, scope_snapshot_id: str, requested_by: str) -> dict[str, Any]:
@@ -17,7 +15,7 @@ async def create_scan(*, scope_snapshot_id: str, requested_by: str) -> dict[str,
         RETURNING scan_id, scope_snapshot_id, status, requested_by, created_at,
                   started_at, finished_at, error_code
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (scope_snapshot_id, requested_by))
             row = await cursor.fetchone()

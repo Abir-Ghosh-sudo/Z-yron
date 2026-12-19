@@ -5,10 +5,8 @@ import json
 from typing import Any
 from uuid import UUID
 
-import psycopg
-from psycopg.rows import dict_row
 
-from zyron_api.persistence.postgres import _database_url
+from zyron_api.persistence.db_pool import connection
 
 
 _COLUMNS = """
@@ -27,7 +25,7 @@ async def create_agent_connection(
         ) VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, %s)
         RETURNING {_COLUMNS}
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (
                 owner_id, agent_id, display_name, protocol, json.dumps(capabilities),

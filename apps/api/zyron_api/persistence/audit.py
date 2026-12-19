@@ -4,9 +4,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import psycopg
 
-from zyron_api.persistence.postgres import _database_url
+from zyron_api.persistence.db_pool import connection
 
 
 async def record_audit_event(
@@ -26,7 +25,7 @@ async def record_audit_event(
             actor_id, action, resource_type, resource_id, outcome, details
         ) VALUES (%s, %s, %s, %s, %s, %s::jsonb)
     """
-    async with await psycopg.AsyncConnection.connect(_database_url()) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(
                 query,
