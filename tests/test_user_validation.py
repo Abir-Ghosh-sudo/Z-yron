@@ -41,3 +41,9 @@ def test_email_normalization_accepts_320_character_address() -> None:
     address = "a" * 64 + "@" + "b" * 250 + ".test"
     assert len(address) == 320
     assert normalize_email(address) == address
+
+def test_email_normalization_rejects_321_character_address() -> None:
+    address = "a" * 65 + "@" + "b" * 250 + ".test"
+    assert len(address) == 321
+    with pytest.raises(ValueError, match="valid email"):
+        normalize_email(address)
