@@ -1,3 +1,3 @@
 "use client";
-import FibreLanding from "./FibreLanding";
-export default function Home(){ return <FibreLanding/>; }
+import LiquidCommandCenter from "./LiquidCommandCenter";
+export default function Home(){return <LiquidCommandCenter/>;}
