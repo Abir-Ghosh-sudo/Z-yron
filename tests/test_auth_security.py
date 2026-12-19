@@ -43,3 +43,10 @@ def test_password_hash_rejects_short_password() -> None:
 def test_password_hash_rejects_oversized_password() -> None:
     with pytest.raises(ValueError, match="too long"):
         hash_password("x" * 1025)
+
+def test_access_token_contains_expected_identity_claims() -> None:
+    token = create_access_token(user_id="user-123", role=Role.VIEWER)
+    claims = decode_access_token(token)
+    assert claims["sub"] == "user-123"
+    assert claims["role"] == Role.VIEWER.value
+    assert claims["token_use"] == "access"
