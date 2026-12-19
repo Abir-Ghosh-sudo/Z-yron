@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
+import "./site-redesign.css";
+import "./workspace-redesign.css";
 
 export const metadata: Metadata = {
   title: "Z-yron — Evidence-first Security Operations",
