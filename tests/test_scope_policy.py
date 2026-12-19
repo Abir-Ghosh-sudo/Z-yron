@@ -143,3 +143,8 @@ def test_scope_request_rejects_duplicate_categories() -> None:
     request = make_request()
     with pytest.raises(ValidationError, match="Duplicate test categories"):
         ScopeRequest(authorization=request.authorization, targets=request.targets, allowed_test_categories=["passive", " PASSIVE "])
+
+def test_authorization_rejects_naive_expiry_timestamp() -> None:
+    request = make_request()
+    with pytest.raises(ValidationError, match="timezone"):
+        ScopeRequest(authorization={"authorization_ref":"AUTH-NAIVE", "authorized_by":"owner@example.test", "confirmed":True, "valid_until":datetime(2027, 1, 1)}, targets=request.targets, allowed_test_categories=["passive"])
