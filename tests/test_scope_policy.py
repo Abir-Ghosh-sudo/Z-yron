@@ -156,3 +156,7 @@ def test_scope_matching_accepts_uppercase_candidate_hostname() -> None:
 def test_scope_matching_allows_paths_and_query_on_authorized_origin() -> None:
     snapshot = create_scope_snapshot(make_request())
     assert is_target_in_scope("https://example.test/a/b?x=1", snapshot)
+
+def test_scope_matching_rejects_embedded_url_credentials() -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert not is_target_in_scope("https://user:password@example.test/", snapshot)
