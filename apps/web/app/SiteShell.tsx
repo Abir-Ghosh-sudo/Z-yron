@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import "./site-redesign.css";
 
 const links=[["Platform","/platform"],["Agent team","/agents"],["Security","/security"],["Docs","/docs"],["Pricing","/pricing"]];
 export function Brand(){return <Link href="/" className="zr-brand" aria-label="Z-yron home"><span className="zr-symbol"><i/><i/><i/><i/></span><b>Z<span>-</span>YRON</b></Link>}
