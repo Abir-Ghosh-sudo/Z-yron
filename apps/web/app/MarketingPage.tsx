@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import {SiteShell,Eyebrow,SectionTitle} from "./SiteShell";
 const content={
  platform:{kicker:"THE PLATFORM",title:"A security workflow built around proof.",intro:"Z-yron connects scoped assessments, specialist agents, policy enforcement and evidence review in one operations layer.",cards:[["Assessment orchestration","Create an assessment from an explicitly authorised scope. Preserve the target boundary throughout the workflow."],["Specialist agent registry","Coordinate dedicated roles for reconnaissance, application security, API review, cloud posture, code and AI security."],["Evidence vault","Keep observations, validation state and supporting artefacts connected to the finding they justify."],["Policy guard","Use deterministic checks, least privilege and isolated execution boundaries before work is allowed to run."],["Remediation workflow","Turn validated findings into clear remediation guidance and controlled retest tasks."],["Integration layer","Connect tools and model providers through explicit, reviewable integration boundaries."]]},
