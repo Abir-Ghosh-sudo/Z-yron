@@ -152,3 +152,7 @@ def test_authorization_rejects_naive_expiry_timestamp() -> None:
 def test_scope_matching_accepts_uppercase_candidate_hostname() -> None:
     snapshot = create_scope_snapshot(make_request())
     assert is_target_in_scope("https://EXAMPLE.TEST/path", snapshot)
+
+def test_scope_matching_allows_paths_and_query_on_authorized_origin() -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert is_target_in_scope("https://example.test/a/b?x=1", snapshot)
