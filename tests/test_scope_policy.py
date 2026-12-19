@@ -128,3 +128,7 @@ def test_snapshot_identity_changes_between_owners() -> None:
 def test_origin_normalization_lowercases_scheme_and_hostname() -> None:
     request = ScopeRequest(authorization=make_request().authorization, targets=[{"origin":"HTTPS://Example.TEST"}], allowed_test_categories=["passive"])
     assert request.targets[0].origin == "https://example.test"
+
+def test_origin_normalization_removes_default_https_port() -> None:
+    request = ScopeRequest(authorization=make_request().authorization, targets=[{"origin":"https://example.test:443/"}], allowed_test_categories=["passive"])
+    assert request.targets[0].origin == "https://example.test"
