@@ -154,7 +154,7 @@ function Dashboard(){
 export default function FibreLanding(){
   const [progress,setProgress]=useState(0);
   useEffect(()=>{
-    const update=()=>{const max=Math.max(1,document.documentElement.scrollHeight-window.innerHeight);setProgress(Math.min(1,Math.max(0,window.scrollY/max)));};
+    const update=()=>{const track=document.querySelector(".zy-track");const max=Math.max(1,(track?.clientHeight||window.innerHeight)-window.innerHeight);setProgress(Math.min(1,Math.max(0,window.scrollY/max)));};
     update();window.addEventListener("scroll",update,{passive:true});window.addEventListener("resize",update);
     return()=>{window.removeEventListener("scroll",update);window.removeEventListener("resize",update);};
   },[]);
