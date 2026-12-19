@@ -138,3 +138,8 @@ def test_snapshot_rejects_duplicate_target_origins() -> None:
     duplicated = ScopeRequest(authorization=request.authorization, targets=[{"origin":"https://example.test"}, {"origin":"https://example.test/"}], allowed_test_categories=["passive"])
     with pytest.raises(ValidationError, match="Duplicate"):
         create_scope_snapshot(duplicated, owner_id="owner-1")
+
+def test_scope_request_rejects_duplicate_categories() -> None:
+    request = make_request()
+    with pytest.raises(ValidationError, match="Duplicate test categories"):
+        ScopeRequest(authorization=request.authorization, targets=request.targets, allowed_test_categories=["passive", " PASSIVE "])
