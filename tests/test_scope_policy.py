@@ -108,3 +108,7 @@ def test_snapshot_identity_is_bound_to_authenticated_owner() -> None:
 def test_snapshot_rejects_empty_owner() -> None:
     with pytest.raises(ScopeError, match="owner"):
         create_scope_snapshot(make_request(), owner_id=" ")
+
+def test_snapshot_rejects_overlong_owner() -> None:
+    with pytest.raises(ScopeError, match="owner"):
+        create_scope_snapshot(make_request(), owner_id="u" * 201)
