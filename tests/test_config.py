@@ -35,3 +35,11 @@ def test_test_environment_skips_deployment_secret_validation(monkeypatch: pytest
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.delenv("ZYRON_SECRET_KEY", raising=False)
     validate_runtime_configuration()
+
+def test_production_requires_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("ZYRON_SECRET_KEY", "production-secret-value-with-over-32-bytes")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        validate_runtime_configuration()
