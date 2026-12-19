@@ -47,3 +47,6 @@ def test_email_normalization_rejects_321_character_address() -> None:
     assert len(address) == 321
     with pytest.raises(ValueError, match="valid email"):
         normalize_email(address)
+
+def test_email_normalization_casefolds_local_and_domain_parts() -> None:
+    assert normalize_email("Admin+Zyron@Example.COM") == "admin+zyron@example.com"
