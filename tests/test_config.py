@@ -43,3 +43,11 @@ def test_production_requires_database_url(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     with pytest.raises(RuntimeError, match="DATABASE_URL"):
         validate_runtime_configuration()
+
+def test_production_requires_redis_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("ZYRON_SECRET_KEY", "production-secret-value-with-over-32-bytes")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/zyron")
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    with pytest.raises(RuntimeError, match="REDIS_URL"):
+        validate_runtime_configuration()
