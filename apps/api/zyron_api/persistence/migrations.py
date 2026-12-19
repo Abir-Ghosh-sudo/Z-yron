@@ -103,16 +103,20 @@ async def main() -> None:
                 if exists is None:
                     for filename, _, _ in discover_migrations():
                         print(f"PENDING {filename}")
-                    return
+                    raise SystemExit(1)
                 await cursor.execute("SELECT version, checksum FROM schema_migrations")
                 applied = {version: checksum.strip() for version, checksum in await cursor.fetchall()}
+        pending = False
         for filename, _, checksum in discover_migrations():
             if filename not in applied:
+                pending = True
                 print(f"PENDING {filename}")
             elif applied[filename] != checksum:
                 raise SystemExit(f"DRIFT {filename}: applied checksum differs from repository")
             else:
                 print(f"APPLIED {filename}")
+        if pending:
+            raise SystemExit(1)
         return
 
     applied = await apply_migrations()
