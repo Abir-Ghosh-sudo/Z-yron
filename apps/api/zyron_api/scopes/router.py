@@ -27,7 +27,7 @@ async def create_assessment_scope(
     launch agents, or start a scan.
     """
     try:
-        snapshot = create_scope_snapshot(payload)
+        snapshot = create_scope_snapshot(payload, owner_id=principal.user_id)
         await save_scope_snapshot(snapshot)
         await record_audit_event(
             actor_id=principal.user_id,
@@ -60,7 +60,7 @@ async def read_assessment_scope(
     if len(snapshot_id) > 80 or not snapshot_id.startswith("scope_"):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scope snapshot not found")
     try:
-        snapshot = await get_scope_snapshot(snapshot_id)
+        snapshot = await get_scope_snapshot(snapshot_id, owner_id=principal.user_id)
     except DatabaseNotConfigured:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
