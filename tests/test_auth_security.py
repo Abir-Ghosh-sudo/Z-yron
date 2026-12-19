@@ -90,3 +90,9 @@ def test_decode_rejects_wrong_issuer() -> None:
     token = jwt.encode({"sub":"user-123", "role":"viewer", "token_use":"access", "iss":"other", "aud":"zyron-client", "iat":now, "nbf":now, "exp":now + timedelta(minutes=5), "jti":"test"}, "unit-test-signing-secret-at-least-32-bytes-long", algorithm="HS256")
     with pytest.raises(AuthenticationError):
         decode_access_token(token)
+
+def test_decode_rejects_wrong_audience() -> None:
+    now = datetime.now(UTC)
+    token = jwt.encode({"sub":"user-123", "role":"viewer", "token_use":"access", "iss":"zyron-api", "aud":"other-client", "iat":now, "nbf":now, "exp":now + timedelta(minutes=5), "jti":"test"}, "unit-test-signing-secret-at-least-32-bytes-long", algorithm="HS256")
+    with pytest.raises(AuthenticationError):
+        decode_access_token(token)
