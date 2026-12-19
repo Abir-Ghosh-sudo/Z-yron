@@ -112,3 +112,10 @@ def test_snapshot_rejects_empty_owner() -> None:
 def test_snapshot_rejects_overlong_owner() -> None:
     with pytest.raises(ScopeError, match="owner"):
         create_scope_snapshot(make_request(), owner_id="u" * 201)
+
+def test_snapshot_identity_is_stable_for_fixed_owner_and_time() -> None:
+    now = datetime(2026, 12, 7, tzinfo=UTC)
+    request = make_request()
+    one = create_scope_snapshot(request, owner_id="owner-1", now=now)
+    two = create_scope_snapshot(request, owner_id="owner-1", now=now)
+    assert one.snapshot_id == two.snapshot_id
