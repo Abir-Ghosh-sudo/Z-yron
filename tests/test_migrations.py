@@ -30,3 +30,7 @@ def test_migration_discovery_ignores_unversioned_sql(tmp_path: Path) -> None:
     (tmp_path / "notes.sql").write_text("SELECT 1;", encoding="utf-8")
     (tmp_path / "001_initial_schema.sql").write_text("SELECT 1;", encoding="utf-8")
     assert [item[0] for item in discover_migrations(tmp_path)] == ["001_initial_schema.sql"]
+
+def test_migration_discovery_requires_three_digit_version(tmp_path: Path) -> None:
+    (tmp_path / "1_initial_schema.sql").write_text("SELECT 1;", encoding="utf-8")
+    assert discover_migrations(tmp_path) == []
