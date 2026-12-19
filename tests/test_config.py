@@ -58,3 +58,8 @@ def test_production_accepts_complete_required_configuration(monkeypatch: pytest.
     monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/zyron")
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     validate_runtime_configuration()
+
+def test_runtime_config_counts_utf8_secret_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("ZYRON_SECRET_KEY", "é" * 16)
+    validate_runtime_configuration()
