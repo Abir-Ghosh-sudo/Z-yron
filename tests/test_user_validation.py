@@ -1,0 +1,32 @@
+import pytest
+
+from zyron_api.persistence.users import normalize_email
+
+
+def test_email_normalization_trims_and_casefolds() -> None:
+    assert normalize_email("  AbIr@Example.TEST  ") == "abir@example.test"
+
+
+def test_email_normalization_rejects_missing_at_sign() -> None:
+    with pytest.raises(ValueError, match="valid email"):
+        normalize_email("invalid-email.example")
+
+
+def test_email_normalization_rejects_multiple_at_signs() -> None:
+    with pytest.raises(ValueError, match="valid email"):
+        normalize_email("first@@example.test")
+
+
+def test_email_normalization_rejects_empty_local_part() -> None:
+    with pytest.raises(ValueError, match="valid email"):
+        normalize_email("@example.test")
+
+
+def test_email_normalization_rejects_domain_without_dot() -> None:
+    with pytest.raises(ValueError, match="valid email"):
+        normalize_email("user@localhost")
+
+
+def test_email_normalization_rejects_oversized_address() -> None:
+    with pytest.raises(ValueError, match="valid email"):
+        normalize_email("a" * 310 + "@example.test")
