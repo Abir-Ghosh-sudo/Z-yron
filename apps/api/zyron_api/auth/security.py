@@ -1,7 +1,8 @@
 """JWT access tokens and Argon2 password hashing.
 
-Only short-lived access tokens are implemented here. Refresh-token rotation,
-account persistence, login throttling, and revocation storage are follow-up work.
+Opaque refresh-token rotation, account persistence, login throttling and revocation
+are implemented in the auth router and persistence modules. Access tokens remain
+short-lived and are validated for signature, issuer, audience and intended use.
 """
 from __future__ import annotations
 
