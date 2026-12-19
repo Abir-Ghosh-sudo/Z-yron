@@ -119,3 +119,8 @@ def test_snapshot_identity_is_stable_for_fixed_owner_and_time() -> None:
     one = create_scope_snapshot(request, owner_id="owner-1", now=now)
     two = create_scope_snapshot(request, owner_id="owner-1", now=now)
     assert one.snapshot_id == two.snapshot_id
+
+def test_snapshot_identity_changes_between_owners() -> None:
+    now = datetime(2026, 12, 7, tzinfo=UTC)
+    request = make_request()
+    assert create_scope_snapshot(request, owner_id="owner-1", now=now).snapshot_id != create_scope_snapshot(request, owner_id="owner-2", now=now).snapshot_id
