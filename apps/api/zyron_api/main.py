@@ -2,12 +2,14 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi import HTTPException, status
 
 from zyron_api.agents.registry import list_agent_profiles
 from zyron_api.agents.router import router as agent_hub_router
 from zyron_api.auth.router import router as auth_router
 from zyron_api.providers.health import router as provider_health_router
 from zyron_api.projects.router import router as projects_router
+from zyron_api.persistence.postgres import check_database
 from zyron_api.scopes.router import router as scopes_router
 from zyron_api.scans.router import router as scans_router
 from zyron_api.security_testing.router import router as security_testing_router
@@ -61,3 +63,14 @@ async def agents() -> dict[str, object]:
         "agents": profiles,
         "safety_note": "Agent metadata does not grant authorization or permit execution.",
     }
+
+
+@app.get("/ready", tags=["system"])
+async def readiness() -> dict[str, str]:
+    """Report readiness only when the primary PostgreSQL dependency is reachable."""
+    if not await check_database():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="PostgreSQL is unavailable",
+        )
+    return {"status": "ready", "database": "ok"}

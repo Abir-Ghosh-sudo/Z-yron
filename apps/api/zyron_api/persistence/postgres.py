@@ -92,4 +92,7 @@ async def get_scope_snapshot(snapshot_id: str, *, owner_id: str) -> ScopeSnapsho
             row: dict[str, Any] | None = await cursor.fetchone()
             if row is None:
                 return None
-            return ScopeSnapshot.model_validate(row["snapshot_json"])
+            snapshot = ScopeSnapshot.model_validate(row["snapshot_json"])
+            if snapshot.owner_id != owner_id:
+                raise RuntimeError("Persisted scope owner does not match its database owner")
+            return snapshot
