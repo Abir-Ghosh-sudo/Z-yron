@@ -68,3 +68,7 @@ def test_access_token_rejects_subject_over_limit() -> None:
 def test_access_token_rejects_zero_lifetime() -> None:
     with pytest.raises(ValueError, match="lifetime"):
         create_access_token(user_id="user-123", role=Role.VIEWER, expires_in=timedelta(0))
+
+def test_access_token_rejects_lifetime_over_one_hour() -> None:
+    with pytest.raises(ValueError, match="lifetime"):
+        create_access_token(user_id="user-123", role=Role.VIEWER, expires_in=timedelta(hours=2))
