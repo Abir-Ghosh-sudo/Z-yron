@@ -19,6 +19,11 @@ WHERE owner_id IS NULL;
 
 ALTER TABLE scope_snapshots ALTER COLUMN owner_id SET NOT NULL;
 
+-- Keep the JSON payload and indexed ownership column consistent for legacy snapshots.
+UPDATE scope_snapshots
+SET snapshot_json = jsonb_set(snapshot_json, '{owner_id}', to_jsonb(owner_id), TRUE)
+WHERE snapshot_json ->> 'owner_id' IS DISTINCT FROM owner_id;
+
 CREATE INDEX IF NOT EXISTS idx_scope_snapshots_owner_created
     ON scope_snapshots (owner_id, created_at DESC);
 
