@@ -148,3 +148,7 @@ def test_authorization_rejects_naive_expiry_timestamp() -> None:
     request = make_request()
     with pytest.raises(ValidationError, match="timezone"):
         ScopeRequest(authorization={"authorization_ref":"AUTH-NAIVE", "authorized_by":"owner@example.test", "confirmed":True, "valid_until":datetime(2027, 1, 1)}, targets=request.targets, allowed_test_categories=["passive"])
+
+def test_scope_matching_accepts_uppercase_candidate_hostname() -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert is_target_in_scope("https://EXAMPLE.TEST/path", snapshot)
