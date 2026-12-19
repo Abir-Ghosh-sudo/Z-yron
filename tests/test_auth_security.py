@@ -78,3 +78,9 @@ def test_decode_rejects_expired_access_token() -> None:
     token = create_access_token(user_id="user-123", role=Role.VIEWER, now=old)
     with pytest.raises(AuthenticationError):
         decode_access_token(token)
+
+def test_decode_rejects_tampered_signature() -> None:
+    token = create_access_token(user_id="user-123", role=Role.VIEWER)
+    replacement = ("A" if token[-1] != "A" else "B")
+    with pytest.raises(AuthenticationError):
+        decode_access_token(token[:-1] + replacement)
