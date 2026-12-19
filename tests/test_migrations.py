@@ -25,3 +25,8 @@ def test_duplicate_migration_versions_are_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeError, match="Duplicate"):
         discover_migrations(tmp_path)
+
+def test_migration_discovery_ignores_unversioned_sql(tmp_path: Path) -> None:
+    (tmp_path / "notes.sql").write_text("SELECT 1;", encoding="utf-8")
+    (tmp_path / "001_initial_schema.sql").write_text("SELECT 1;", encoding="utf-8")
+    assert [item[0] for item in discover_migrations(tmp_path)] == ["001_initial_schema.sql"]
