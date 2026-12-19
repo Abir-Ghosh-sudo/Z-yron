@@ -47,3 +47,21 @@ async def test_scope_snapshots_are_isolated_by_owner() -> None:
                     "DELETE FROM authorization_records WHERE authorization_ref = %s",
                     (authorization_ref,),
                 )
+
+
+
+@pytest.mark.asyncio
+async def test_async_database_pool_checks_out_a_connection() -> None:
+    if not os.getenv("DATABASE_URL"):
+        pytest.skip("DATABASE_URL is required for PostgreSQL integration tests")
+
+    from zyron_api.persistence.db_pool import close_pool, connection, open_pool
+
+    await open_pool()
+    try:
+        async with connection() as conn:
+            async with conn.cursor() as cursor:
+                await cursor.execute("SELECT 1")
+                assert (await cursor.fetchone())["?column?"] == 1
+    finally:
+        await close_pool()

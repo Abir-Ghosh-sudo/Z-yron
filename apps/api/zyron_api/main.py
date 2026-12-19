@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,11 +11,23 @@ from zyron_api.auth.router import router as auth_router
 from zyron_api.providers.health import router as provider_health_router
 from zyron_api.projects.router import router as projects_router
 from zyron_api.persistence.postgres import check_database
+from zyron_api.persistence.db_pool import close_pool, open_pool
 from zyron_api.scopes.router import router as scopes_router
 from zyron_api.scans.router import router as scans_router
 from zyron_api.security_testing.router import router as security_testing_router
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Open shared database connections before serving requests and close on shutdown."""
+    await open_pool()
+    try:
+        yield
+    finally:
+        await close_pool()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Z-yron API",
     version="0.1.0",
     description="Policy-governed security assessment API.",

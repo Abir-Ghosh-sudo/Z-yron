@@ -10,7 +10,6 @@ import os
 from typing import Any
 
 import psycopg
-from psycopg.rows import dict_row
 
 from zyron_api.policy.scope import ScopeSnapshot
 
@@ -46,6 +45,8 @@ async def check_database() -> bool:
 
 async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
     """Persist a frozen scope snapshot; duplicate IDs are treated as idempotent."""
+    from zyron_api.persistence.db_pool import connection
+
     payload = snapshot.model_dump(mode="json")
     query = """
         INSERT INTO scope_snapshots (
@@ -56,7 +57,7 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
         ON CONFLICT (snapshot_id) DO NOTHING
         RETURNING snapshot_id
     """
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(
                 """
@@ -99,8 +100,10 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
 
 async def get_scope_snapshot(snapshot_id: str, *, owner_id: str) -> ScopeSnapshot | None:
     """Load a snapshot only when it belongs to the authenticated principal."""
+    from zyron_api.persistence.db_pool import connection
+
     query = "SELECT snapshot_json FROM scope_snapshots WHERE snapshot_id = %s AND owner_id = %s"
-    async with await psycopg.AsyncConnection.connect(_database_url(), row_factory=dict_row) as conn:
+    async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (snapshot_id, owner_id))
             row: dict[str, Any] | None = await cursor.fetchone()
