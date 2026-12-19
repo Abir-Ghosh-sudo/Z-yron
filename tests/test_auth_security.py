@@ -102,3 +102,9 @@ def test_decode_rejects_non_access_token_purpose() -> None:
     token = jwt.encode({"sub":"user-123", "role":"viewer", "token_use":"refresh", "iss":"zyron-api", "aud":"zyron-client", "iat":now, "nbf":now, "exp":now + timedelta(minutes=5), "jti":"test"}, "unit-test-signing-secret-at-least-32-bytes-long", algorithm="HS256")
     with pytest.raises(AuthenticationError, match="purpose"):
         decode_access_token(token)
+
+def test_decode_rejects_unknown_role_claim() -> None:
+    now = datetime.now(UTC)
+    token = jwt.encode({"sub":"user-123", "role":"superuser", "token_use":"access", "iss":"zyron-api", "aud":"zyron-client", "iat":now, "nbf":now, "exp":now + timedelta(minutes=5), "jti":"test"}, "unit-test-signing-secret-at-least-32-bytes-long", algorithm="HS256")
+    with pytest.raises(AuthenticationError, match="role"):
+        decode_access_token(token)
