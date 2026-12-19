@@ -72,3 +72,9 @@ def test_access_token_rejects_zero_lifetime() -> None:
 def test_access_token_rejects_lifetime_over_one_hour() -> None:
     with pytest.raises(ValueError, match="lifetime"):
         create_access_token(user_id="user-123", role=Role.VIEWER, expires_in=timedelta(hours=2))
+
+def test_decode_rejects_expired_access_token() -> None:
+    old = datetime.now(UTC) - timedelta(hours=2)
+    token = create_access_token(user_id="user-123", role=Role.VIEWER, now=old)
+    with pytest.raises(AuthenticationError):
+        decode_access_token(token)
