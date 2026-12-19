@@ -33,3 +33,6 @@ def test_email_normalization_rejects_oversized_address() -> None:
 
 def test_email_normalization_preserves_plus_addressing() -> None:
     assert normalize_email("security+alerts@example.test") == "security+alerts@example.test"
+
+def test_email_normalization_uses_unicode_casefold() -> None:
+    assert normalize_email("Straße@example.test") == "strasse@example.test"
