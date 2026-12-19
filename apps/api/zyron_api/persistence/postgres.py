@@ -30,6 +30,20 @@ def _database_url() -> str:
     return value
 
 
+async def check_database() -> bool:
+    """Return whether PostgreSQL accepts a bounded readiness probe."""
+    try:
+        async with await psycopg.AsyncConnection.connect(
+            _database_url(), connect_timeout=3, application_name="zyron-readiness"
+        ) as conn:
+            async with conn.cursor() as cursor:
+                await cursor.execute("SELECT 1")
+                row = await cursor.fetchone()
+                return row is not None and row[0] == 1
+    except (DatabaseNotConfigured, psycopg.Error):
+        return False
+
+
 async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
     """Persist a frozen scope snapshot; duplicate IDs are treated as idempotent."""
     payload = snapshot.model_dump(mode="json")
