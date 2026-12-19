@@ -52,3 +52,7 @@ def test_migration_checksum_changes_when_sql_changes(tmp_path: Path) -> None:
     path.write_text("SELECT 2;", encoding="utf-8")
     second = discover_migrations(tmp_path)[0][2]
     assert first != second
+
+def test_migration_discovery_ignores_noncanonical_uppercase_suffix(tmp_path: Path) -> None:
+    (tmp_path / "001_initial_schema.SQL").write_text("SELECT 1;", encoding="utf-8")
+    assert discover_migrations(tmp_path) == []
