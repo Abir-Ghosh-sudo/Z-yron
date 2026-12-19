@@ -56,3 +56,7 @@ def test_migration_checksum_changes_when_sql_changes(tmp_path: Path) -> None:
 def test_migration_discovery_ignores_noncanonical_uppercase_suffix(tmp_path: Path) -> None:
     (tmp_path / "001_initial_schema.SQL").write_text("SELECT 1;", encoding="utf-8")
     assert discover_migrations(tmp_path) == []
+
+def test_migration_discovery_ignores_unsafe_filename(tmp_path: Path) -> None:
+    (tmp_path / "001_Add Users.sql").write_text("SELECT 1;", encoding="utf-8")
+    assert discover_migrations(tmp_path) == []
