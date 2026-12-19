@@ -64,3 +64,7 @@ def test_access_token_rejects_empty_subject() -> None:
 def test_access_token_rejects_subject_over_limit() -> None:
     with pytest.raises(ValueError, match="user_id"):
         create_access_token(user_id="u" * 201, role=Role.VIEWER)
+
+def test_access_token_rejects_zero_lifetime() -> None:
+    with pytest.raises(ValueError, match="lifetime"):
+        create_access_token(user_id="user-123", role=Role.VIEWER, expires_in=timedelta(0))
