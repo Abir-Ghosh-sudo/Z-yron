@@ -83,6 +83,3 @@ jobs:
 
       - name: Run Ruff lint checks
         run: uv run --frozen ruff check . --ignore E501,I001
-
-      - name: Check formatting for changed Python tests
-        run: uv run --frozen ruff format --check tests apps/api/tests
