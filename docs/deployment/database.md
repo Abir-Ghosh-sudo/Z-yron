@@ -33,3 +33,22 @@ Store backups encrypted, restrict access, and test restores regularly. Do not pl
 - `GET /health` is a liveness check and does not depend on PostgreSQL.
 - `GET /ready` returns HTTP 200 only when PostgreSQL accepts a bounded query.
 - A successful readiness check confirms connectivity, not that every external integration or future worker is operational.
+
+
+## Ownership migration and account provisioning
+
+Migration `006_scope_ownership.sql` adds a non-null owner key to immutable scope
+snapshots. Existing rows are associated with an account only when the stored
+`authorized_by` value matches a user ID or normalized account email. Unmatched
+legacy records are assigned the reserved `legacy-unassigned` owner and are not
+visible through authenticated owner-scoped scope retrieval. Review and reconcile
+those records through a controlled operator process before any manual reassignment.
+
+Projects, scans and scope snapshots are queried with the authenticated principal's
+owner/requester ID. An opaque resource identifier is not an authorization check.
+
+Z-yron intentionally does not expose public self-registration in this phase.
+Account creation is an operator-controlled operation through the persistence
+provisioning interface; do not expose `create_user` as an unauthenticated route.
+The login and refresh endpoints require Redis-backed rate limiting, and refresh
+tokens are stored only as SHA-256 hashes.
