@@ -124,3 +124,7 @@ def test_snapshot_identity_changes_between_owners() -> None:
     now = datetime(2026, 12, 7, tzinfo=UTC)
     request = make_request()
     assert create_scope_snapshot(request, owner_id="owner-1", now=now).snapshot_id != create_scope_snapshot(request, owner_id="owner-2", now=now).snapshot_id
+
+def test_origin_normalization_lowercases_scheme_and_hostname() -> None:
+    request = ScopeRequest(authorization=make_request().authorization, targets=[{"origin":"HTTPS://Example.TEST"}], allowed_test_categories=["passive"])
+    assert request.targets[0].origin == "https://example.test"
