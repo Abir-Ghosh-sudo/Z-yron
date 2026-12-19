@@ -60,3 +60,7 @@ def test_access_token_has_fifteen_minute_default_lifetime() -> None:
 def test_access_token_rejects_empty_subject() -> None:
     with pytest.raises(ValueError, match="user_id"):
         create_access_token(user_id=" ", role=Role.VIEWER)
+
+def test_access_token_rejects_subject_over_limit() -> None:
+    with pytest.raises(ValueError, match="user_id"):
+        create_access_token(user_id="u" * 201, role=Role.VIEWER)
