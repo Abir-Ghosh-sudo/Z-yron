@@ -144,5 +144,8 @@ async def connection() -> AsyncIterator[AsyncConnection]:
     try:
         async with conn.transaction():
             yield conn
+    except psycopg.OperationalError:
+        await conn.close()
+        raise
     finally:
         await pool.release(conn)
