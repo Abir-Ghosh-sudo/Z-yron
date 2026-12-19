@@ -34,3 +34,13 @@ def test_migration_discovery_ignores_unversioned_sql(tmp_path: Path) -> None:
 def test_migration_discovery_requires_three_digit_version(tmp_path: Path) -> None:
     (tmp_path / "1_initial_schema.sql").write_text("SELECT 1;", encoding="utf-8")
     assert discover_migrations(tmp_path) == []
+
+def test_migration_checksum_matches_sha256_content(tmp_path: Path) -> None:
+    import hashlib
+    sql = "SELECT 42;"
+    path = tmp_path / "001_initial_schema.sql"
+    path.write_text(sql, encoding="utf-8")
+    filename, discovered_path, checksum = discover_migrations(tmp_path)[0]
+    assert filename == path.name
+    assert discovered_path == path
+    assert checksum == hashlib.sha256(sql.encode("utf-8")).hexdigest()
