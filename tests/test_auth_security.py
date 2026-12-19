@@ -56,3 +56,7 @@ def test_access_token_has_fifteen_minute_default_lifetime() -> None:
     token = create_access_token(user_id="user-123", role=Role.VIEWER, now=now)
     claims = jwt.decode(token, "unit-test-signing-secret-at-least-32-bytes-long", algorithms=["HS256"], audience="zyron-client", issuer="zyron-api")
     assert claims["exp"] - claims["iat"] == 900
+
+def test_access_token_rejects_empty_subject() -> None:
+    with pytest.raises(ValueError, match="user_id"):
+        create_access_token(user_id=" ", role=Role.VIEWER)
