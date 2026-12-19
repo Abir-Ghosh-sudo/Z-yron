@@ -44,3 +44,11 @@ def test_migration_checksum_matches_sha256_content(tmp_path: Path) -> None:
     assert filename == path.name
     assert discovered_path == path
     assert checksum == hashlib.sha256(sql.encode("utf-8")).hexdigest()
+
+def test_migration_checksum_changes_when_sql_changes(tmp_path: Path) -> None:
+    path = tmp_path / "001_initial_schema.sql"
+    path.write_text("SELECT 1;", encoding="utf-8")
+    first = discover_migrations(tmp_path)[0][2]
+    path.write_text("SELECT 2;", encoding="utf-8")
+    second = discover_migrations(tmp_path)[0][2]
+    assert first != second
