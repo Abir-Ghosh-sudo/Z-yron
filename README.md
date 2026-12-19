@@ -40,6 +40,8 @@ cp .env.example .env
 docker compose up --build
 ```
 
+Compose starts PostgreSQL and Redis, runs the checksum-verified SQL migrations, and starts the API only after migrations succeed. Use a URL-safe database password (for example, a randomly generated hexadecimal value) so the Compose-generated connection URI is parsed correctly.
+
 The API liveness endpoint is `http://localhost:8000/health`; dependency readiness is reported by `http://localhost:8000/ready`. Docker Compose waits for healthy PostgreSQL and Redis services before starting the API. The web application is scaffolded under `apps/web`.
 
 For local Python development:
