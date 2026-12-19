@@ -1,33 +1,28 @@
 # PostgreSQL persistence foundation
 
-The first migration creates authorization records, immutable scope snapshots, scan lifecycle
-records, audit events, and findings. It intentionally does not store API keys, passwords,
-session tokens, or other provider secrets.
+PostgreSQL is the durable source of truth for identity, ownership, scope snapshots, scan lifecycle, audit records, evidence and findings. Redis is reserved for ephemeral queue/cache/coordination.
 
-## Apply migration
+## Migrations
 
-Ensure `DATABASE_URL` is set in the local environment, then run:
+The repository uses a versioned migration runner with SHA-256 checksum verification and PostgreSQL advisory locking. Apply/check migrations through the project Makefile targets:
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/postgres/001_initial_schema.sql
+make db-migrate
+make db-migrate-check
 ```
 
-For PowerShell:
+The runtime database role should be least-privilege. Migration credentials should be separated from ordinary application credentials in production.
 
-```powershell
-psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f infra/postgres/001_initial_schema.sql
-```
+## Connection lifecycle
 
-The database role needs permission to create tables and indexes for the initial migration.
-Use a separate least-privilege runtime role for the application in production.
+The API opens a bounded asynchronous PostgreSQL connection pool during application lifespan and closes it during shutdown. Readiness checks verify the primary database dependency. Do not create unbounded per-request connection pools.
 
-## Scope snapshot repository
+## Scope snapshots and ownership
 
-`zyron_api.persistence.postgres.save_scope_snapshot` persists a snapshot and is idempotent
-for an identical snapshot ID. `get_scope_snapshot` reloads and validates the stored JSON
-through the Pydantic schema.
+Scope snapshot persistence validates stored data through the schema and enforces owner identity. Project and scope reads must be constrained by both resource ID and authenticated owner ID. Unresolvable legacy ownership remains quarantined rather than being exposed to users.
 
-The repository currently opens a connection per operation. Before production deployment,
-replace this with a bounded async connection pool, add migration version tracking, and
-wire graceful shutdown. Do not enable scan execution until authorization, DNS/IP egress
-validation, user authentication, and worker-side scope checks are integrated.
+## Transaction rules
+
+Business state changes and required audit events should commit atomically. Required queue/event publication needs a transactional outbox or equivalent durable handoff. Redis messages are references to PostgreSQL records, not the source of truth.
+
+Do not enable scan execution until authorization, DNS/IP egress validation, user authentication, and worker-side scope checks are integrated and independently tested.
