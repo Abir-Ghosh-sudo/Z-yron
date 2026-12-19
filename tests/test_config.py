@@ -63,3 +63,9 @@ def test_runtime_config_counts_utf8_secret_bytes(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("ZYRON_SECRET_KEY", "é" * 16)
     validate_runtime_configuration()
+
+def test_runtime_config_rejects_case_insensitive_placeholder(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("ZYRON_SECRET_KEY", "CHANGE-ME-this-is-a-placeholder-secret-value")
+    with pytest.raises(RuntimeError, match="placeholder"):
+        validate_runtime_configuration()
