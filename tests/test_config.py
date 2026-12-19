@@ -30,3 +30,8 @@ def test_production_requires_database_and_redis(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.delenv("REDIS_URL", raising=False)
     with pytest.raises(RuntimeError, match="DATABASE_URL, REDIS_URL"):
         validate_runtime_configuration()
+
+def test_test_environment_skips_deployment_secret_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.delenv("ZYRON_SECRET_KEY", raising=False)
+    validate_runtime_configuration()
