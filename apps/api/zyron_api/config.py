@@ -23,7 +23,7 @@ def validate_runtime_configuration() -> None:
     if signing_key.strip().lower().startswith(_PLACEHOLDER_PREFIXES):
         raise RuntimeError("ZYRON_SECRET_KEY is still a template placeholder")
 
-    if environment == "production":
+    if environment in {"production", "prod"}:
         missing = [
             name
             for name in ("DATABASE_URL", "REDIS_URL")
