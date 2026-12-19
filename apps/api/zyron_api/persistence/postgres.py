@@ -1,7 +1,7 @@
-"""Small async PostgreSQL repository for immutable scope snapshots.
+"""PostgreSQL persistence adapter for immutable, owner-scoped assessment snapshots.
 
-Connections are opened per operation to keep the first implementation dependency-light.
-Use a managed pool in production once worker lifecycle and shutdown hooks are in place.
+Repository operations use the lifespan-managed bounded async connection pool. A
+short-lived connection fallback is retained for isolated use without FastAPI lifespan.
 """
 from __future__ import annotations
 
