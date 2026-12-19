@@ -72,6 +72,7 @@ class ScopeSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     snapshot_id: str
+    owner_id: str = Field(default="legacy-unassigned", min_length=1, max_length=200)
     created_at: datetime
     authorization: AuthorizationDeclaration
     targets: tuple[AuthorizedTarget, ...] = Field(min_length=1, max_length=100)
@@ -108,13 +109,20 @@ class ScopeRequest(BaseModel):
         return normalized
 
 
-def create_scope_snapshot(request: ScopeRequest, *, now: datetime | None = None) -> ScopeSnapshot:
+def create_scope_snapshot(
+    request: ScopeRequest, *, owner_id: str = "legacy-unassigned", now: datetime | None = None
+) -> ScopeSnapshot:
     """Create a stable immutable snapshot after checking authorization validity."""
     current = (now or datetime.now(UTC)).astimezone(UTC)
     if request.authorization.valid_until <= current:
         raise ScopeError("Authorization declaration has expired")
 
+    if not owner_id.strip() or len(owner_id) > 200:
+        raise ScopeError("A valid authenticated owner is required")
+
     canonical = {
+        "owner_id": owner_id,
+        "created_at": current.isoformat(),
         "authorization_ref": request.authorization.authorization_ref,
         "authorized_by": request.authorization.authorized_by,
         "valid_until": request.authorization.valid_until.isoformat(),
@@ -128,6 +136,7 @@ def create_scope_snapshot(request: ScopeRequest, *, now: datetime | None = None)
     digest = hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return ScopeSnapshot(
         snapshot_id=f"scope_{digest[:24]}",
+        owner_id=owner_id,
         created_at=current,
         authorization=request.authorization,
         targets=tuple(request.targets),
