@@ -14,6 +14,7 @@ from zyron_api.persistence.postgres import check_database
 from zyron_api.persistence.db_pool import close_pool, open_pool
 from zyron_api.config import validate_runtime_configuration
 from zyron_api.scopes.router import router as scopes_router
+from zyron_api.findings.router import router as findings_router
 from zyron_api.scans.router import router as scans_router
 from zyron_api.security_testing.router import router as security_testing_router
 
@@ -58,6 +59,7 @@ app.include_router(scans_router)
 app.include_router(agent_hub_router)
 app.include_router(projects_router)
 app.include_router(security_testing_router)
+app.include_router(findings_router)
 
 
 @app.get("/health", tags=["system"])
