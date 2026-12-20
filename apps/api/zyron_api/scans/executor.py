@@ -17,7 +17,7 @@ from uuid import UUID
 from zyron_api.persistence.evidence import (\n    record_scan_evidence,\n    record_security_header_findings,\n)
 from zyron_api.persistence.postgres import get_scope_snapshot
 from zyron_api.policy.network import validate_resolved_addresses
-from zyron_api.policy.scope import ScopeError, ScopeSnapshot, enforce_scope
+from zyron_api.policy.scope import ScopeError, enforce_scope
 
 CHECK_ID = "ZY-PASSIVE-HTTP-HEADERS-001"
 SECURITY_HEADERS = (
