@@ -80,6 +80,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-16-001", 16, "Object lookup may trust a request identifier", "medium", .65,
          re.compile(r"(?:get|filter_by|find)\s*\([^\n]{0,120}(?:request\.(?:args|json)|object_id|account_id)", re.I),
          "Enforce object-level authorization using the authenticated principal."),
+    Rule("ZY-17-001", 17, "Route may use a public permission guard", "medium", .65,
+         re.compile(r"permission_required\s*\(\s*['\"]public", re.I),
+         "Declare authorization per route and deny by default."),
 )
 
 
