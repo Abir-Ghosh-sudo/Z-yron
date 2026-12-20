@@ -39,9 +39,11 @@ async def test_executor_loads_owned_scope_and_records_bounded_header_evidence(mo
         "1.1.1.1",
     ))
     record = AsyncMock()
+    findings = AsyncMock()
     monkeypatch.setattr(executor, "get_scope_snapshot", get_scope)
     monkeypatch.setattr(executor, "_head", head)
     monkeypatch.setattr(executor, "record_scan_evidence", record)
+    monkeypatch.setattr(executor, "record_security_header_findings", findings)
 
     await executor.execute_scan({
         "scan_id": scan_id,
@@ -52,6 +54,7 @@ async def test_executor_loads_owned_scope_and_records_bounded_header_evidence(mo
     get_scope.assert_awaited_once_with("scope_test", owner_id="user-1")
     head.assert_awaited_once_with("https://example.com")
     record.assert_awaited_once()
+    findings.assert_awaited_once()
     evidence = record.await_args.kwargs
     assert evidence["scan_id"] == scan_id
     assert evidence["outcome"] == "observed"
@@ -90,3 +93,14 @@ async def test_executor_refuses_non_passive_categories(monkeypatch):
             "scope_snapshot_id": "scope_test",
         })
     head.assert_not_awaited()
+
+
+def test_http_does_not_report_hsts_as_missing():
+    missing = executor._missing_security_headers({}, "http")
+    assert "strict-transport-security" not in missing
+    assert "content-security-policy" in missing
+
+
+def test_https_reports_hsts_when_absent():
+    missing = executor._missing_security_headers({}, "https")
+    assert "strict-transport-security" in missing

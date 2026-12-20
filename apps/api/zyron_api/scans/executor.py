@@ -14,7 +14,10 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from zyron_api.persistence.evidence import (\n    record_scan_evidence,\n    record_security_header_findings,\n)
+from zyron_api.persistence.evidence import (
+    record_scan_evidence,
+    record_security_header_findings,
+)
 from zyron_api.persistence.postgres import get_scope_snapshot
 from zyron_api.policy.network import validate_resolved_addresses
 from zyron_api.policy.scope import ScopeError, enforce_scope
@@ -84,6 +87,13 @@ async def _head(origin: str) -> tuple[int, dict[str, str], str]:
             await writer.wait_closed()
 
 
+def _missing_security_headers(headers: dict[str, str], scheme: str) -> list[str]:
+    required = SECURITY_HEADERS if scheme == "https" else tuple(
+        name for name in SECURITY_HEADERS if name != "strict-transport-security"
+    )
+    return [name for name in required if name not in headers]
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute only passive HTTP header checks within a current immutable scope."""
     scan_id = UUID(str(scan["scan_id"]))
@@ -103,8 +113,12 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         enforce_scope(target.origin, snapshot)
         try:
             status_code, headers, pinned_address = await _head(target.origin)
-            missing = [name for name in SECURITY_HEADERS if name not in headers]
-            await record_security_header_findings(\n                scan_id=scan_id,\n                target_origin=target.origin,\n                missing_headers=missing,\n            )\n            await record_scan_evidence(\n                scan_id=scan_id,
+            missing = _missing_security_headers(headers, urlsplit(target.origin).scheme)
+            await record_security_header_findings(
+                scan_id=scan_id,
+                target_origin=target.origin,
+                missing_headers=missing,
+            )\n            await record_scan_evidence(\n                scan_id=scan_id,
                 target_origin=target.origin,
                 check_id=CHECK_ID,
                 outcome="observed",
@@ -114,7 +128,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                     "redirect_followed": False,
                     "missing_security_headers": missing,
                     "present_security_headers": sorted(
-                        name for name in SECURITY_HEADERS if name in headers
+                        name for name in SECURITY_HEADERS if name in headers and (name != "strict-transport-security" or urlsplit(target.origin).scheme == "https")
                     ),
                 },
             )
