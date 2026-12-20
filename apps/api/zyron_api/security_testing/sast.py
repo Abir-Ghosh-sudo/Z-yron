@@ -131,6 +131,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-37-001", 37, "Check-then-act logic may race on shared state", "medium", .65,
          re.compile(r"if\s+.*(?:balance|quantity|available)[^\n]*:\s*\n?[^\n]{0,160}(?:update|save|decrement)", re.I),
          "Use transactions, locks, unique constraints or atomic updates."),
+    Rule("ZY-38-001", 38, "Business total may trust client-controlled value", "medium", .65,
+         re.compile(r"(?:total|amount|discount|shipping)\s*=\s*request\.(?:json|form|args)", re.I),
+         "Derive business values from authoritative server-side state."),
 )
 
 
