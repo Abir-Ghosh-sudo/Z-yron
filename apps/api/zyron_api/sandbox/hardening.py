@@ -137,3 +137,16 @@ def validate_archive_member(path: str) -> str:
     """Reject absolute, traversal, drive-qualified, and NUL archive entries."""
     return validate_workspace_path(path)
 
+@dataclass(frozen=True,slots=True)
+class RuntimeMetadata:
+    container_id: str
+    image_digest: str
+    started_at_epoch_ms: int
+    duration_ms: int
+    def validate(self) -> "RuntimeMetadata":
+        if not re.fullmatch(r"[a-f0-9]{12,64}",self.container_id): raise SandboxPolicyError("invalid container identifier")
+        validate_image_reference(self.image_digest)
+        if type(self.started_at_epoch_ms) is not int or self.started_at_epoch_ms<=0: raise SandboxPolicyError("invalid runtime start timestamp")
+        if type(self.duration_ms) is not int or not 0<=self.duration_ms<=900000: raise SandboxPolicyError("invalid runtime duration")
+        return self
+
