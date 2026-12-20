@@ -68,6 +68,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-03-001", 3, "CSRF protection appears disabled", "medium", .65,
          re.compile(r"csrf_exempt|WTF_CSRF_ENABLED\s*=\s*False", re.I),
          "Require anti-CSRF tokens on cookie-authenticated state changes."),
+    Rule("ZY-07-001", 7, "Remote include may accept an external URL", "medium", .65,
+         re.compile(r"(?:include|require|readfile)\s*\(\s*['\"]?https?://", re.I),
+         "Use fixed local templates; never include user-controlled remote resources."),
 )
 
 
