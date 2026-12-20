@@ -113,6 +113,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-30-001", 30, "Dynamic merge may allow prototype pollution", "medium", .65,
          re.compile(r"(?:__proto__|constructor\.prototype|prototype)", re.I),
          "Reject prototype-related keys recursively and use safe merge utilities."),
+    Rule("ZY-32-001", 32, "GraphQL introspection may be enabled", "medium", .65,
+         re.compile(r"(?:allow_introspection|introspection)\s*=\s*True|__schema", re.I),
+         "Enforce introspection policy, query depth and complexity limits."),
 )
 
 
