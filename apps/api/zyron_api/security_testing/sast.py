@@ -128,6 +128,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-36-001", 36, "DNS record may reference a dangling hosted service", "medium", .65,
          re.compile(r"(?:CNAME|cname)\s+[^\s]+\s+[^\s]*(?:cloudfront\.net|herokuapp\.com|azurewebsites\.net|github\.io)", re.I),
          "Verify external aliases map to claimed live resources."),
+    Rule("ZY-37-001", 37, "Check-then-act logic may race on shared state", "medium", .65,
+         re.compile(r"if\s+.*(?:balance|quantity|available)[^\n]*:\s*\n?[^\n]{0,160}(?:update|save|decrement)", re.I),
+         "Use transactions, locks, unique constraints or atomic updates."),
 )
 
 
