@@ -50,3 +50,12 @@ def test_sast_detects_request_controlled_file_inclusion() -> None:
     ])
     findings = analyze_source_files(request.files)
     assert any(item.technique_id == 6 and item.rule_id == "ZY-LFI-001" for item in findings)
+
+
+def test_expanded_rule_pack_registers_additional_techniques() -> None:
+    from zyron_api.security_testing.sast import RULES
+
+    expected = {3, 7, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39}
+    registered = {rule.technique_id for rule in RULES}
+    assert expected <= registered
+    assert len({rule.rule_id for rule in RULES}) == len(RULES)
