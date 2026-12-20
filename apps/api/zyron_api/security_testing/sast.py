@@ -107,6 +107,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-28-001", 28, "Request object may be mass-assigned to a model", "medium", .65,
          re.compile(r"(?:Model\s*\(\s*\*\*|\.update\s*\(\s*\*\*)", re.I),
          "Bind only explicitly allowed fields through input schemas."),
+    Rule("ZY-29-001", 29, "Client-controlled privilege or price field is referenced", "medium", .65,
+         re.compile(r"request\.(?:json|form|args)[^\n]{0,100}(?:price|amount|is_admin|role)", re.I),
+         "Recalculate prices and permissions from trusted server-side state."),
 )
 
 
