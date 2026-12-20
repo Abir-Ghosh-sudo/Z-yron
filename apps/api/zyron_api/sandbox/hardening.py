@@ -34,3 +34,8 @@ def validate_labels(labels: Mapping[str,str]) -> dict[str,str]:
         clean[key]=value
     return clean
 
+def validate_mounts(mounts: Sequence[Mapping[str,object]]) -> tuple[()]:
+    """The current scanner runtime deliberately supports no host mounts."""
+    if mounts: raise SandboxPolicyError("host bind mounts and volumes are not supported")
+    return ()
+
