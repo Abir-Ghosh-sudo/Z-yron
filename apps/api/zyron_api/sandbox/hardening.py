@@ -109,3 +109,9 @@ def validate_timeout(seconds: int, *, maximum: int=900) -> int:
         raise SandboxPolicyError("timeout must be an integer within the allowed range")
     return seconds
 
+def validate_output_limit(limit: int, *, maximum: int=16*1024*1024) -> int:
+    """Bound captured output to prevent memory exhaustion by noisy workloads."""
+    if type(limit) is not int or not 1<=limit<=maximum:
+        raise SandboxPolicyError("output limit must be a bounded positive integer")
+    return limit
+
