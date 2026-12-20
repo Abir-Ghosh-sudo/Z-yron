@@ -83,6 +83,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-17-001", 17, "Route may use a public permission guard", "medium", .65,
          re.compile(r"permission_required\s*\(\s*['\"]public", re.I),
          "Declare authorization per route and deny by default."),
+    Rule("ZY-18-001", 18, "Authentication bypass flag may be enabled", "medium", .65,
+         re.compile(r"(?:AUTH_DISABLED|SKIP_AUTH|BYPASS_AUTH)\s*=\s*(?:True|1)", re.I),
+         "Remove bypass flags and fail closed when identity verification fails."),
 )
 
 
