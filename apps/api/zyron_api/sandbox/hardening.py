@@ -58,3 +58,8 @@ def validate_seccomp_profile(profile: Mapping[str,object]) -> None:
     if any(not isinstance(x,Mapping) or x.get("action")!="SCMP_ACT_ALLOW" for x in calls):
         raise SandboxPolicyError("seccomp entries must be explicit allow rules")
 
+def validate_capabilities(*, drop: Sequence[str], add: Sequence[str]=()) -> None:
+    """Require every Linux capability dropped and forbid capability additions."""
+    if "ALL" not in drop or add:
+        raise SandboxPolicyError("sandbox must drop ALL capabilities and add none")
+
