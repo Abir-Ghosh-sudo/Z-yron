@@ -104,6 +104,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-27-001", 27, "Uploaded filename may be trusted directly", "medium", .65,
          re.compile(r"(?:save|write|open)\s*\([^\n]{0,140}(?:upload\.filename|file\.filename)", re.I),
          "Generate server-side names and store uploads outside the web root."),
+    Rule("ZY-28-001", 28, "Request object may be mass-assigned to a model", "medium", .65,
+         re.compile(r"(?:Model\s*\(\s*\*\*|\.update\s*\(\s*\*\*)", re.I),
+         "Bind only explicitly allowed fields through input schemas."),
 )
 
 
