@@ -78,3 +78,13 @@ def validate_ulimits(ulimits: Mapping[str,tuple[int,int]]) -> None:
     if ulimits.get("nofile")!=(1024,1024) or ulimits.get("core")!=(0,0):
         raise SandboxPolicyError("sandbox requires nofile=1024 and core=0")
 
+def validate_command(command: Sequence[str]) -> tuple[str,...]:
+    """Accept bounded argv tokens only; never interpret a shell command string."""
+    if not command or len(command)>128: raise SandboxPolicyError("command must contain 1 to 128 arguments")
+    result=[]
+    for arg in command:
+        if not isinstance(arg,str) or not arg or "\x00" in arg or len(arg)>4096:
+            raise SandboxPolicyError("command arguments must be bounded NUL-free strings")
+        result.append(arg)
+    return tuple(result)
+
