@@ -97,3 +97,9 @@ def validate_image_reference(image: str) -> str:
         raise SandboxPolicyError("invalid immutable image reference")
     return image
 
+def validate_resource_profile(limits: SandboxLimits) -> SandboxLimits:
+    """Validate and return the immutable resource profile before execution."""
+    if not isinstance(limits,SandboxLimits): raise SandboxPolicyError("limits must use SandboxLimits")
+    limits.validate()
+    return limits
+
