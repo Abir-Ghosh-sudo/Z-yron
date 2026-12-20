@@ -74,6 +74,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-14-001", 14, "Conflicting HTTP message-length headers are handled", "medium", .65,
          re.compile(r"(?:Transfer-Encoding|Content-Length)[^\n]{0,160}(?:Transfer-Encoding|Content-Length)", re.I),
          "Reject ambiguous framing at a single trusted HTTP parser."),
+    Rule("ZY-15-001", 15, "Response header may contain CRLF characters", "medium", .65,
+         re.compile(r"(?:set_header|add_header)\s*\([^\n]{0,180}(?:\\r|\\n|%0[ad])", re.I),
+         "Reject CR and LF in all response header values."),
 )
 
 
