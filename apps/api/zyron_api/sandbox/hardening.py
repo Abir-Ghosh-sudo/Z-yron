@@ -133,3 +133,7 @@ def validate_artifact(name: str, digest: str, size: int) -> tuple[str,str,int]:
     if type(size) is not int or not 0<=size<=128*1024*1024: raise SandboxPolicyError("artifact size exceeds 128 MiB")
     return name,digest,size
 
+def validate_archive_member(path: str) -> str:
+    """Reject absolute, traversal, drive-qualified, and NUL archive entries."""
+    return validate_workspace_path(path)
+
