@@ -72,6 +72,10 @@ def build_docker_argv(
         "--user", "65532:65532",
         "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={limits.tmpfs_bytes}",
         "--log-driver=none",
+        "--init",
+        "--shm-size=16m",
+        "--ulimit", "nofile=1024:1024",
+        "--ulimit", "core=0:0",
     ]
     if container_name is not None:
         args.extend(["--name", container_name])

@@ -16,6 +16,7 @@ def test_docker_argv_enforces_isolation_and_resource_limits():
         "--network=none", "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges:true", "--pids-limit 128",
         "--memory-swap 536870912", "--user 65532:65532",
+        "--init", "--shm-size=16m", "nofile=1024:1024", "core=0:0",
     ):
         assert required in joined
     assert "/var/run/docker.sock" not in joined
