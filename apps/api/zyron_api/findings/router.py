@@ -1,7 +1,7 @@
 """Owner-isolated findings and deterministic report endpoints."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -10,8 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
-from zyron_api.persistence.audit import record_audit_event
-from zyron_api.persistence.findings import list_scan_findings, summarize_findings, update_finding_status
+from zyron_api.persistence.findings import (
+    list_scan_findings,
+    summarize_findings,
+    update_finding_status,
+)
 from zyron_api.persistence.postgres import DatabaseNotConfigured
 from zyron_api.persistence.scans import get_scan
 
@@ -49,7 +52,9 @@ async def get_findings(
         scan = await get_scan(scan_id=scan_id, requested_by=principal.user_id)
         if scan is None:
             raise HTTPException(status_code=404, detail="Scan not found")
-        rows = await list_scan_findings(scan_id=scan_id, requested_by=principal.user_id, limit=limit)
+        rows = await list_scan_findings(
+            scan_id=scan_id, requested_by=principal.user_id, limit=limit
+        )
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Finding persistence is not configured") from None
     return [FindingRecord.model_validate(row) for row in rows]
@@ -71,10 +76,6 @@ async def set_finding_status(
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if row is None:
         raise HTTPException(status_code=404, detail="Finding not found")
-    await record_audit_event(
-        actor_id=principal.user_id, action="finding.status_update", resource_type="finding",
-        resource_id=str(finding_id), outcome="completed", details={"status": payload.status},
-    )
     return FindingRecord.model_validate(row)
 
 
@@ -87,14 +88,20 @@ async def get_scan_report(
         scan = await get_scan(scan_id=scan_id, requested_by=principal.user_id)
         if scan is None:
             raise HTTPException(status_code=404, detail="Scan not found")
-        rows = await list_scan_findings(scan_id=scan_id, requested_by=principal.user_id, limit=500)
+        rows = await list_scan_findings(
+            scan_id=scan_id, requested_by=principal.user_id, limit=500
+        )
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Report persistence is not configured") from None
     return {
         "report_version": "1.0",
-        "generated_at": datetime.now().astimezone().isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "scan": scan,
         "summary": summarize_findings(rows),
-        "findings": [FindingRecord.model_validate(row).model_dump(mode="json") for row in rows],
-        "limitations": ["This report contains persisted findings only; it does not imply unexecuted tests were run."],
+        "findings": [
+            FindingRecord.model_validate(row).model_dump(mode="json") for row in rows
+        ],
+        "limitations": [
+            "This report contains persisted findings only; it does not imply unexecuted tests were run."
+        ],
     }

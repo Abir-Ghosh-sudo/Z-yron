@@ -1,10 +1,7 @@
-"""Authenticated assessment queue and lifecycle endpoints.
-
-Creating a scan record does not launch a worker or send traffic to a target.
-"""
+"""Authenticated assessment queue and lifecycle endpoints."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -14,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.audit import record_audit_event
-from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
+from zyron_api.persistence.postgres import DatabaseNotConfigured
 from zyron_api.persistence.scans import (
     cancel_queued_scan,
     create_scan,
@@ -47,28 +44,27 @@ async def enqueue_assessment(
     payload: CreateScanRequest,
     principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
 ) -> ScanRecord:
-    """Create a queued assessment record against an existing persisted scope."""
     try:
-        scope = await get_scope_snapshot(payload.scope_snapshot_id, owner_id=principal.user_id)
-        if scope is None:
-            raise HTTPException(status_code=404, detail="Scope snapshot not found")
-        if scope.authorization.valid_until <= datetime.now(scope.authorization.valid_until.tzinfo):
-            raise HTTPException(status_code=422, detail="Authorization declaration has expired")
         row = await create_scan(
             scope_snapshot_id=payload.scope_snapshot_id,
             requested_by=principal.user_id,
         )
-        await record_audit_event(
-            actor_id=principal.user_id,
-            action="scan.enqueue",
-            resource_type="scan",
-            resource_id=str(row["scan_id"]),
-            outcome="completed",
-            details={"scope_snapshot_id": payload.scope_snapshot_id, "status": "queued"},
-        )
-        return ScanRecord.model_validate(row)
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Assessment persistence is not configured") from None
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail="An owned scope with current authorization was not found",
+        )
+    await record_audit_event(
+        actor_id=principal.user_id,
+        action="scan.enqueue",
+        resource_type="scan",
+        resource_id=str(row["scan_id"]),
+        outcome="completed",
+        details={"scope_snapshot_id": payload.scope_snapshot_id, "status": "queued"},
+    )
+    return ScanRecord.model_validate(row)
 
 
 @router.get("", response_model=list[ScanRecord])
@@ -76,12 +72,11 @@ async def get_assessments(
     limit: int = Query(default=30, ge=1, le=100),
     principal: Principal = Depends(require_permissions(Permission.SCAN_READ)),
 ) -> list[ScanRecord]:
-    """List only assessments requested by the authenticated user."""
     try:
         rows = await list_scans(requested_by=principal.user_id, limit=limit)
-        return [ScanRecord.model_validate(row) for row in rows]
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Assessment persistence is not configured") from None
+    return [ScanRecord.model_validate(row) for row in rows]
 
 
 @router.get("/{scan_id}", response_model=ScanRecord)
@@ -89,7 +84,6 @@ async def get_assessment(
     scan_id: UUID,
     principal: Principal = Depends(require_permissions(Permission.SCAN_READ)),
 ) -> ScanRecord:
-    """Read one assessment owned by the authenticated user."""
     try:
         row = await get_scan(scan_id=scan_id, requested_by=principal.user_id)
     except DatabaseNotConfigured:
@@ -104,13 +98,13 @@ async def cancel_assessment(
     scan_id: UUID,
     principal: Principal = Depends(require_permissions(Permission.SCAN_CANCEL)),
 ) -> ScanRecord:
-    """Cancel an assessment only while it remains queued; no worker is interrupted."""
     try:
         row = await cancel_queued_scan(scan_id=scan_id, requested_by=principal.user_id)
+        if row is None:
+            existing = await get_scan(scan_id=scan_id, requested_by=principal.user_id)
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Assessment persistence is not configured") from None
     if row is None:
-        existing = await get_scan(scan_id=scan_id, requested_by=principal.user_id)
         if existing is None:
             raise HTTPException(status_code=404, detail="Assessment not found")
         raise HTTPException(status_code=409, detail="Only queued assessments can be cancelled")
