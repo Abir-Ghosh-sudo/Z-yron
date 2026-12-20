@@ -48,3 +48,13 @@ def validate_network_overrides(*, dns: Sequence[str]=(), extra_hosts: Sequence[s
     """Prevent DNS and hosts-file overrides from weakening network isolation."""
     if dns or extra_hosts: raise SandboxPolicyError("custom DNS and extra host mappings are forbidden")
 
+def validate_seccomp_profile(profile: Mapping[str,object]) -> None:
+    """Require an explicit default-deny seccomp policy and allow rules."""
+    if profile.get("defaultAction")!="SCMP_ACT_ERRNO":
+        raise SandboxPolicyError("seccomp profile must default-deny syscalls")
+    calls=profile.get("syscalls")
+    if not isinstance(calls,list) or not calls:
+        raise SandboxPolicyError("seccomp profile must enumerate permitted syscalls")
+    if any(not isinstance(x,Mapping) or x.get("action")!="SCMP_ACT_ALLOW" for x in calls):
+        raise SandboxPolicyError("seccomp entries must be explicit allow rules")
+
