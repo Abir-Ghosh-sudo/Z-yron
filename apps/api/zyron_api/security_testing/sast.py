@@ -71,6 +71,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-07-001", 7, "Remote include may accept an external URL", "medium", .65,
          re.compile(r"(?:include|require|readfile)\s*\(\s*['\"]?https?://", re.I),
          "Use fixed local templates; never include user-controlled remote resources."),
+    Rule("ZY-14-001", 14, "Conflicting HTTP message-length headers are handled", "medium", .65,
+         re.compile(r"(?:Transfer-Encoding|Content-Length)[^\n]{0,160}(?:Transfer-Encoding|Content-Length)", re.I),
+         "Reject ambiguous framing at a single trusted HTTP parser."),
 )
 
 
