@@ -101,6 +101,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-26-001", 26, "Absolute URL may be built from Host header", "medium", .65,
          re.compile(r"(?:request\.host|HTTP_HOST)[^\n]{0,160}(?:https?://|url_for|redirect)", re.I),
          "Use a configured canonical hostname and validate allowed hosts."),
+    Rule("ZY-27-001", 27, "Uploaded filename may be trusted directly", "medium", .65,
+         re.compile(r"(?:save|write|open)\s*\([^\n]{0,140}(?:upload\.filename|file\.filename)", re.I),
+         "Generate server-side names and store uploads outside the web root."),
 )
 
 
