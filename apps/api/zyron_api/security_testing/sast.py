@@ -122,6 +122,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-34-001", 34, "Cache behavior may depend on unkeyed proxy headers", "medium", .65,
          re.compile(r"(?:X-Forwarded-Host|X-Original-URL|X-Rewrite-URL)[^\n]{0,140}cache", re.I),
          "Define explicit cache keys and normalize trusted proxy headers."),
+    Rule("ZY-35-001", 35, "Response may mark personalized data publicly cacheable", "medium", .65,
+         re.compile(r"Cache-Control\s*[:=][^\n]{0,80}public", re.I),
+         "Use private or no-store for personalized responses."),
 )
 
 
