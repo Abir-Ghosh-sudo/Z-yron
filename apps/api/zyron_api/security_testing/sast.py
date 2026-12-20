@@ -98,6 +98,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-24-001", 24, "Framing policy appears permissive", "medium", .65,
          re.compile(r"(?:X-Frame-Options\s*[:=]\s*['\"]?ALLOWALL|frame-ancestors\s+\*)", re.I),
          "Set a restrictive frame-ancestors policy."),
+    Rule("ZY-26-001", 26, "Absolute URL may be built from Host header", "medium", .65,
+         re.compile(r"(?:request\.host|HTTP_HOST)[^\n]{0,160}(?:https?://|url_for|redirect)", re.I),
+         "Use a configured canonical hostname and validate allowed hosts."),
 )
 
 
