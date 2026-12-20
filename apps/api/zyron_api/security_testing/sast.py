@@ -119,6 +119,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-33-001", 33, "API may serialize a persistence model directly", "medium", .65,
          re.compile(r"(?:model_dump|to_json|\.dict)\s*\(\s*\)", re.I),
          "Use explicit response DTOs and field-level authorization."),
+    Rule("ZY-34-001", 34, "Cache behavior may depend on unkeyed proxy headers", "medium", .65,
+         re.compile(r"(?:X-Forwarded-Host|X-Original-URL|X-Rewrite-URL)[^\n]{0,140}cache", re.I),
+         "Define explicit cache keys and normalize trusted proxy headers."),
 )
 
 
