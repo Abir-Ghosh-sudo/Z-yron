@@ -14,14 +14,30 @@ async def claim_next_scan(*, worker_id: str, lease_seconds: int = 60) -> dict[st
     if not 5 <= lease_seconds <= 900:
         raise ValueError("lease_seconds must be between 5 and 900")
     query = """
-        WITH candidate AS (
+        WITH exhausted AS (
+            UPDATE scans
+            SET status = 'failed',
+                finished_at = NOW(),
+                lease_owner = NULL,
+                lease_expires_at = NULL,
+                heartbeat_at = NOW(),
+                error_code = 'MAX_ATTEMPTS_EXCEEDED',
+                last_error = 'MAX_ATTEMPTS_EXCEEDED'
+            WHERE status IN ('planning', 'running', 'validating')
+              AND lease_expires_at <= NOW()
+              AND attempt_count >= max_attempts
+            RETURNING scan_id
+        ),
+        candidate AS (
             SELECT scan_id
             FROM scans
             WHERE (
                 status = 'queued' AND available_at <= NOW()
+                  AND attempt_count < max_attempts
             ) OR (
                 status IN ('planning', 'running', 'validating')
                 AND lease_expires_at < NOW()
+                AND attempt_count < max_attempts
             )
             ORDER BY available_at, created_at
             FOR UPDATE SKIP LOCKED
