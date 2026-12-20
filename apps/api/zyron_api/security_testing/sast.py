@@ -110,6 +110,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-29-001", 29, "Client-controlled privilege or price field is referenced", "medium", .65,
          re.compile(r"request\.(?:json|form|args)[^\n]{0,100}(?:price|amount|is_admin|role)", re.I),
          "Recalculate prices and permissions from trusted server-side state."),
+    Rule("ZY-30-001", 30, "Dynamic merge may allow prototype pollution", "medium", .65,
+         re.compile(r"(?:__proto__|constructor\.prototype|prototype)", re.I),
+         "Reject prototype-related keys recursively and use safe merge utilities."),
 )
 
 
