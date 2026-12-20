@@ -1,23 +1,49 @@
+"""FastAPI application assembly and process lifecycle."""
+from __future__ import annotations
+
+import asyncio
 import os
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi import HTTPException, status
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from zyron_api.agents.registry import list_agent_profiles
 from zyron_api.agents.router import router as agent_hub_router
 from zyron_api.auth.router import router as auth_router
-from zyron_api.providers.health import router as provider_health_router
-from zyron_api.projects.router import router as projects_router
-from zyron_api.persistence.postgres import check_database
-from zyron_api.persistence.db_pool import close_pool, open_pool
 from zyron_api.config import validate_runtime_configuration
-from zyron_api.scopes.router import router as scopes_router
 from zyron_api.findings.router import router as findings_router
-from zyron_api.scans.router import router as scans_router
+from zyron_api.persistence.db_pool import close_pool, open_pool
+from zyron_api.persistence.postgres import check_database
+from zyron_api.projects.router import router as projects_router
+from zyron_api.providers.health import router as provider_health_router
 from zyron_api.scans.evidence_router import router as scan_evidence_router
+from zyron_api.scans.router import router as scans_router
+from zyron_api.scopes.router import router as scopes_router
 from zyron_api.security_testing.router import router as security_testing_router
+
+
+async def check_redis() -> bool:
+    """Return whether Redis accepts a bounded readiness probe."""
+    redis_url = os.getenv("REDIS_URL", "").strip()
+    if not redis_url:
+        return False
+    client = Redis.from_url(
+        redis_url,
+        socket_connect_timeout=2,
+        socket_timeout=2,
+        health_check_interval=15,
+    )
+    try:
+        return bool(await client.ping())
+    except (RedisError, OSError, ValueError):
+        return False
+    finally:
+        await client.aclose()
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -50,8 +76,25 @@ app.add_middleware(
     allow_origins=cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Agent-Token"],
+    allow_headers=["Authorization", "Content-Type", "X-Agent-Token", "X-Request-ID"],
 )
+
+
+@app.middleware("http")
+async def security_response_headers(request: Request, call_next):
+    """Attach non-cacheable API and browser-hardening headers to every response."""
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = str(uuid4())
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    if request.url.path.startswith("/api/") or request.url.path in {"/health", "/ready"}:
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
 
 app.include_router(provider_health_router)
 app.include_router(auth_router)
@@ -66,6 +109,7 @@ app.include_router(findings_router)
 
 @app.get("/health", tags=["system"])
 async def health() -> dict[str, str]:
+    """Liveness probe: process is responsive; dependencies are checked by /ready."""
     return {"status": "ok", "service": "zyron-api"}
 
 
@@ -86,10 +130,16 @@ async def agents() -> dict[str, object]:
 
 @app.get("/ready", tags=["system"])
 async def readiness() -> dict[str, str]:
-    """Report readiness only when the primary PostgreSQL dependency is reachable."""
-    if not await check_database():
+    """Report ready only when both mandatory stateful dependencies are reachable."""
+    database_ok, redis_ok = await asyncio.gather(check_database(), check_redis())
+    if not database_ok or not redis_ok:
+        unavailable = [
+            dependency
+            for dependency, available in (("PostgreSQL", database_ok), ("Redis", redis_ok))
+            if not available
+        ]
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="PostgreSQL is unavailable",
+            detail=f"Required dependencies unavailable: {', '.join(unavailable)}",
         )
-    return {"status": "ready", "database": "ok"}
+    return {"status": "ready", "database": "ok", "redis": "ok"}
