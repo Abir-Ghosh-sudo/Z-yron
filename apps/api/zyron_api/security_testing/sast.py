@@ -134,6 +134,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-38-001", 38, "Business total may trust client-controlled value", "medium", .65,
          re.compile(r"(?:total|amount|discount|shipping)\s*=\s*request\.(?:json|form|args)", re.I),
          "Derive business values from authoritative server-side state."),
+    Rule("ZY-39-001", 39, "Role or privilege may be assigned from request input", "medium", .65,
+         re.compile(r"(?:role|is_admin|is_staff|permissions)\s*=\s*request\.(?:json|form|args)", re.I),
+         "Only trusted administrative workflows may grant privileges."),
 )
 
 
