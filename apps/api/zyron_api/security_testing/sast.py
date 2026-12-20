@@ -125,6 +125,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-35-001", 35, "Response may mark personalized data publicly cacheable", "medium", .65,
          re.compile(r"Cache-Control\s*[:=][^\n]{0,80}public", re.I),
          "Use private or no-store for personalized responses."),
+    Rule("ZY-36-001", 36, "DNS record may reference a dangling hosted service", "medium", .65,
+         re.compile(r"(?:CNAME|cname)\s+[^\s]+\s+[^\s]*(?:cloudfront\.net|herokuapp\.com|azurewebsites\.net|github\.io)", re.I),
+         "Verify external aliases map to claimed live resources."),
 )
 
 
