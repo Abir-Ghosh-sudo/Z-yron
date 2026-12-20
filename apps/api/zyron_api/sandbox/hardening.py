@@ -103,3 +103,9 @@ def validate_resource_profile(limits: SandboxLimits) -> SandboxLimits:
     limits.validate()
     return limits
 
+def validate_timeout(seconds: int, *, maximum: int=900) -> int:
+    """Reject bools, floats, and out-of-range wall-clock timeouts."""
+    if type(seconds) is not int or not 1<=seconds<=maximum:
+        raise SandboxPolicyError("timeout must be an integer within the allowed range")
+    return seconds
+
