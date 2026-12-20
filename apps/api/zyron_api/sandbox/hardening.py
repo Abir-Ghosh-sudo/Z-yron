@@ -39,3 +39,8 @@ def validate_mounts(mounts: Sequence[Mapping[str,object]]) -> tuple[()]:
     if mounts: raise SandboxPolicyError("host bind mounts and volumes are not supported")
     return ()
 
+def validate_published_ports(ports: Sequence[object]) -> tuple[()]:
+    """Prevent untrusted workloads from exposing services on host interfaces."""
+    if ports: raise SandboxPolicyError("sandbox containers must not publish host ports")
+    return ()
+
