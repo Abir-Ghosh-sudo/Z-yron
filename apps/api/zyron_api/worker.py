@@ -8,7 +8,11 @@ from typing import Any
 from uuid import UUID
 
 from zyron_api.persistence.queue import (
-    claim_next_scan, fail_scan, finish_scan, renew_scan_lease, set_scan_stage,
+    claim_next_scan,
+    fail_scan,
+    finish_scan,
+    renew_scan_lease,
+    set_scan_stage,
 )
 
 logger = logging.getLogger(__name__)
@@ -21,6 +25,7 @@ async def process_one(*, worker_id: str, executor: ScanExecutor) -> bool:
     if scan is None:
         return False
     scan_id: UUID = scan["scan_id"]
+
     async def maintain_lease() -> None:
         while True:
             await asyncio.sleep(20)
@@ -30,6 +35,7 @@ async def process_one(*, worker_id: str, executor: ScanExecutor) -> bool:
     try:
         if not await set_scan_stage(scan_id=scan_id, worker_id=worker_id, stage="running"):
             return True
+
         execution_task = asyncio.create_task(executor(scan))
         heartbeat_task = asyncio.create_task(maintain_lease())
         try:
@@ -47,22 +53,6 @@ async def process_one(*, worker_id: str, executor: ScanExecutor) -> bool:
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
 
-        if not await set_scan_stage(scan_id=scan_id, worker_id=worker_id, stage="validating"):
-            logger.warning("Scan lease lost before validation: %s", scan_id)
-            return True
-        if not await finish_scan(scan_id=scan_id, worker_id=worker_id):
-            logger.warning("Scan lease lost before completion: %s", scan_id)
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        logger.exception("Scan executor failed for %s", scan_id)
-        await fail_scan(
-            scan_id=scan_id,
-            worker_id=worker_id,
-            error_code=getattr(exc, "error_code", "EXECUTOR_ERROR"),
-        )
-    return True
-        await executor(scan)
         if not await set_scan_stage(scan_id=scan_id, worker_id=worker_id, stage="validating"):
             logger.warning("Scan lease lost before validation: %s", scan_id)
             return True
