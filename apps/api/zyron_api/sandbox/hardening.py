@@ -44,3 +44,7 @@ def validate_published_ports(ports: Sequence[object]) -> tuple[()]:
     if ports: raise SandboxPolicyError("sandbox containers must not publish host ports")
     return ()
 
+def validate_network_overrides(*, dns: Sequence[str]=(), extra_hosts: Sequence[str]=()) -> None:
+    """Prevent DNS and hosts-file overrides from weakening network isolation."""
+    if dns or extra_hosts: raise SandboxPolicyError("custom DNS and extra host mappings are forbidden")
+
