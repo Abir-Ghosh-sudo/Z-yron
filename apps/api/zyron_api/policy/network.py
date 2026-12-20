@@ -39,9 +39,17 @@ def validate_resolved_addresses(addresses: Iterable[str]) -> tuple[IPAddress, ..
             raise UnsafeDestination("DNS returned an invalid IP address") from exc
 
         effective = parsed.ipv4_mapped if isinstance(parsed, IPv6Address) else parsed
-        if effective is not None and not effective.is_global:
+        if effective is not None and (
+            not effective.is_global or effective.is_multicast or effective.is_reserved
+            or effective.is_loopback or effective.is_private or effective.is_link_local
+            or effective.is_unspecified
+        ):
             raise UnsafeDestination("Destination resolves to a non-public address")
-        if not parsed.is_global:
+        if (
+            not parsed.is_global or parsed.is_multicast or parsed.is_reserved
+            or parsed.is_loopback or parsed.is_private or parsed.is_link_local
+            or parsed.is_unspecified
+        ):
             raise UnsafeDestination("Destination resolves to a non-public address")
 
         canonical = str(parsed)
