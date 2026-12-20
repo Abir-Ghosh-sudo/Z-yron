@@ -150,3 +150,9 @@ class RuntimeMetadata:
         if type(self.duration_ms) is not int or not 0<=self.duration_ms<=900000: raise SandboxPolicyError("invalid runtime duration")
         return self
 
+def validate_termination_grace(seconds: float) -> float:
+    """Bound graceful shutdown before the runtime escalates to SIGKILL."""
+    if isinstance(seconds,bool) or not isinstance(seconds,(int,float)) or not 0<=seconds<=10:
+        raise SandboxPolicyError("termination grace must be between 0 and 10 seconds")
+    return float(seconds)
+
