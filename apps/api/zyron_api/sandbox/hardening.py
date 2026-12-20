@@ -126,3 +126,10 @@ def validate_workspace_path(path: str) -> str:
         raise SandboxPolicyError("drive-qualified workspace paths are forbidden")
     return candidate.as_posix()
 
+def validate_artifact(name: str, digest: str, size: int) -> tuple[str,str,int]:
+    """Validate bounded artifact names, SHA-256 integrity identifiers, and size."""
+    if not isinstance(name,str) or not _NAME.fullmatch(name): raise SandboxPolicyError("invalid artifact name")
+    if not isinstance(digest,str) or not _SHA.fullmatch(digest): raise SandboxPolicyError("artifact digest must be lowercase SHA-256")
+    if type(size) is not int or not 0<=size<=128*1024*1024: raise SandboxPolicyError("artifact size exceeds 128 MiB")
+    return name,digest,size
+
