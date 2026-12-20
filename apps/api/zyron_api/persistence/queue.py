@@ -1,10 +1,12 @@
 """Lease-based PostgreSQL scan queue using row locks and fencing ownership."""
 from __future__ import annotations
 
+import json
 from typing import Any
 from uuid import UUID
 
 from zyron_api.persistence.db_pool import connection
+from zyron_api.persistence.outbox import enqueue_event
 
 
 async def claim_next_scan(*, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
@@ -99,6 +101,7 @@ async def set_scan_stage(*, scan_id: UUID, worker_id: str, stage: str) -> bool:
 
 
 async def finish_scan(*, scan_id: UUID, worker_id: str) -> bool:
+    """Fence completion and persist its audit/outbox records atomically."""
     async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(
@@ -109,15 +112,37 @@ async def finish_scan(*, scan_id: UUID, worker_id: str) -> bool:
                 WHERE scan_id = %s AND lease_owner = %s
                   AND lease_expires_at > NOW()
                   AND status IN ('planning', 'running', 'validating')
+                RETURNING requested_by
                 """,
                 (scan_id, worker_id),
             )
-            return cursor.rowcount == 1
+            row = await cursor.fetchone()
+            if row is None:
+                return False
+            requested_by = row["requested_by"]
+            details = {"status": "completed", "worker_id": worker_id[:128]}
+            await cursor.execute(
+                """
+                INSERT INTO audit_events (
+                    actor_id, action, resource_type, resource_id, outcome, details
+                ) VALUES (%s, 'scan.completed', 'scan', %s, 'completed', %s::jsonb)
+                """,
+                (f"worker:{worker_id}"[:200], str(scan_id), json.dumps(details)),
+            )
+            await enqueue_event(
+                cursor,
+                aggregate_type="scan",
+                aggregate_id=str(scan_id),
+                event_type="scan.completed",
+                payload={"scan_id": str(scan_id), "requested_by": requested_by},
+            )
+            return True
 
 
 async def fail_scan(
     *, scan_id: UUID, worker_id: str, error_code: str, retry_delay_seconds: int = 30
 ) -> bool:
+    """Fence failure and atomically record retry/final-failure audit and outbox events."""
     safe_code = "".join(char for char in error_code.upper() if char.isalnum() or char in "_-")[:80]
     if not safe_code:
         safe_code = "WORKER_ERROR"
@@ -137,7 +162,42 @@ async def fail_scan(
                 WHERE scan_id = %s AND lease_owner = %s
                   AND lease_expires_at > NOW()
                   AND status IN ('planning', 'running', 'validating')
+                RETURNING requested_by, status, attempt_count
                 """,
                 (retry_delay_seconds, safe_code, safe_code, scan_id, worker_id),
             )
-            return cursor.rowcount == 1
+            row = await cursor.fetchone()
+            if row is None:
+                return False
+            requested_by = row["requested_by"]
+            final_status = row["status"]
+            event_type = "scan.failed" if final_status == "failed" else "scan.retry_scheduled"
+            action = "scan.failed" if final_status == "failed" else "scan.retry_scheduled"
+            details = {
+                "status": final_status,
+                "error_code": safe_code,
+                "attempt_count": row["attempt_count"],
+                "worker_id": worker_id[:128],
+            }
+            await cursor.execute(
+                """
+                INSERT INTO audit_events (
+                    actor_id, action, resource_type, resource_id, outcome, details
+                ) VALUES (%s, %s, 'scan', %s, 'completed', %s::jsonb)
+                """,
+                (f"worker:{worker_id}"[:200], action, str(scan_id), json.dumps(details)),
+            )
+            await enqueue_event(
+                cursor,
+                aggregate_type="scan",
+                aggregate_id=str(scan_id),
+                event_type=event_type,
+                payload={
+                    "scan_id": str(scan_id),
+                    "requested_by": requested_by,
+                    "status": final_status,
+                    "error_code": safe_code,
+                    "attempt_count": row["attempt_count"],
+                },
+            )
+            return True
