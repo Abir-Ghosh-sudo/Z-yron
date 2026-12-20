@@ -89,6 +89,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-19-001", 19, "Session cookie security flag may be disabled", "medium", .65,
          re.compile(r"(?:SESSION_COOKIE_SECURE|httponly|HttpOnly)\s*=\s*False", re.I),
          "Set Secure, HttpOnly and an appropriate SameSite policy."),
+    Rule("ZY-20-001", 20, "Session identifier may be reused during login", "medium", .65,
+         re.compile(r"(?:login|authenticate)[^\n]{0,180}session_id\s*=", re.I),
+         "Rotate session identifiers after login and privilege changes."),
 )
 
 
