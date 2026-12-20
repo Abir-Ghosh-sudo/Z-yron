@@ -72,3 +72,9 @@ def validate_tmpfs_options(options: str, *, maximum_bytes: int=256*1024*1024) ->
     if len(sizes)!=1 or not sizes[0].isdigit() or not 1<=int(sizes[0])<=maximum_bytes:
         raise SandboxPolicyError("tmpfs must have one valid bounded size")
 
+def validate_ulimits(ulimits: Mapping[str,tuple[int,int]]) -> None:
+    """Permit only the runtime's conservative nofile and disabled core limits."""
+    if set(ulimits)-{"nofile","core"}: raise SandboxPolicyError("unsupported sandbox ulimit")
+    if ulimits.get("nofile")!=(1024,1024) or ulimits.get("core")!=(0,0):
+        raise SandboxPolicyError("sandbox requires nofile=1024 and core=0")
+
