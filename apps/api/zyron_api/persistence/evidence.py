@@ -50,3 +50,38 @@ async def list_scan_evidence(
                 (scan_id, requested_by, limit),
             )
             return [dict(row) for row in await cursor.fetchall()]
+
+
+
+async def record_security_header_findings(
+    *, scan_id: UUID, target_origin: str, missing_headers: list[str],
+) -> None:
+    """Persist deterministic potential findings for missing HTTP response headers."""
+    if len(missing_headers) > 6:
+        raise ValueError("Too many missing security headers")
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            for header in missing_headers:
+                await cursor.execute(
+                    """
+                    INSERT INTO findings (
+                        scan_id, agent_id, category, severity, confidence, status,
+                        title, target, evidence, remediation
+                    ) VALUES (
+                        %s, 'passive-http', 'HTTP Security', 'low', 0.55, 'potential',
+                        %s, %s, %s::jsonb,
+                        'Configure the response header with a value appropriate for the application.'
+                    )
+                    ON CONFLICT (scan_id, agent_id, target, title) DO NOTHING
+                    """,
+                    (
+                        scan_id,
+                        f"Missing HTTP security header: {header}",
+                        target_origin,
+                        json.dumps({
+                            "check_id": "ZY-PASSIVE-HTTP-HEADERS-001",
+                            "missing_header": header,
+                            "assessment": "passive-header-presence-only",
+                        }),
+                    ),
+                )

@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import ssl
+import socket
 from ipaddress import IPv4Address, IPv6Address
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from zyron_api.persistence.evidence import record_scan_evidence
+from zyron_api.persistence.evidence import (\n    record_scan_evidence,\n    record_security_header_findings,\n)
 from zyron_api.persistence.postgres import get_scope_snapshot
 from zyron_api.policy.network import validate_resolved_addresses
 from zyron_api.policy.scope import ScopeError, ScopeSnapshot, enforce_scope
@@ -32,7 +33,7 @@ SECURITY_HEADERS = (
 async def _resolve_public(hostname: str, port: int) -> tuple[IPv4Address | IPv6Address, ...]:
     loop = asyncio.get_running_loop()
     results = await loop.getaddrinfo(
-        hostname, port, type=__import__("socket").SOCK_STREAM
+        hostname, port, type=socket.SOCK_STREAM
     )
     return validate_resolved_addresses(item[4][0] for item in results)
 
@@ -96,13 +97,14 @@ async def execute_scan(scan: dict[str, Any]) -> None:
     if "passive" not in snapshot.allowed_test_categories:
         raise ScopeError("No implemented passive checks are authorized for this scan")
 
-    for target in snapshot.targets:
+    for target_index, target in enumerate(snapshot.targets):
+        if target_index:
+            await asyncio.sleep(60 / snapshot.request_rate_per_minute)
         enforce_scope(target.origin, snapshot)
         try:
             status_code, headers, pinned_address = await _head(target.origin)
             missing = [name for name in SECURITY_HEADERS if name not in headers]
-            await record_scan_evidence(
-                scan_id=scan_id,
+            await record_security_header_findings(\n                scan_id=scan_id,\n                target_origin=target.origin,\n                missing_headers=missing,\n            )\n            await record_scan_evidence(\n                scan_id=scan_id,
                 target_origin=target.origin,
                 check_id=CHECK_ID,
                 outcome="observed",
@@ -116,7 +118,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                     ),
                 },
             )
-        except (OSError, TimeoutError, ValueError) as exc:
+        except (OSError, TimeoutError, ValueError, asyncio.LimitOverrunError) as exc:
             await record_scan_evidence(
                 scan_id=scan_id,
                 target_origin=target.origin,

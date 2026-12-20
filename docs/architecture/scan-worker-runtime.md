@@ -1,18 +1,33 @@
-# Scan worker runtime contract
+# Scan worker runtime
 
-The scan queue is PostgreSQL-backed. Workers claim one row using `FOR UPDATE SKIP LOCKED`, receive a time-bounded lease, and must renew that lease while an executor is active. Every stage transition and terminal update is fenced by both `scan_id` and `lease_owner`; a worker whose lease has expired cannot finalize a scan reclaimed by another worker.
+The scan queue is PostgreSQL-backed. Workers claim one row using `FOR UPDATE SKIP LOCKED`, receive a time-bounded lease, and renew it while an executor is active. Every stage transition and terminal update is fenced by both `scan_id` and `lease_owner`; a worker whose lease expires cannot finalize a scan reclaimed by another worker.
+
+## Implemented executor
+
+The first production-wired executor is deliberately narrow and passive:
+
+- Loads the immutable scope snapshot using both the snapshot ID and authenticated scan owner.
+- Revalidates authorization expiry and exact origin scope before each request.
+- Resolves DNS, rejects the entire answer set if any address is non-global, and connects to a validated IP address directly. HTTPS retains hostname SNI and certificate verification.
+- Sends one bounded `HEAD /` request per authorized origin. It does not follow redirects, submit payloads, crawl paths, or execute target code.
+- Enforces the scope's request rate and an eight-second per-request timeout.
+- Persists structured evidence and potential findings for missing HTTP security headers.
+- Never treats a finding as confirmed solely from a missing header.
+
+The worker is opt-in in Docker Compose: `docker compose --profile worker up --build`. The default stack starts the API and dependencies without initiating outbound assessment traffic.
+
+## Current coverage boundary
+
+This executor implements passive HTTP response-header checks only. The 40-technique catalogue is not equivalent to 40 operational scanners. Active DAST, API authorization tests, browser checks, source repository ingestion, container sandboxing and external scanner adapters remain separate work and must not be represented as implemented until they have their own safety review and end-to-end tests.
 
 ## Lifecycle
 
 1. Claim an available queued scan or a scan with an expired active lease.
 2. Move it to `running` only while the claim lease is valid.
-3. Execute through an injected asynchronous executor.
-4. Renew the lease while the executor is active.
-5. Move to `validating`, then `completed`, while still owning the lease.
-6. On executor failure, retry with bounded delay until `max_attempts`, then fail.
+3. Load and enforce the immutable owner-scoped authorization snapshot.
+4. Execute the passive check, persisting evidence and potential findings.
+5. Renew the lease while execution is active.
+6. Move to `validating`, then `completed`, while still owning the lease.
+7. On executor failure, retry with bounded delay until `max_attempts`, then fail.
 
-## Safety boundary
-
-The queue is infrastructure, not authorization. An executor must load the immutable scope snapshot using the scan owner, re-check the authorization expiry, enforce the scope allowlist, resolve and validate every destination, pin the validated address for the connection, and enforce per-tool timeouts and resource limits. It must not trust agent-generated target URLs or policy decisions.
-
-No network-capable executor is registered by this module. The worker service is an executor contract and lifecycle primitive; it does not make queued scans execute by itself. Deployments must not start a worker until a reviewed, scope-enforcing executor is wired in. This is intentional fail-closed behavior, not a claim of active scanning support.
+Agents and model output never grant authorization or choose network destinations.
