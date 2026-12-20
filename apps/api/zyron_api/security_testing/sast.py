@@ -86,6 +86,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-18-001", 18, "Authentication bypass flag may be enabled", "medium", .65,
          re.compile(r"(?:AUTH_DISABLED|SKIP_AUTH|BYPASS_AUTH)\s*=\s*(?:True|1)", re.I),
          "Remove bypass flags and fail closed when identity verification fails."),
+    Rule("ZY-19-001", 19, "Session cookie security flag may be disabled", "medium", .65,
+         re.compile(r"(?:SESSION_COOKIE_SECURE|httponly|HttpOnly)\s*=\s*False", re.I),
+         "Set Secure, HttpOnly and an appropriate SameSite policy."),
 )
 
 
