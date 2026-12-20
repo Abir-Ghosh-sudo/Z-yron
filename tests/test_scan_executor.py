@@ -1,0 +1,92 @@
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+from zyron_api.policy.scope import (
+    AuthorizationDeclaration,
+    AuthorizedTarget,
+    ScopeSnapshot,
+)
+from zyron_api.scans import executor
+
+
+def make_scope(owner_id: str = "user-1") -> ScopeSnapshot:
+    return ScopeSnapshot(
+        snapshot_id="scope_test",
+        owner_id=owner_id,
+        created_at=datetime.now(UTC),
+        authorization=AuthorizationDeclaration(
+            authorization_ref="auth-123",
+            authorized_by="owner",
+            confirmed=True,
+            valid_until=datetime.now(UTC) + timedelta(hours=1),
+        ),
+        targets=(AuthorizedTarget(origin="https://example.com"),),
+        allowed_test_categories=("passive",),
+    )
+
+
+@pytest.mark.asyncio
+async def test_executor_loads_owned_scope_and_records_bounded_header_evidence(monkeypatch):
+    scan_id = uuid4()
+    snapshot = make_scope()
+    get_scope = AsyncMock(return_value=snapshot)
+    head = AsyncMock(return_value=(
+        200,
+        {"strict-transport-security": "max-age=31536000"},
+        "1.1.1.1",
+    ))
+    record = AsyncMock()
+    monkeypatch.setattr(executor, "get_scope_snapshot", get_scope)
+    monkeypatch.setattr(executor, "_head", head)
+    monkeypatch.setattr(executor, "record_scan_evidence", record)
+
+    await executor.execute_scan({
+        "scan_id": scan_id,
+        "requested_by": "user-1",
+        "scope_snapshot_id": "scope_test",
+    })
+
+    get_scope.assert_awaited_once_with("scope_test", owner_id="user-1")
+    head.assert_awaited_once_with("https://example.com")
+    record.assert_awaited_once()
+    evidence = record.await_args.kwargs
+    assert evidence["scan_id"] == scan_id
+    assert evidence["outcome"] == "observed"
+    assert evidence["details"]["http_status"] == 200
+    assert evidence["details"]["redirect_followed"] is False
+    assert "content-security-policy" in evidence["details"]["missing_security_headers"]
+
+
+@pytest.mark.asyncio
+async def test_executor_fails_closed_when_scope_is_not_owned(monkeypatch):
+    monkeypatch.setattr(executor, "get_scope_snapshot", AsyncMock(return_value=None))
+    head = AsyncMock()
+    monkeypatch.setattr(executor, "_head", head)
+
+    with pytest.raises(ValueError, match="scope"):
+        await executor.execute_scan({
+            "scan_id": uuid4(),
+            "requested_by": "user-1",
+            "scope_snapshot_id": "scope_missing",
+        })
+    head.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_executor_refuses_non_passive_categories(monkeypatch):
+    snapshot = make_scope()
+    snapshot = snapshot.model_copy(update={"allowed_test_categories": ("sast",)})
+    monkeypatch.setattr(executor, "get_scope_snapshot", AsyncMock(return_value=snapshot))
+    head = AsyncMock()
+    monkeypatch.setattr(executor, "_head", head)
+
+    with pytest.raises(ValueError, match="passive"):
+        await executor.execute_scan({
+            "scan_id": uuid4(),
+            "requested_by": "user-1",
+            "scope_snapshot_id": "scope_test",
+        })
+    head.assert_not_awaited()

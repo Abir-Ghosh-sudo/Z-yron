@@ -16,6 +16,7 @@ from zyron_api.config import validate_runtime_configuration
 from zyron_api.scopes.router import router as scopes_router
 from zyron_api.findings.router import router as findings_router
 from zyron_api.scans.router import router as scans_router
+from zyron_api.scans.evidence_router import router as scan_evidence_router
 from zyron_api.security_testing.router import router as security_testing_router
 
 @asynccontextmanager
@@ -56,6 +57,7 @@ app.include_router(provider_health_router)
 app.include_router(auth_router)
 app.include_router(scopes_router)
 app.include_router(scans_router)
+app.include_router(scan_evidence_router)
 app.include_router(agent_hub_router)
 app.include_router(projects_router)
 app.include_router(security_testing_router)
