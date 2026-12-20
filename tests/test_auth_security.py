@@ -54,7 +54,14 @@ def test_access_token_contains_expected_identity_claims() -> None:
 def test_access_token_has_fifteen_minute_default_lifetime() -> None:
     now = datetime(2026, 12, 20, tzinfo=UTC)
     token = create_access_token(user_id="user-123", role=Role.VIEWER, now=now)
-    claims = jwt.decode(token, "unit-test-signing-secret-at-least-32-bytes-long", algorithms=["HS256"], audience="zyron-client", issuer="zyron-api")
+    claims = jwt.decode(
+        token,
+        "unit-test-signing-secret-at-least-32-bytes-long",
+        algorithms=["HS256"],
+        audience="zyron-client",
+        issuer="zyron-api",
+        options={"verify_exp": False, "verify_nbf": False},
+    )
     assert claims["exp"] - claims["iat"] == 900
 
 def test_access_token_rejects_empty_subject() -> None:
@@ -81,9 +88,11 @@ def test_decode_rejects_expired_access_token() -> None:
 
 def test_decode_rejects_tampered_signature() -> None:
     token = create_access_token(user_id="user-123", role=Role.VIEWER)
-    replacement = ("A" if token[-1] != "A" else "B")
+    header, payload, signature = token.split(".")
+    replacement = ("A" if signature[0] != "A" else "B")
+    tampered = ".".join((header, payload, replacement + signature[1:]))
     with pytest.raises(AuthenticationError):
-        decode_access_token(token[:-1] + replacement)
+        decode_access_token(tampered)
 
 def test_decode_rejects_wrong_issuer() -> None:
     now = datetime.now(UTC)
