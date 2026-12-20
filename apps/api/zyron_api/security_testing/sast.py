@@ -77,6 +77,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-15-001", 15, "Response header may contain CRLF characters", "medium", .65,
          re.compile(r"(?:set_header|add_header)\s*\([^\n]{0,180}(?:\\r|\\n|%0[ad])", re.I),
          "Reject CR and LF in all response header values."),
+    Rule("ZY-16-001", 16, "Object lookup may trust a request identifier", "medium", .65,
+         re.compile(r"(?:get|filter_by|find)\s*\([^\n]{0,120}(?:request\.(?:args|json)|object_id|account_id)", re.I),
+         "Enforce object-level authorization using the authenticated principal."),
 )
 
 
