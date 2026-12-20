@@ -160,3 +160,22 @@ def test_scope_matching_allows_paths_and_query_on_authorized_origin() -> None:
 def test_scope_matching_rejects_embedded_url_credentials() -> None:
     snapshot = create_scope_snapshot(make_request())
     assert not is_target_in_scope("https://user:password@example.test/", snapshot)
+
+@pytest.mark.parametrize("origin", [
+    "http://127.0.0.1",
+    "http://10.0.0.5",
+    "http://192.168.1.1",
+    "http://169.254.1.1",
+    "http://[::1]",
+    "http://[fe80::1]",
+])
+def test_private_ip_literals_cannot_be_declared_as_authorized_origins(origin: str) -> None:
+    request = make_request()
+    with pytest.raises(ValidationError, match="Private"):
+        ScopeRequest(authorization=request.authorization, targets=[{"origin": origin}], allowed_test_categories=["passive"])
+
+
+def test_public_ipv6_literal_origin_is_normalized_with_brackets() -> None:
+    request = make_request()
+    parsed = ScopeRequest(authorization=request.authorization, targets=[{"origin": "https://[2606:4700:4700::1111]:443"}], allowed_test_categories=["passive"])
+    assert parsed.targets[0].origin == "https://[2606:4700:4700::1111]"

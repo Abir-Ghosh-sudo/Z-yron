@@ -42,9 +42,19 @@ class AuthorizedTarget(BaseModel):
             host = parsed.hostname.encode("idna").decode("ascii").lower()
         except UnicodeError as exc:
             raise ValueError("Invalid hostname") from exc
-        port = parsed.port
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("Origin contains an invalid port") from exc
+        try:
+            literal = ip_address(host)
+        except ValueError:
+            literal = None
+        if literal is not None and not literal.is_global:
+            raise ValueError("Private, loopback, link-local and reserved IP literals are not allowed")
         default_port = (parsed.scheme == "http" and port == 80) or (parsed.scheme == "https" and port == 443)
-        authority = host if port is None or default_port else f"{host}:{port}"
+        authority_host = f"[{host}]" if ":" in host else host
+        authority = authority_host if port is None or default_port else f"{authority_host}:{port}"
         return f"{parsed.scheme.lower()}://{authority}"
 
 
