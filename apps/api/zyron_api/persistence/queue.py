@@ -1,7 +1,6 @@
 """Lease-based PostgreSQL scan queue using row locks and fencing ownership."""
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
