@@ -88,3 +88,12 @@ def validate_command(command: Sequence[str]) -> tuple[str,...]:
         result.append(arg)
     return tuple(result)
 
+def validate_image_reference(image: str) -> str:
+    """Accept only non-empty repository names pinned to lowercase SHA-256."""
+    if not isinstance(image,str) or "@sha256:" not in image:
+        raise SandboxPolicyError("image must be pinned by sha256 digest")
+    name,digest=image.rsplit("@sha256:",1)
+    if not name or not _SHA.fullmatch(digest) or any(c.isspace() for c in name) or name.startswith("-"):
+        raise SandboxPolicyError("invalid immutable image reference")
+    return image
+
