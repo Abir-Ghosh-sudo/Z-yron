@@ -1,7 +1,6 @@
 """Authenticated assessment queue and lifecycle endpoints."""
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -10,7 +9,6 @@ from pydantic import BaseModel, ConfigDict
 
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
-from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.postgres import DatabaseNotConfigured
 from zyron_api.persistence.scans import (
     cancel_queued_scan,
@@ -56,14 +54,6 @@ async def enqueue_assessment(
             status_code=404,
             detail="An owned scope with current authorization was not found",
         )
-    await record_audit_event(
-        actor_id=principal.user_id,
-        action="scan.enqueue",
-        resource_type="scan",
-        resource_id=str(row["scan_id"]),
-        outcome="completed",
-        details={"scope_snapshot_id": payload.scope_snapshot_id, "status": "queued"},
-    )
     return ScanRecord.model_validate(row)
 
 
@@ -108,12 +98,4 @@ async def cancel_assessment(
         if existing is None:
             raise HTTPException(status_code=404, detail="Assessment not found")
         raise HTTPException(status_code=409, detail="Only queued assessments can be cancelled")
-    await record_audit_event(
-        actor_id=principal.user_id,
-        action="scan.cancel",
-        resource_type="scan",
-        resource_id=str(scan_id),
-        outcome="completed",
-        details={"status": "cancelled"},
-    )
     return ScanRecord.model_validate(row)

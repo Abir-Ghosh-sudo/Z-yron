@@ -1,7 +1,5 @@
 """Owner-checked PostgreSQL scan lifecycle repository with transactional outbox events."""
 from __future__ import annotations
-
-import json
 from typing import Any
 from uuid import UUID
 
@@ -33,6 +31,18 @@ async def create_scan(*, scope_snapshot_id: str, requested_by: str) -> dict[str,
             row = await cursor.fetchone()
             if row is None:
                 return None
+            await cursor.execute(
+                """
+                INSERT INTO audit_events (
+                    actor_id, action, resource_type, resource_id, outcome, details
+                ) VALUES (%s, 'scan.enqueue', 'scan', %s, 'completed', %s::jsonb)
+                """,
+                (
+                    requested_by[:200],
+                    str(row["scan_id"]),
+                    json.dumps({"scope_snapshot_id": scope_snapshot_id, "status": "queued"}),
+                ),
+            )
             await enqueue_event(
                 cursor,
                 aggregate_type="scan",
@@ -96,6 +106,18 @@ async def cancel_queued_scan(
             row = await cursor.fetchone()
             if row is None:
                 return None
+            await cursor.execute(
+                """
+                INSERT INTO audit_events (
+                    actor_id, action, resource_type, resource_id, outcome, details
+                ) VALUES (%s, 'scan.cancel', 'scan', %s, 'completed', %s::jsonb)
+                """,
+                (
+                    requested_by[:200],
+                    str(scan_id),
+                    json.dumps({"status": "cancelled"}),
+                ),
+            )
             await enqueue_event(
                 cursor,
                 aggregate_type="scan",

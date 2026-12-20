@@ -10,6 +10,7 @@ def test_scan_creation_checks_owner_and_authorization_inside_insert():
     assert "snapshot.valid_until > NOW()" in source
     assert "authorization.valid_until > NOW()" in source
     assert "await enqueue_event(" in source
+    assert "INSERT INTO audit_events" in source
     assert "INSERT INTO scans" in source
 
 
@@ -18,6 +19,7 @@ def test_scan_cancel_and_outbox_event_share_repository_transaction():
     cancel = source.split("async def cancel_queued_scan", 1)[1]
     assert "UPDATE scans SET status = 'cancelled'" in cancel
     assert "await enqueue_event(" in cancel
+    assert "INSERT INTO audit_events" in cancel
 
 
 def test_scan_listing_has_bounded_page_size():
