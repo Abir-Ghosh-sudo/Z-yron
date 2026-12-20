@@ -20,3 +20,17 @@ def validate_environment(environment: Mapping[str,str], *, allowed: frozenset[st
         clean[key]=value
     return clean
 
+def validate_labels(labels: Mapping[str,str]) -> dict[str,str]:
+    """Validate bounded metadata labels and reject Docker-reserved namespaces."""
+    if len(labels)>32: raise SandboxPolicyError("at most 32 sandbox labels are permitted")
+    clean={}
+    for key,value in labels.items():
+        if not isinstance(key,str) or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,62}",key):
+            raise SandboxPolicyError("invalid sandbox label key")
+        if key.startswith(("com.docker.","io.kubernetes.")):
+            raise SandboxPolicyError("reserved label namespace")
+        if not isinstance(value,str) or len(value)>256 or "\x00" in value:
+            raise SandboxPolicyError("invalid sandbox label value")
+        clean[key]=value
+    return clean
+
