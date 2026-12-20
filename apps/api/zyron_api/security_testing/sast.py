@@ -65,6 +65,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-INFO-001", 40, "Debug or secret-like configuration may be exposed", "medium", .55,
          re.compile(r"(?:DEBUG\s*=\s*True|print\s*\([^\n]*(?:token|password|secret|api_key))", re.I),
          "Disable debug mode in production and redact credentials and tokens from logs."),
+    Rule("ZY-03-001", 3, "CSRF protection appears disabled", "medium", .65,
+         re.compile(r"csrf_exempt|WTF_CSRF_ENABLED\s*=\s*False", re.I),
+         "Require anti-CSRF tokens on cookie-authenticated state changes."),
 )
 
 
