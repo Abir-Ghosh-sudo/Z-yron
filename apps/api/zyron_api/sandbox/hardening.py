@@ -63,3 +63,12 @@ def validate_capabilities(*, drop: Sequence[str], add: Sequence[str]=()) -> None
     if "ALL" not in drop or add:
         raise SandboxPolicyError("sandbox must drop ALL capabilities and add none")
 
+def validate_tmpfs_options(options: str, *, maximum_bytes: int=256*1024*1024) -> None:
+    """Require noexec/nosuid/nodev and exactly one bounded tmpfs size."""
+    parts=set(options.split(","))
+    if not {"noexec","nosuid","nodev"}.issubset(parts):
+        raise SandboxPolicyError("tmpfs requires noexec,nosuid,nodev")
+    sizes=[p[5:] for p in parts if p.startswith("size=")]
+    if len(sizes)!=1 or not sizes[0].isdigit() or not 1<=int(sizes[0])<=maximum_bytes:
+        raise SandboxPolicyError("tmpfs must have one valid bounded size")
+
