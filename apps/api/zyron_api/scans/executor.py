@@ -1,0 +1,127 @@
+"""Fail-closed passive HTTP metadata executor for explicitly authorized scopes.
+
+Only HEAD requests are sent. Redirects are never followed, DNS answers are validated
+as a complete set, and the TCP connection is pinned to one validated address while
+TLS SNI/certificate verification uses the authorized hostname.
+"""
+from __future__ import annotations
+
+import asyncio
+import ssl
+from ipaddress import IPv4Address, IPv6Address
+from typing import Any
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from zyron_api.persistence.evidence import record_scan_evidence
+from zyron_api.persistence.postgres import get_scope_snapshot
+from zyron_api.policy.network import validate_resolved_addresses
+from zyron_api.policy.scope import ScopeError, ScopeSnapshot, enforce_scope
+
+CHECK_ID = "ZY-PASSIVE-HTTP-HEADERS-001"
+SECURITY_HEADERS = (
+    "strict-transport-security",
+    "content-security-policy",
+    "x-content-type-options",
+    "x-frame-options",
+    "referrer-policy",
+    "permissions-policy",
+)
+
+
+async def _resolve_public(hostname: str, port: int) -> tuple[IPv4Address | IPv6Address, ...]:
+    loop = asyncio.get_running_loop()
+    results = await loop.getaddrinfo(
+        hostname, port, type=__import__("socket").SOCK_STREAM
+    )
+    return validate_resolved_addresses(item[4][0] for item in results)
+
+
+async def _head(origin: str) -> tuple[int, dict[str, str], str]:
+    parsed = urlsplit(origin)
+    hostname = parsed.hostname
+    if hostname is None:
+        raise ScopeError("Authorized origin has no hostname")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    addresses = await _resolve_public(hostname, port)
+    address = str(addresses[0])
+    tls = ssl.create_default_context() if parsed.scheme == "https" else None
+    async with asyncio.timeout(8):
+        reader, writer = await asyncio.open_connection(
+            host=address,
+            port=port,
+            ssl=tls,
+            server_hostname=hostname if tls else None,
+            limit=16_384,
+        )
+        try:
+            authority = f"[{hostname}]" if ":" in hostname else hostname
+            if parsed.port is not None:
+                authority = f"{authority}:{parsed.port}"
+            request = (
+                f"HEAD / HTTP/1.1\r\nHost: {authority}\r\n"
+                "User-Agent: Z-yron-Passive-Assessment/1.0\r\n"
+                "Accept: */*\r\nConnection: close\r\n\r\n"
+            )
+            writer.write(request.encode("ascii"))
+            await writer.drain()
+            raw = await reader.readuntil(b"\r\n\r\n")
+            if len(raw) > 16_384:
+                raise ValueError("Response headers exceed 16 KiB")
+            lines = raw.decode("iso-8859-1").split("\r\n")
+            parts = lines[0].split(" ", 2)
+            if len(parts) < 2 or not parts[1].isdigit():
+                raise ValueError("Malformed HTTP status line")
+            headers: dict[str, str] = {}
+            for line in lines[1:]:
+                if ":" in line:
+                    name, value = line.split(":", 1)
+                    headers[name.strip().lower()] = value.strip()[:2048]
+            return int(parts[1]), headers, address
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+
+async def execute_scan(scan: dict[str, Any]) -> None:
+    """Execute only passive HTTP header checks within a current immutable scope."""
+    scan_id = UUID(str(scan["scan_id"]))
+    owner_id = str(scan["requested_by"])
+    scope_id = str(scan["scope_snapshot_id"])
+    snapshot = await get_scope_snapshot(scope_id, owner_id=owner_id)
+    if snapshot is None:
+        raise ScopeError("Persisted authorized scope was not found")
+    if snapshot.owner_id != owner_id:
+        raise ScopeError("Scope owner does not match scan requester")
+    if "passive" not in snapshot.allowed_test_categories:
+        raise ScopeError("No implemented passive checks are authorized for this scan")
+
+    for target in snapshot.targets:
+        enforce_scope(target.origin, snapshot)
+        try:
+            status_code, headers, pinned_address = await _head(target.origin)
+            missing = [name for name in SECURITY_HEADERS if name not in headers]
+            await record_scan_evidence(
+                scan_id=scan_id,
+                target_origin=target.origin,
+                check_id=CHECK_ID,
+                outcome="observed",
+                details={
+                    "http_status": status_code,
+                    "resolved_address": pinned_address,
+                    "redirect_followed": False,
+                    "missing_security_headers": missing,
+                    "present_security_headers": sorted(
+                        name for name in SECURITY_HEADERS if name in headers
+                    ),
+                },
+            )
+        except (OSError, TimeoutError, ValueError) as exc:
+            await record_scan_evidence(
+                scan_id=scan_id,
+                target_origin=target.origin,
+                check_id=CHECK_ID,
+                outcome="error",
+                details={"error_code": type(exc).__name__},
+            )
+            raise RuntimeError("PASSIVE_HTTP_CHECK_FAILED") from None
