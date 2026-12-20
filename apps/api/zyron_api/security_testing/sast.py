@@ -116,6 +116,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-32-001", 32, "GraphQL introspection may be enabled", "medium", .65,
          re.compile(r"(?:allow_introspection|introspection)\s*=\s*True|__schema", re.I),
          "Enforce introspection policy, query depth and complexity limits."),
+    Rule("ZY-33-001", 33, "API may serialize a persistence model directly", "medium", .65,
+         re.compile(r"(?:model_dump|to_json|\.dict)\s*\(\s*\)", re.I),
+         "Use explicit response DTOs and field-level authorization."),
 )
 
 
