@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
+from zyron_api.persistence.evidence import list_scan_evidence
 from zyron_api.persistence.findings import (
     list_scan_findings,
     summarize_findings,
@@ -84,6 +85,7 @@ async def get_scan_report(
     scan_id: UUID,
     principal: Principal = Depends(require_permissions(Permission.FINDING_READ)),
 ) -> dict[str, Any]:
+    """Return an owner-scoped report with both findings and their supporting evidence."""
     try:
         scan = await get_scan(scan_id=scan_id, requested_by=principal.user_id)
         if scan is None:
@@ -91,17 +93,30 @@ async def get_scan_report(
         rows = await list_scan_findings(
             scan_id=scan_id, requested_by=principal.user_id, limit=500
         )
+        evidence = await list_scan_evidence(
+            scan_id=scan_id, requested_by=principal.user_id, limit=500
+        )
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Report persistence is not configured") from None
     return {
-        "report_version": "1.0",
+        "report_version": "1.1",
         "generated_at": datetime.now(UTC).isoformat(),
         "scan": scan,
         "summary": summarize_findings(rows),
         "findings": [
             FindingRecord.model_validate(row).model_dump(mode="json") for row in rows
         ],
+        "evidence": evidence,
+        "coverage": {
+            "persisted_findings": len(rows),
+            "persisted_evidence_records": len(evidence),
+            "findings_limit_reached": len(rows) == 500,
+            "evidence_limit_reached": len(evidence) == 500,
+            "scan_status": scan["status"],
+        },
         "limitations": [
-            "This report contains persisted findings only; it does not imply unexecuted tests were run."
+            "This report contains persisted findings and evidence only.",
+            "A completed scan covers only the checks enabled and authorized in its immutable scope.",
+            "A reached record limit means additional records may be omitted from this response.",
         ],
     }
