@@ -118,7 +118,9 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 scan_id=scan_id,
                 target_origin=target.origin,
                 missing_headers=missing,
-            )\n            await record_scan_evidence(\n                scan_id=scan_id,
+            )
+            await record_scan_evidence(
+                scan_id=scan_id,
                 target_origin=target.origin,
                 check_id=CHECK_ID,
                 outcome="observed",
