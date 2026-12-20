@@ -95,6 +95,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-22-001", 22, "OAuth redirect URI may be request-controlled", "medium", .65,
          re.compile(r"(?:redirect_uri|callback_url)\s*=\s*request\.", re.I),
          "Require exact pre-registered redirect URI matching and PKCE."),
+    Rule("ZY-24-001", 24, "Framing policy appears permissive", "medium", .65,
+         re.compile(r"(?:X-Frame-Options\s*[:=]\s*['\"]?ALLOWALL|frame-ancestors\s+\*)", re.I),
+         "Set a restrictive frame-ancestors policy."),
 )
 
 
