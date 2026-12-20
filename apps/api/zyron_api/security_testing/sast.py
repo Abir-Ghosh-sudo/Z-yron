@@ -92,6 +92,9 @@ RULES: tuple[Rule, ...] = (
     Rule("ZY-20-001", 20, "Session identifier may be reused during login", "medium", .65,
          re.compile(r"(?:login|authenticate)[^\n]{0,180}session_id\s*=", re.I),
          "Rotate session identifiers after login and privilege changes."),
+    Rule("ZY-22-001", 22, "OAuth redirect URI may be request-controlled", "medium", .65,
+         re.compile(r"(?:redirect_uri|callback_url)\s*=\s*request\.", re.I),
+         "Require exact pre-registered redirect URI matching and PKCE."),
 )
 
 
