@@ -115,3 +115,14 @@ def validate_output_limit(limit: int, *, maximum: int=16*1024*1024) -> int:
         raise SandboxPolicyError("output limit must be a bounded positive integer")
     return limit
 
+def validate_workspace_path(path: str) -> str:
+    """Accept normalized relative POSIX paths and reject traversal/drive paths."""
+    if not isinstance(path,str) or not path or "\x00" in path or "\\" in path:
+        raise SandboxPolicyError("invalid workspace path")
+    candidate=PurePosixPath(path)
+    if candidate.is_absolute() or any(p in {"",".",".."} for p in path.split("/")):
+        raise SandboxPolicyError("workspace path must be normalized and relative")
+    if candidate.parts and ":" in candidate.parts[0]:
+        raise SandboxPolicyError("drive-qualified workspace paths are forbidden")
+    return candidate.as_posix()
+
