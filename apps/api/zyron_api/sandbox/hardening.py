@@ -156,3 +156,16 @@ def validate_termination_grace(seconds: float) -> float:
         raise SandboxPolicyError("termination grace must be between 0 and 10 seconds")
     return float(seconds)
 
+def validate_runtime_request(*, image: str, command: Sequence[str], limits: SandboxLimits,
+    environment: Mapping[str,str] | None=None, allowed_environment: frozenset[str]=frozenset(),
+    mounts: Sequence[Mapping[str,object]]=(), published_ports: Sequence[object]=()
+) -> tuple[str,tuple[str,...],SandboxLimits,dict[str,str]]:
+    """Validate all untrusted request fields before any subprocess is created."""
+    clean_image=validate_image_reference(image)
+    clean_command=validate_command(command)
+    clean_limits=validate_resource_profile(limits)
+    clean_env=validate_environment(environment or {},allowed=allowed_environment)
+    validate_mounts(mounts)
+    validate_published_ports(published_ports)
+    return clean_image,clean_command,clean_limits,clean_env
+
