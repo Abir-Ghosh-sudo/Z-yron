@@ -199,7 +199,7 @@ def test_cookie_assessment_does_not_accept_substring_as_secure_attribute():
 def test_cookie_assessment_checks_each_cookie_independently():
     issues = executor._cookie_issues({
         "set-cookie": (
-            "session=redacted; Secure; HttpOnly; SameSite=Lax\\n"
+            "session=redacted; Secure; HttpOnly; SameSite=Lax\n"
             "preference=redacted; Secure"
         )
     })
