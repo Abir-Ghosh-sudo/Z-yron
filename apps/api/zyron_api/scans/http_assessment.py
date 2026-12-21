@@ -173,3 +173,14 @@ def referrer_policy_issues(headers: dict[str, str]) -> list[str]:
     if tokens[-1] in {"unsafe-url", "no-referrer-when-downgrade"}:
         return ["referrer-policy-weak"]
     return []
+
+
+
+def permissions_policy_issues(headers: dict[str, str]) -> list[str]:
+    """Flag absent and wildcard Permissions-Policy declarations."""
+    raw = headers.get("permissions-policy", "").lower()
+    if not raw:
+        return ["permissions-policy-absent"]
+    if re.search(r"=\s*\(\s*\*\s*\)", raw):
+        return ["permissions-policy-wildcard"]
+    return []
