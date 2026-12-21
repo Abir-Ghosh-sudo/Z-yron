@@ -116,6 +116,16 @@ def _cookie_issues(headers: dict[str, str]) -> list[str]:
     return issues
 
 
+def _cache_issues(headers: dict[str, str]) -> list[str]:
+    """Flag potentially unsafe cache directives without inspecting response bodies."""
+    cache = headers.get("cache-control", "").lower()
+    if not cache:
+        return ["cache-control-absent"]
+    if "public" in cache and ("set-cookie" in headers or "authorization" in headers):
+        return ["personalized-response-publicly-cacheable"]
+    return []
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute only passive HTTP header checks within a current immutable scope."""
     scan_id = UUID(str(scan["scan_id"]))
