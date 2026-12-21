@@ -43,3 +43,8 @@ def test_cookie_parser_detects_missing_flags_without_disclosing_values():
     issues = http.cookie_issues({"set-cookie": "session=secret; Path=/"})
     assert set(issues) == {"cookie-missing-secure", "cookie-missing-httponly", "cookie-missing-samesite"}
     assert "secret" not in " ".join(issues)
+
+
+def test_cookie_parser_does_not_match_secure_as_substring():
+    issues = http.cookie_issues({"set-cookie": "sid=x; insecure=true; HttpOnly; SameSite=Lax"})
+    assert "cookie-missing-secure" in issues
