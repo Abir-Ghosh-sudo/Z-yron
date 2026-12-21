@@ -116,3 +116,10 @@ def test_cookie_assessment_reports_missing_security_attributes():
     }
 
 
+
+def test_cache_assessment_flags_public_cookie_response():
+    assert executor._cache_issues({"cache-control": "public, max-age=60", "set-cookie": "sid=redacted"}) == [
+        "personalized-response-publicly-cacheable"
+    ]
+
+
