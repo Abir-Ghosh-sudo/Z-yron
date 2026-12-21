@@ -132,3 +132,27 @@ def cors_issues(headers: dict[str, str]) -> list[str]:
     if origin and "," in origin:
         issues.append("cors-multiple-allow-origins")
     return issues
+
+
+
+def hsts_issues(headers: dict[str, str], scheme: str) -> list[str]:
+    """Validate HSTS max-age syntax and HTTPS applicability."""
+    if scheme != "https":
+        return []
+    raw = headers.get("strict-transport-security", "")
+    if not raw:
+        return ["hsts-absent"]
+    directives: dict[str, str | None] = {}
+    for item in raw.split(";"):
+        key, sep, value = item.strip().lower().partition("=")
+        if key in directives:
+            return ["hsts-duplicate-directive"]
+        directives[key] = value.strip('"') if sep else None
+    if "max-age" not in directives:
+        return ["hsts-max-age-absent"]
+    value = directives["max-age"]
+    if value is None or not value.isdigit():
+        return ["hsts-invalid-max-age"]
+    if int(value) < 15_552_000:
+        return ["hsts-short-max-age"]
+    return []
