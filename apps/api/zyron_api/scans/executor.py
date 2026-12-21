@@ -126,6 +126,21 @@ def _cache_issues(headers: dict[str, str]) -> list[str]:
     return []
 
 
+def _csp_issues(headers: dict[str, str]) -> list[str]:
+    """Identify high-risk CSP directives from the policy header."""
+    csp = headers.get("content-security-policy", "").lower()
+    if not csp:
+        return ["csp-absent"]
+    issues = []
+    if "'unsafe-inline'" in csp:
+        issues.append("csp-unsafe-inline")
+    if "'unsafe-eval'" in csp:
+        issues.append("csp-unsafe-eval")
+    if "default-src" not in csp:
+        issues.append("csp-default-src-absent")
+    return issues
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute only passive HTTP header checks within a current immutable scope."""
     scan_id = UUID(str(scan["scan_id"]))
