@@ -18,3 +18,9 @@ def test_sandbox_policy_never_mounts_host_or_enables_network():
     assert "--network=none" in joined
     assert "--read-only" in joined
     assert "/var/run/docker.sock" not in joined
+
+
+def test_sandbox_policy_rejects_invalid_container_identity():
+    with pytest.raises(SandboxPolicyError):
+        build_docker_argv(image=IMAGE, command=("scanner",), container_name="../escape")
+
