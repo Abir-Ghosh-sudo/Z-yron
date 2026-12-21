@@ -231,3 +231,14 @@ def missing_security_headers(headers: dict[str, str], scheme: str) -> list[str]:
     return [name for name in required
             if name in headers or scheme == "https" or name != "strict-transport-security"
             if name not in headers]
+
+
+
+def assessment_issues(headers: dict[str, str], scheme: str, status_code: int) -> list[str]:
+    """Aggregate passive checks into stable, de-duplicated issue identifiers."""
+    checks = (server_disclosure(headers) + cookie_issues(headers)
+              + cache_issues(headers) + csp_issues(headers)
+              + cors_issues(headers) + hsts_issues(headers, scheme)
+              + referrer_policy_issues(headers)
+              + permissions_policy_issues(headers) + status_issues(status_code))
+    return sorted(set(checks))
