@@ -152,6 +152,25 @@ def _cors_issues(headers: dict[str, str]) -> list[str]:
     return []
 
 
+def _hsts_issues(headers: dict[str, str], scheme: str) -> list[str]:
+    """Check HTTPS HSTS presence and minimum advertised max-age."""
+    if scheme != "https":
+        return []
+    value = headers.get("strict-transport-security", "").lower()
+    if not value:
+        return ["hsts-absent"]
+    for directive in value.split(";"):
+        key, _, raw = directive.strip().partition("=")
+        if key == "max-age":
+            try:
+                if int(raw.strip('"')) < 15_552_000:
+                    return ["hsts-short-max-age"]
+            except ValueError:
+                return ["hsts-invalid-max-age"]
+            return []
+    return ["hsts-max-age-absent"]
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute only passive HTTP header checks within a current immutable scope."""
     scan_id = UUID(str(scan["scan_id"]))
