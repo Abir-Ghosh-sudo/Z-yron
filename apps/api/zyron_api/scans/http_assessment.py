@@ -191,3 +191,15 @@ def server_disclosure(headers: dict[str, str]) -> list[str]:
     """Return disclosed header names only, never their values."""
     return [name for name in ("server", "x-powered-by", "x-aspnet-version")
             if headers.get(name)]
+
+
+
+def status_issues(status_code: int) -> list[str]:
+    """Classify status codes as informational observations, not vulnerabilities."""
+    if not 100 <= status_code <= 599:
+        return ["http-invalid-status"]
+    if status_code >= 500:
+        return ["http-server-error"]
+    if status_code in {401, 403}:
+        return ["http-access-restricted"]
+    return []
