@@ -94,3 +94,24 @@ def cache_issues(headers: dict[str, str]) -> list[str]:
     if "public" in directives and ("set-cookie" in headers or "authorization" in headers):
         return ["personalized-response-publicly-cacheable"]
     return []
+
+
+
+def csp_issues(headers: dict[str, str]) -> list[str]:
+    """Inspect exact CSP directive names and source tokens."""
+    raw = headers.get("content-security-policy", "")
+    if not raw:
+        return ["csp-absent"]
+    directives: dict[str, list[str]] = {}
+    for item in raw.split(";"):
+        parts = item.strip().lower().split()
+        if parts:
+            directives.setdefault(parts[0], []).extend(parts[1:])
+    issues = []
+    if "default-src" not in directives:
+        issues.append("csp-default-src-absent")
+    if any("'unsafe-inline'" in values for values in directives.values()):
+        issues.append("csp-unsafe-inline")
+    if any("'unsafe-eval'" in values for values in directives.values()):
+        issues.append("csp-unsafe-eval")
+    return issues
