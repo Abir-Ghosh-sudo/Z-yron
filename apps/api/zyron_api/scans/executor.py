@@ -180,6 +180,15 @@ def _referrer_policy_issues(headers: dict[str, str]) -> list[str]:
     return []
 
 
+def _permissions_policy_issues(headers: dict[str, str]) -> list[str]:
+    value = headers.get("permissions-policy", "").lower()
+    if not value:
+        return ["permissions-policy-absent"]
+    if "*" in value:
+        return ["permissions-policy-wildcard"]
+    return []
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute only passive HTTP header checks within a current immutable scope."""
     scan_id = UUID(str(scan["scan_id"]))
