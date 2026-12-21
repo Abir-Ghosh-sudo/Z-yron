@@ -171,6 +171,15 @@ def _hsts_issues(headers: dict[str, str], scheme: str) -> list[str]:
     return ["hsts-max-age-absent"]
 
 
+def _referrer_policy_issues(headers: dict[str, str]) -> list[str]:
+    value = headers.get("referrer-policy", "").lower().strip()
+    if not value:
+        return ["referrer-policy-absent"]
+    if value in {"unsafe-url", "no-referrer-when-downgrade"}:
+        return ["referrer-policy-weak"]
+    return []
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute only passive HTTP header checks within a current immutable scope."""
     scan_id = UUID(str(scan["scan_id"]))
