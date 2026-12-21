@@ -100,6 +100,22 @@ def _server_disclosure(headers: dict[str, str]) -> list[str]:
             if headers.get(name)]
 
 
+def _cookie_issues(headers: dict[str, str]) -> list[str]:
+    """Inspect the combined Set-Cookie value without retaining cookie contents."""
+    value = headers.get("set-cookie", "")
+    issues: list[str] = []
+    if not value:
+        return issues
+    lowered = value.lower()
+    if "secure" not in lowered:
+        issues.append("cookie-missing-secure")
+    if "httponly" not in lowered:
+        issues.append("cookie-missing-httponly")
+    if "samesite=" not in lowered:
+        issues.append("cookie-missing-samesite")
+    return issues
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute only passive HTTP header checks within a current immutable scope."""
     scan_id = UUID(str(scan["scan_id"]))
