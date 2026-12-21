@@ -63,3 +63,11 @@ def test_cookie_parser_validates_host_prefix_requirements():
 def test_csp_parser_uses_exact_directive_tokens():
     assert http.csp_issues({"content-security-policy": "default-src 'self'; script-src 'unsafe-inline'"}) == ["csp-unsafe-inline"]
     assert http.csp_issues({"content-security-policy": "default-src 'self'; script-src 'unsafe-inline-ish'"}) == []
+
+
+def test_cors_parser_reports_invalid_credentials_and_multiple_origins():
+    issues = http.cors_issues({
+        "access-control-allow-origin": "https://a.example, https://b.example",
+        "access-control-allow-credentials": "yes",
+    })
+    assert set(issues) == {"cors-invalid-credentials-value", "cors-multiple-allow-origins"}
