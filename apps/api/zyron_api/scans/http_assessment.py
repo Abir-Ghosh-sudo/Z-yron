@@ -251,3 +251,17 @@ def safe_evidence_headers(headers: dict[str, str]) -> list[str]:
              "x-content-type-options", "x-frame-options",
              "referrer-policy", "permissions-policy")
     return sorted(name for name in names if name in headers)
+
+
+
+def parse_status_line(line: str) -> tuple[str, int]:
+    """Parse an HTTP status line and reject malformed protocol/status fields."""
+    parts = line.split(" ", 2)
+    if len(parts) < 2 or parts[0] not in {"HTTP/1.0", "HTTP/1.1"}:
+        raise ValueError("Malformed HTTP status line")
+    if len(parts[1]) != 3 or not parts[1].isdigit():
+        raise ValueError("Malformed HTTP status code")
+    code = int(parts[1])
+    if not 100 <= code <= 599:
+        raise ValueError("HTTP status code out of range")
+    return parts[0], code
