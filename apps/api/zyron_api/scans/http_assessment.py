@@ -220,3 +220,14 @@ def duplicate_security_headers(lines: Iterable[str]) -> list[str]:
             duplicates.add(name)
         seen.add(name)
     return sorted(duplicates)
+
+
+
+def missing_security_headers(headers: dict[str, str], scheme: str) -> list[str]:
+    """List absent baseline headers, excluding HSTS on cleartext HTTP."""
+    required = ("strict-transport-security", "content-security-policy",
+                "x-content-type-options", "x-frame-options",
+                "referrer-policy", "permissions-policy")
+    return [name for name in required
+            if name in headers or scheme == "https" or name != "strict-transport-security"
+            if name not in headers]
