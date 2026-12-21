@@ -137,3 +137,10 @@ def test_cors_assessment_flags_wildcard_credentials():
     }) == ["cors-wildcard-with-credentials"]
 
 
+
+def test_hsts_assessment_requires_sufficient_max_age_on_https():
+    assert executor._hsts_issues({}, "https") == ["hsts-absent"]
+    assert executor._hsts_issues({"strict-transport-security": "max-age=31536000"}, "https") == []
+    assert executor._hsts_issues({}, "http") == []
+
+
