@@ -58,3 +58,8 @@ def test_cookie_parser_flags_samesite_none_without_secure():
 def test_cookie_parser_validates_host_prefix_requirements():
     issues = http.cookie_issues({"set-cookie": "__Host-session=x; Secure; HttpOnly; SameSite=Lax; Path=/"})
     assert "cookie-host-prefix-invalid" not in issues
+
+
+def test_csp_parser_uses_exact_directive_tokens():
+    assert http.csp_issues({"content-security-policy": "default-src 'self'; script-src 'unsafe-inline'"}) == ["csp-unsafe-inline"]
+    assert http.csp_issues({"content-security-policy": "default-src 'self'; script-src 'unsafe-inline-ish'"}) == []
