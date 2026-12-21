@@ -242,3 +242,12 @@ def assessment_issues(headers: dict[str, str], scheme: str, status_code: int) ->
               + referrer_policy_issues(headers)
               + permissions_policy_issues(headers) + status_issues(status_code))
     return sorted(set(checks))
+
+
+
+def safe_evidence_headers(headers: dict[str, str]) -> list[str]:
+    """Return names of recognized present security headers only."""
+    names = ("strict-transport-security", "content-security-policy",
+             "x-content-type-options", "x-frame-options",
+             "referrer-policy", "permissions-policy")
+    return sorted(name for name in names if name in headers)
