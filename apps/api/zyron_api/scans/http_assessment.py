@@ -1,0 +1,83 @@
+"""Pure parsers and passive checks for bounded HTTP response metadata.
+
+This module never sends traffic and never stores raw cookie values. It accepts
+already bounded response headers from the authorized passive scanner.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+
+MAX_HEADER_COUNT = 100
+MAX_HEADER_VALUE = 2048
+TOKEN_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9a-z-]+$")
+
+
+def normalize_header_name(name: str) -> str:
+    """Normalize a valid HTTP field name or reject malformed input."""
+    value = name.strip().lower()
+    if not value or not TOKEN_RE.fullmatch(value):
+        raise ValueError("Invalid HTTP header name")
+    return value
+
+
+def normalize_header_value(value: str) -> str:
+    """Trim optional whitespace and reject control characters."""
+    clean = value.strip(" \t")
+    if any((ord(char) < 32 and char != "\t") or ord(char) == 127 for char in clean):
+        raise ValueError("Invalid control character in HTTP header")
+    return clean[:MAX_HEADER_VALUE]
+
+
+def parse_header_lines(lines: Iterable[str]) -> dict[str, str]:
+    """Parse bounded header lines, preserving each Set-Cookie boundary."""
+    headers: dict[str, str] = {}
+    count = 0
+    for line in lines:
+        if not line:
+            continue
+        count += 1
+        if count > MAX_HEADER_COUNT:
+            raise ValueError("Too many HTTP response headers")
+        if line[:1] in {" ", "\t"} or ":" not in line:
+            raise ValueError("Malformed or folded HTTP response header")
+        name, value = line.split(":", 1)
+        key = normalize_header_name(name)
+        clean = normalize_header_value(value)
+        if key == "set-cookie" and key in headers:
+            headers[key] += "\n" + clean
+        elif key in headers:
+            headers[key] += ", " + clean
+        else:
+            headers[key] = clean
+    return headers
+
+
+def cookie_issues(headers: dict[str, str]) -> list[str]:
+    """Check cookie flags independently without returning cookie values."""
+    raw = headers.get("set-cookie", "")
+    if not raw:
+        return []
+    issues: set[str] = set()
+    for cookie in raw.splitlines():
+        parts = [part.strip() for part in cookie.split(";")]
+        if not parts or not parts[0] or "=" not in parts[0]:
+            issues.add("cookie-malformed")
+            continue
+        attrs = {part.partition("=")[0].strip().lower() for part in parts[1:] if part}
+        same_site = next((part.partition("=")[2].strip().lower()
+                          for part in parts[1:] if part.lower().startswith("samesite=")), "")
+        if "secure" not in attrs:
+            issues.add("cookie-missing-secure")
+        if "httponly" not in attrs:
+            issues.add("cookie-missing-httponly")
+        if not same_site:
+            issues.add("cookie-missing-samesite")
+        if same_site == "none" and "secure" not in attrs:
+            issues.add("cookie-samesite-none-without-secure")
+        name = parts[0].partition("=")[0]
+        if name.startswith("__Secure-") and "secure" not in attrs:
+            issues.add("cookie-secure-prefix-invalid")
+        if name.startswith("__Host-") and ("secure" not in attrs or "domain" in attrs or "path=/" not in [p.lower() for p in parts[1:]]):
+            issues.add("cookie-host-prefix-invalid")
+    return sorted(issues)
