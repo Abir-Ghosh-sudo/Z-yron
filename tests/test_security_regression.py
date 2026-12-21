@@ -43,3 +43,13 @@ def test_sast_findings_keep_potential_status():
     assert findings
     assert {finding.status for finding in findings} == {"potential"}
 
+
+
+def test_passive_assessment_does_not_retain_cookie_values():
+    headers = {"set-cookie": "session=secret; Path=/"}
+    issues = executor._cookie_issues(headers)
+    assert "secret" not in " ".join(issues)
+    assert set(issues) == {
+        "cookie-missing-secure", "cookie-missing-httponly", "cookie-missing-samesite"
+    }
+
