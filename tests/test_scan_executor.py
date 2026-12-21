@@ -104,3 +104,8 @@ def test_http_does_not_report_hsts_as_missing():
 def test_https_reports_hsts_when_absent():
     missing = executor._missing_security_headers({}, "https")
     assert "strict-transport-security" in missing
+
+def test_server_disclosure_is_reported_without_exposing_values():
+    assert executor._server_disclosure({"server": "nginx/1.2", "x-powered-by": "PHP"}) == ["server", "x-powered-by"]
+
+
