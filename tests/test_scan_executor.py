@@ -123,3 +123,9 @@ def test_cache_assessment_flags_public_cookie_response():
     ]
 
 
+
+def test_csp_assessment_flags_unsafe_directives():
+    issues = executor._csp_issues({"content-security-policy": "default-src * 'unsafe-inline' 'unsafe-eval'"})
+    assert set(issues) == {"csp-unsafe-inline", "csp-unsafe-eval"}
+
+
