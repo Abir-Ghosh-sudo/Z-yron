@@ -22,11 +22,13 @@ def normalize_header_name(name: str) -> str:
 
 
 def normalize_header_value(value: str) -> str:
-    """Trim optional whitespace and reject control characters."""
+    """Trim optional whitespace and reject controls and oversized values."""
     clean = value.strip(" \t")
     if any((ord(char) < 32 and char != "\t") or ord(char) == 127 for char in clean):
         raise ValueError("Invalid control character in HTTP header")
-    return clean[:MAX_HEADER_VALUE]
+    if len(clean) > MAX_HEADER_VALUE:
+        raise ValueError("HTTP header value exceeds configured limit")
+    return clean
 
 
 def parse_header_lines(lines: Iterable[str]) -> dict[str, str]:
@@ -78,10 +80,12 @@ def cookie_issues(headers: dict[str, str]) -> list[str]:
         name = parts[0].partition("=")[0]
         if name.startswith("__Secure-") and "secure" not in attrs:
             issues.add("cookie-secure-prefix-invalid")
-        if name.startswith("__Host-") and ("secure" not in attrs or "domain" in attrs or "path=/" not in [p.lower() for p in parts[1:]]):
+        if name.startswith("__Host-") and (
+            "secure" not in attrs or "domain" in attrs
+            or "path=/" not in [part.lower() for part in parts[1:]]
+        ):
             issues.add("cookie-host-prefix-invalid")
     return sorted(issues)
-
 
 
 def cache_issues(headers: dict[str, str]) -> list[str]:
@@ -94,7 +98,6 @@ def cache_issues(headers: dict[str, str]) -> list[str]:
     if "public" in directives and ("set-cookie" in headers or "authorization" in headers):
         return ["personalized-response-publicly-cacheable"]
     return []
-
 
 
 def csp_issues(headers: dict[str, str]) -> list[str]:
@@ -117,7 +120,6 @@ def csp_issues(headers: dict[str, str]) -> list[str]:
     return issues
 
 
-
 def cors_issues(headers: dict[str, str]) -> list[str]:
     """Assess wildcard CORS and malformed credential combinations."""
     origin = headers.get("access-control-allow-origin", "").strip()
@@ -132,7 +134,6 @@ def cors_issues(headers: dict[str, str]) -> list[str]:
     if origin and "," in origin:
         issues.append("cors-multiple-allow-origins")
     return issues
-
 
 
 def hsts_issues(headers: dict[str, str], scheme: str) -> list[str]:
@@ -158,7 +159,6 @@ def hsts_issues(headers: dict[str, str], scheme: str) -> list[str]:
     return []
 
 
-
 def referrer_policy_issues(headers: dict[str, str]) -> list[str]:
     """Validate supported Referrer-Policy tokens conservatively."""
     raw = headers.get("referrer-policy", "").lower()
@@ -175,7 +175,6 @@ def referrer_policy_issues(headers: dict[str, str]) -> list[str]:
     return []
 
 
-
 def permissions_policy_issues(headers: dict[str, str]) -> list[str]:
     """Flag absent and wildcard Permissions-Policy declarations."""
     raw = headers.get("permissions-policy", "").lower()
@@ -186,12 +185,10 @@ def permissions_policy_issues(headers: dict[str, str]) -> list[str]:
     return []
 
 
-
 def server_disclosure(headers: dict[str, str]) -> list[str]:
     """Return disclosed header names only, never their values."""
     return [name for name in ("server", "x-powered-by", "x-aspnet-version")
             if headers.get(name)]
-
 
 
 def status_issues(status_code: int) -> list[str]:
@@ -203,7 +200,6 @@ def status_issues(status_code: int) -> list[str]:
     if status_code in {401, 403}:
         return ["http-access-restricted"]
     return []
-
 
 
 def duplicate_security_headers(lines: Iterable[str]) -> list[str]:
@@ -222,16 +218,13 @@ def duplicate_security_headers(lines: Iterable[str]) -> list[str]:
     return sorted(duplicates)
 
 
-
 def missing_security_headers(headers: dict[str, str], scheme: str) -> list[str]:
     """List absent baseline headers, excluding HSTS on cleartext HTTP."""
-    required = ("strict-transport-security", "content-security-policy",
-                "x-content-type-options", "x-frame-options",
-                "referrer-policy", "permissions-policy")
-    return [name for name in required
-            if name in headers or scheme == "https" or name != "strict-transport-security"
-            if name not in headers]
-
+    required = ["content-security-policy", "x-content-type-options",
+                "x-frame-options", "referrer-policy", "permissions-policy"]
+    if scheme == "https":
+        required.insert(0, "strict-transport-security")
+    return [name for name in required if name not in headers]
 
 
 def assessment_issues(headers: dict[str, str], scheme: str, status_code: int) -> list[str]:
@@ -244,14 +237,12 @@ def assessment_issues(headers: dict[str, str], scheme: str, status_code: int) ->
     return sorted(set(checks))
 
 
-
 def safe_evidence_headers(headers: dict[str, str]) -> list[str]:
     """Return names of recognized present security headers only."""
     names = ("strict-transport-security", "content-security-policy",
              "x-content-type-options", "x-frame-options",
              "referrer-policy", "permissions-policy")
     return sorted(name for name in names if name in headers)
-
 
 
 def parse_status_line(line: str) -> tuple[str, int]:
@@ -265,7 +256,6 @@ def parse_status_line(line: str) -> tuple[str, int]:
     if not 100 <= code <= 599:
         raise ValueError("HTTP status code out of range")
     return parts[0], code
-
 
 
 def response_header_size(lines: Iterable[str]) -> int:
