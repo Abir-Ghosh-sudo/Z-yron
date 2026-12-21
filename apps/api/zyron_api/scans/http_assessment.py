@@ -115,3 +115,20 @@ def csp_issues(headers: dict[str, str]) -> list[str]:
     if any("'unsafe-eval'" in values for values in directives.values()):
         issues.append("csp-unsafe-eval")
     return issues
+
+
+
+def cors_issues(headers: dict[str, str]) -> list[str]:
+    """Assess wildcard CORS and malformed credential combinations."""
+    origin = headers.get("access-control-allow-origin", "").strip()
+    credentials = headers.get("access-control-allow-credentials", "").strip().lower()
+    issues = []
+    if origin == "*" and credentials == "true":
+        issues.append("cors-wildcard-with-credentials")
+    elif origin == "*":
+        issues.append("cors-wildcard-origin")
+    if credentials and credentials not in {"true", "false"}:
+        issues.append("cors-invalid-credentials-value")
+    if origin and "," in origin:
+        issues.append("cors-multiple-allow-origins")
+    return issues
