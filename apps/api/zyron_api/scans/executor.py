@@ -83,7 +83,8 @@ async def _head(origin: str) -> tuple[int, dict[str, str], str]:
                     key = name.strip().lower()
                     clean_value = value.strip()[:2048]
                     if key == "set-cookie" and key in headers:
-                        headers[key] += "; " + clean_value
+                        # Preserve cookie boundaries; Set-Cookie is not a list header.
+                        headers[key] += "\\n" + clean_value
                     else:
                         headers[key] = clean_value
             return int(parts[1]), headers, address
@@ -108,17 +109,28 @@ def _server_disclosure(headers: dict[str, str]) -> list[str]:
 def _cookie_issues(headers: dict[str, str]) -> list[str]:
     """Inspect the combined Set-Cookie value without retaining cookie contents."""
     value = headers.get("set-cookie", "")
-    issues: list[str] = []
     if not value:
-        return issues
-    lowered = value.lower()
-    if "secure" not in lowered:
-        issues.append("cookie-missing-secure")
-    if "httponly" not in lowered:
-        issues.append("cookie-missing-httponly")
-    if "samesite=" not in lowered:
-        issues.append("cookie-missing-samesite")
-    return issues
+        return []
+
+    issues: set[str] = set()
+    for cookie in value.splitlines():
+        # Attribute names must match exactly; substring checks misclassify
+        # values such as "insecure=true" as the Secure attribute.
+        attributes = {
+            part.strip().partition("=")[0].strip().lower()
+            for part in cookie.split(";")[1:]
+            if part.strip()
+        }
+        if "secure" not in attributes:
+            issues.add("cookie-missing-secure")
+        if "httponly" not in attributes:
+            issues.add("cookie-missing-httponly")
+        if not any(
+            part.strip().lower().startswith("samesite=")
+            for part in cookie.split(";")[1:]
+        ):
+            issues.add("cookie-missing-samesite")
+    return sorted(issues)
 
 
 def _cache_issues(headers: dict[str, str]) -> list[str]:
