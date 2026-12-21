@@ -71,3 +71,8 @@ def test_cors_parser_reports_invalid_credentials_and_multiple_origins():
         "access-control-allow-credentials": "yes",
     })
     assert set(issues) == {"cors-invalid-credentials-value", "cors-multiple-allow-origins"}
+
+
+def test_hsts_parser_rejects_duplicate_and_short_max_age():
+    assert http.hsts_issues({"strict-transport-security": "max-age=10"}, "https") == ["hsts-short-max-age"]
+    assert http.hsts_issues({"strict-transport-security": "max-age=31536000; max-age=1"}, "https") == ["hsts-duplicate-directive"]
