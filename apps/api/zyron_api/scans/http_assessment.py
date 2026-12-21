@@ -203,3 +203,20 @@ def status_issues(status_code: int) -> list[str]:
     if status_code in {401, 403}:
         return ["http-access-restricted"]
     return []
+
+
+
+def duplicate_security_headers(lines: Iterable[str]) -> list[str]:
+    """Identify repeated security-sensitive fields before values are merged."""
+    watched = {"content-security-policy", "strict-transport-security",
+               "access-control-allow-origin", "x-frame-options"}
+    seen: set[str] = set()
+    duplicates: set[str] = set()
+    for line in lines:
+        if ":" not in line:
+            continue
+        name = line.split(":", 1)[0].strip().lower()
+        if name in watched and name in seen:
+            duplicates.add(name)
+        seen.add(name)
+    return sorted(duplicates)
