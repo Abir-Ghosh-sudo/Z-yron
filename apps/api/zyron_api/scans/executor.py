@@ -21,6 +21,7 @@ from zyron_api.persistence.evidence import (
 from zyron_api.persistence.postgres import get_scope_snapshot
 from zyron_api.policy.network import validate_resolved_addresses
 from zyron_api.policy.scope import ScopeError, enforce_scope
+from zyron_api.scans import http_assessment
 
 CHECK_ID = "ZY-PASSIVE-HTTP-HEADERS-001"
 SECURITY_HEADERS = (
@@ -73,21 +74,12 @@ async def _head(origin: str) -> tuple[int, dict[str, str], str]:
             if len(raw) > 16_384:
                 raise ValueError("Response headers exceed 16 KiB")
             lines = raw.decode("iso-8859-1").split("\r\n")
-            parts = lines[0].split(" ", 2)
-            if len(parts) < 2 or not parts[1].isdigit():
-                raise ValueError("Malformed HTTP status line")
-            headers: dict[str, str] = {}
-            for line in lines[1:]:
-                if ":" in line:
-                    name, value = line.split(":", 1)
-                    key = name.strip().lower()
-                    clean_value = value.strip()[:2048]
-                    if key == "set-cookie" and key in headers:
-                        # Preserve cookie boundaries; Set-Cookie is not a list header.
-                        headers[key] += "\n" + clean_value
-                    else:
-                        headers[key] = clean_value
-            return int(parts[1]), headers, address
+            _, status_code = http_assessment.parse_status_line(lines[0])
+            header_lines = [line for line in lines[1:] if line]
+            if http_assessment.response_header_size(header_lines) > 16_384:
+                raise ValueError("Response headers exceed 16 KiB")
+            headers = http_assessment.parse_header_lines(header_lines)
+            return status_code, headers, address
         finally:
             writer.close()
             await writer.wait_closed()
@@ -107,30 +99,8 @@ def _server_disclosure(headers: dict[str, str]) -> list[str]:
 
 
 def _cookie_issues(headers: dict[str, str]) -> list[str]:
-    """Inspect the combined Set-Cookie value without retaining cookie contents."""
-    value = headers.get("set-cookie", "")
-    if not value:
-        return []
-
-    issues: set[str] = set()
-    for cookie in value.splitlines():
-        # Attribute names must match exactly; substring checks misclassify
-        # values such as "insecure=true" as the Secure attribute.
-        attributes = {
-            part.strip().partition("=")[0].strip().lower()
-            for part in cookie.split(";")[1:]
-            if part.strip()
-        }
-        if "secure" not in attributes:
-            issues.add("cookie-missing-secure")
-        if "httponly" not in attributes:
-            issues.add("cookie-missing-httponly")
-        if not any(
-            part.strip().lower().startswith("samesite=")
-            for part in cookie.split(";")[1:]
-        ):
-            issues.add("cookie-missing-samesite")
-    return sorted(issues)
+    """Inspect cookie attributes without retaining cookie contents."""
+    return http_assessment.cookie_issues(headers)
 
 
 def _cache_issues(headers: dict[str, str]) -> list[str]:
