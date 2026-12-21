@@ -37,3 +37,9 @@ def test_status_line_parser_accepts_http11_and_rejects_invalid_status():
     assert http.parse_status_line("HTTP/1.1 204 No Content") == ("HTTP/1.1", 204)
     with pytest.raises(ValueError):
         http.parse_status_line("HTTP/2 200 OK")
+
+
+def test_cookie_parser_detects_missing_flags_without_disclosing_values():
+    issues = http.cookie_issues({"set-cookie": "session=secret; Path=/"})
+    assert set(issues) == {"cookie-missing-secure", "cookie-missing-httponly", "cookie-missing-samesite"}
+    assert "secret" not in " ".join(issues)
