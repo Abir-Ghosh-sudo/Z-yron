@@ -184,3 +184,10 @@ def permissions_policy_issues(headers: dict[str, str]) -> list[str]:
     if re.search(r"=\s*\(\s*\*\s*\)", raw):
         return ["permissions-policy-wildcard"]
     return []
+
+
+
+def server_disclosure(headers: dict[str, str]) -> list[str]:
+    """Return disclosed header names only, never their values."""
+    return [name for name in ("server", "x-powered-by", "x-aspnet-version")
+            if headers.get(name)]
