@@ -150,3 +150,10 @@ def test_referrer_policy_assessment_flags_weak_and_missing_values():
     assert executor._referrer_policy_issues({"referrer-policy": "unsafe-url"}) == ["referrer-policy-weak"]
 
 
+
+def test_permissions_policy_assessment_flags_wildcard():
+    assert executor._permissions_policy_issues({"permissions-policy": "camera=*, microphone=()"}) == [
+        "permissions-policy-wildcard"
+    ]
+
+
