@@ -109,3 +109,10 @@ def test_server_disclosure_is_reported_without_exposing_values():
     assert executor._server_disclosure({"server": "nginx/1.2", "x-powered-by": "PHP"}) == ["server", "x-powered-by"]
 
 
+
+def test_cookie_assessment_reports_missing_security_attributes():
+    assert set(executor._cookie_issues({"set-cookie": "sid=redacted; Path=/" })) == {
+        "cookie-missing-secure", "cookie-missing-httponly", "cookie-missing-samesite"
+    }
+
+
