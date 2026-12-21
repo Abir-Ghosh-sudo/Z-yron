@@ -164,3 +164,27 @@ def test_status_assessment_is_informational_not_a_vulnerability_claim():
     assert executor._status_issues(200) == []
 
 
+
+@pytest.mark.asyncio
+async def test_executor_persists_passive_assessment_without_following_redirects(monkeypatch):
+    snapshot = make_scope()
+    monkeypatch.setattr(executor, "get_scope_snapshot", AsyncMock(return_value=snapshot))
+    monkeypatch.setattr(executor, "_head", AsyncMock(return_value=(
+        302,
+        {"server": "example", "content-security-policy": "default-src * 'unsafe-inline'",
+         "access-control-allow-origin": "*", "access-control-allow-credentials": "true"},
+        "93.184.216.34",
+    )))
+    monkeypatch.setattr(executor, "record_security_header_findings", AsyncMock())
+    record = AsyncMock()
+    monkeypatch.setattr(executor, "record_scan_evidence", record)
+
+    await executor.execute_scan({
+        "scan_id": uuid4(), "requested_by": "user-1", "scope_snapshot_id": "scope_test"
+    })
+
+    details = record.await_args.kwargs["details"]
+    assert details["redirect_followed"] is False
+    assert "server" in details["passive_assessment_issues"]
+    assert "csp-unsafe-inline" in details["passive_assessment_issues"]
+    assert "cors-wildcard-with-credentials" in details["passive_assessment_issues"]
