@@ -205,18 +205,10 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         try:
             status_code, headers, pinned_address = await _head(target.origin)
             scheme = urlsplit(target.origin).scheme
-            missing = _missing_security_headers(headers, scheme)
-            passive_issues = sorted(set(
-                _server_disclosure(headers)
-                + _cookie_issues(headers)
-                + _cache_issues(headers)
-                + _csp_issues(headers)
-                + _cors_issues(headers)
-                + _hsts_issues(headers, scheme)
-                + _referrer_policy_issues(headers)
-                + _permissions_policy_issues(headers)
-                + _status_issues(status_code)
-            ))
+            missing = http_assessment.missing_security_headers(headers, scheme)
+            passive_issues = http_assessment.assessment_issues(
+                headers, scheme, status_code
+            )
             await record_security_header_findings(
                 scan_id=scan_id,
                 target_origin=target.origin,
