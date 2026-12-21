@@ -42,7 +42,7 @@ async def _resolve_public(hostname: str, port: int) -> tuple[IPv4Address | IPv6A
     return validate_resolved_addresses(item[4][0] for item in results)
 
 
-async def _head(origin: str) -> tuple[int, dict[str, str], str]:
+async def _head(origin: str) -> tuple[int, dict[str, str], str, list[str]]:
     parsed = urlsplit(origin)
     hostname = parsed.hostname
     if hostname is None:
@@ -78,8 +78,9 @@ async def _head(origin: str) -> tuple[int, dict[str, str], str]:
             header_lines = [line for line in lines[1:] if line]
             if http_assessment.response_header_size(header_lines) > 16_384:
                 raise ValueError("Response headers exceed 16 KiB")
+            duplicate_headers = http_assessment.duplicate_security_headers(header_lines)
             headers = http_assessment.parse_header_lines(header_lines)
-            return status_code, headers, address
+            return status_code, headers, address, duplicate_headers
         finally:
             writer.close()
             await writer.wait_closed()
@@ -203,12 +204,16 @@ async def execute_scan(scan: dict[str, Any]) -> None:
             await asyncio.sleep(60 / snapshot.request_rate_per_minute)
         enforce_scope(target.origin, snapshot)
         try:
-            status_code, headers, pinned_address = await _head(target.origin)
+            status_code, headers, pinned_address, duplicate_headers = await _head(target.origin)
             scheme = urlsplit(target.origin).scheme
             missing = http_assessment.missing_security_headers(headers, scheme)
             passive_issues = http_assessment.assessment_issues(
                 headers, scheme, status_code
             )
+            passive_issues.extend(
+                f"duplicate-security-header:{name}" for name in duplicate_headers
+            )
+            passive_issues = sorted(set(passive_issues))
             await record_security_header_findings(
                 scan_id=scan_id,
                 target_origin=target.origin,
