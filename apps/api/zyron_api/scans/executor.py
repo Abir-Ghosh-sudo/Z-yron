@@ -80,7 +80,12 @@ async def _head(origin: str) -> tuple[int, dict[str, str], str]:
             for line in lines[1:]:
                 if ":" in line:
                     name, value = line.split(":", 1)
-                    headers[name.strip().lower()] = value.strip()[:2048]
+                    key = name.strip().lower()
+                    clean_value = value.strip()[:2048]
+                    if key == "set-cookie" and key in headers:
+                        headers[key] += "; " + clean_value
+                    else:
+                        headers[key] = clean_value
             return int(parts[1]), headers, address
         finally:
             writer.close()
@@ -217,7 +222,19 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         enforce_scope(target.origin, snapshot)
         try:
             status_code, headers, pinned_address = await _head(target.origin)
-            missing = _missing_security_headers(headers, urlsplit(target.origin).scheme)
+            scheme = urlsplit(target.origin).scheme
+            missing = _missing_security_headers(headers, scheme)
+            passive_issues = sorted(set(
+                _server_disclosure(headers)
+                + _cookie_issues(headers)
+                + _cache_issues(headers)
+                + _csp_issues(headers)
+                + _cors_issues(headers)
+                + _hsts_issues(headers, scheme)
+                + _referrer_policy_issues(headers)
+                + _permissions_policy_issues(headers)
+                + _status_issues(status_code)
+            ))
             await record_security_header_findings(
                 scan_id=scan_id,
                 target_origin=target.origin,
@@ -233,6 +250,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                     "resolved_address": pinned_address,
                     "redirect_followed": False,
                     "missing_security_headers": missing,
+                    "passive_assessment_issues": passive_issues,
                     "present_security_headers": sorted(
                         name for name in SECURITY_HEADERS if name in headers and (name != "strict-transport-security" or urlsplit(target.origin).scheme == "https")
                     ),
