@@ -157,3 +157,10 @@ def test_permissions_policy_assessment_flags_wildcard():
     ]
 
 
+
+def test_status_assessment_is_informational_not_a_vulnerability_claim():
+    assert executor._status_issues(503) == ["http-server-error"]
+    assert executor._status_issues(403) == ["http-access-restricted"]
+    assert executor._status_issues(200) == []
+
+
