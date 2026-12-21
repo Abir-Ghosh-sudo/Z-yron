@@ -48,3 +48,8 @@ def test_cookie_parser_detects_missing_flags_without_disclosing_values():
 def test_cookie_parser_does_not_match_secure_as_substring():
     issues = http.cookie_issues({"set-cookie": "sid=x; insecure=true; HttpOnly; SameSite=Lax"})
     assert "cookie-missing-secure" in issues
+
+
+def test_cookie_parser_flags_samesite_none_without_secure():
+    issues = http.cookie_issues({"set-cookie": "sid=x; SameSite=None; HttpOnly"})
+    assert "cookie-samesite-none-without-secure" in issues
