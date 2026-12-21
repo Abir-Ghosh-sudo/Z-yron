@@ -84,7 +84,7 @@ async def _head(origin: str) -> tuple[int, dict[str, str], str]:
                     clean_value = value.strip()[:2048]
                     if key == "set-cookie" and key in headers:
                         # Preserve cookie boundaries; Set-Cookie is not a list header.
-                        headers[key] += "\\n" + clean_value
+                        headers[key] += "\n" + clean_value
                     else:
                         headers[key] = clean_value
             return int(parts[1]), headers, address
