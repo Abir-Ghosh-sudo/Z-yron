@@ -156,3 +156,20 @@ def hsts_issues(headers: dict[str, str], scheme: str) -> list[str]:
     if int(value) < 15_552_000:
         return ["hsts-short-max-age"]
     return []
+
+
+
+def referrer_policy_issues(headers: dict[str, str]) -> list[str]:
+    """Validate supported Referrer-Policy tokens conservatively."""
+    raw = headers.get("referrer-policy", "").lower()
+    if not raw:
+        return ["referrer-policy-absent"]
+    tokens = [item.strip() for item in raw.split(",") if item.strip()]
+    valid = {"no-referrer", "no-referrer-when-downgrade", "origin",
+             "origin-when-cross-origin", "same-origin", "strict-origin",
+             "strict-origin-when-cross-origin", "unsafe-url"}
+    if not tokens or any(token not in valid for token in tokens):
+        return ["referrer-policy-invalid"]
+    if tokens[-1] in {"unsafe-url", "no-referrer-when-downgrade"}:
+        return ["referrer-policy-weak"]
+    return []
