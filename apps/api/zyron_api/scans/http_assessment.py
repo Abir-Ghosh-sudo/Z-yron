@@ -81,3 +81,16 @@ def cookie_issues(headers: dict[str, str]) -> list[str]:
         if name.startswith("__Host-") and ("secure" not in attrs or "domain" in attrs or "path=/" not in [p.lower() for p in parts[1:]]):
             issues.add("cookie-host-prefix-invalid")
     return sorted(issues)
+
+
+
+def cache_issues(headers: dict[str, str]) -> list[str]:
+    """Parse Cache-Control directives instead of substring matching."""
+    raw = headers.get("cache-control", "")
+    if not raw:
+        return ["cache-control-absent"]
+    directives = {part.strip().partition("=")[0].lower()
+                  for part in raw.split(",") if part.strip()}
+    if "public" in directives and ("set-cookie" in headers or "authorization" in headers):
+        return ["personalized-response-publicly-cacheable"]
+    return []
