@@ -188,3 +188,25 @@ async def test_executor_persists_passive_assessment_without_following_redirects(
     assert "server" in details["passive_assessment_issues"]
     assert "csp-unsafe-inline" in details["passive_assessment_issues"]
     assert "cors-wildcard-with-credentials" in details["passive_assessment_issues"]
+
+def test_cookie_assessment_does_not_accept_substring_as_secure_attribute():
+    issues = executor._cookie_issues({
+        "set-cookie": "sid=abc; insecure=true; httponly; samesite=lax"
+    })
+    assert issues == ["cookie-missing-secure"]
+
+
+def test_cookie_assessment_checks_each_cookie_independently():
+    issues = executor._cookie_issues({
+        "set-cookie": (
+            "session=redacted; Secure; HttpOnly; SameSite=Lax\\n"
+            "preference=redacted; Secure"
+        )
+    })
+    assert issues == ["cookie-missing-httponly", "cookie-missing-samesite"]
+
+
+def test_cookie_assessment_accepts_exact_case_insensitive_attributes():
+    assert executor._cookie_issues({
+        "set-cookie": "sid=redacted; sEcUrE; hTtPoNlY; sAmEsItE=Strict"
+    }) == []
