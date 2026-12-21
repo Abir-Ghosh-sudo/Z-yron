@@ -141,6 +141,17 @@ def _csp_issues(headers: dict[str, str]) -> list[str]:
     return issues
 
 
+def _cors_issues(headers: dict[str, str]) -> list[str]:
+    """Detect wildcard CORS combined with credential allowance."""
+    origin = headers.get("access-control-allow-origin", "").strip()
+    credentials = headers.get("access-control-allow-credentials", "").strip().lower()
+    if origin == "*" and credentials == "true":
+        return ["cors-wildcard-with-credentials"]
+    if origin == "*":
+        return ["cors-wildcard-origin"]
+    return []
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute only passive HTTP header checks within a current immutable scope."""
     scan_id = UUID(str(scan["scan_id"]))
