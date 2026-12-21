@@ -24,3 +24,12 @@ def test_sandbox_policy_rejects_invalid_container_identity():
     with pytest.raises(SandboxPolicyError):
         build_docker_argv(image=IMAGE, command=("scanner",), container_name="../escape")
 
+
+
+def test_sast_analysis_does_not_execute_source_payload(tmp_path):
+    marker = tmp_path / "executed"
+    source = f"open({str(marker)!r}, 'w').write('bad')"
+    request = SourceAnalysisRequest(files=[{"path": "payload.py", "content": source}])
+    analyze_source_files(request.files)
+    assert not marker.exists()
+
