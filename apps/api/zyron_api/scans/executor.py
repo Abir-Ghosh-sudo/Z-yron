@@ -94,6 +94,12 @@ def _missing_security_headers(headers: dict[str, str], scheme: str) -> list[str]
     return [name for name in required if name not in headers]
 
 
+def _server_disclosure(headers: dict[str, str]) -> list[str]:
+    """Return header names that disclose implementation details."""
+    return [name for name in ("server", "x-powered-by", "x-aspnet-version")
+            if headers.get(name)]
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute only passive HTTP header checks within a current immutable scope."""
     scan_id = UUID(str(scan["scan_id"]))
