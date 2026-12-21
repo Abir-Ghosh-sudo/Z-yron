@@ -265,3 +265,9 @@ def parse_status_line(line: str) -> tuple[str, int]:
     if not 100 <= code <= 599:
         raise ValueError("HTTP status code out of range")
     return parts[0], code
+
+
+
+def response_header_size(lines: Iterable[str]) -> int:
+    """Calculate encoded response header bytes with CRLF framing."""
+    return sum(len(line.encode("iso-8859-1", errors="strict")) + 2 for line in lines) + 2
