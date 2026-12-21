@@ -53,3 +53,8 @@ def test_cookie_parser_does_not_match_secure_as_substring():
 def test_cookie_parser_flags_samesite_none_without_secure():
     issues = http.cookie_issues({"set-cookie": "sid=x; SameSite=None; HttpOnly"})
     assert "cookie-samesite-none-without-secure" in issues
+
+
+def test_cookie_parser_validates_host_prefix_requirements():
+    issues = http.cookie_issues({"set-cookie": "__Host-session=x; Secure; HttpOnly; SameSite=Lax; Path=/"})
+    assert "cookie-host-prefix-invalid" not in issues
