@@ -189,6 +189,15 @@ def _permissions_policy_issues(headers: dict[str, str]) -> list[str]:
     return []
 
 
+def _status_issues(status_code: int) -> list[str]:
+    """Describe unusual HTTP status classes without treating them as vulnerabilities."""
+    if status_code >= 500:
+        return ["http-server-error"]
+    if status_code in {401, 403}:
+        return ["http-access-restricted"]
+    return []
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute only passive HTTP header checks within a current immutable scope."""
     scan_id = UUID(str(scan["scan_id"]))
