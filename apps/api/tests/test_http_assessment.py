@@ -31,3 +31,9 @@ def test_header_parser_rejects_obsolete_folded_headers():
 def test_header_parser_enforces_header_count_limit():
     with pytest.raises(ValueError, match="Too many"):
         http.parse_header_lines([f"X-{index}: v" for index in range(http.MAX_HEADER_COUNT + 1)])
+
+
+def test_status_line_parser_accepts_http11_and_rejects_invalid_status():
+    assert http.parse_status_line("HTTP/1.1 204 No Content") == ("HTTP/1.1", 204)
+    with pytest.raises(ValueError):
+        http.parse_status_line("HTTP/2 200 OK")
