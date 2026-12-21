@@ -144,3 +144,9 @@ def test_hsts_assessment_requires_sufficient_max_age_on_https():
     assert executor._hsts_issues({}, "http") == []
 
 
+
+def test_referrer_policy_assessment_flags_weak_and_missing_values():
+    assert executor._referrer_policy_issues({}) == ["referrer-policy-absent"]
+    assert executor._referrer_policy_issues({"referrer-policy": "unsafe-url"}) == ["referrer-policy-weak"]
+
+
