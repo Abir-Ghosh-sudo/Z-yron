@@ -33,3 +33,13 @@ def test_sast_analysis_does_not_execute_source_payload(tmp_path):
     analyze_source_files(request.files)
     assert not marker.exists()
 
+
+
+def test_sast_findings_keep_potential_status():
+    request = SourceAnalysisRequest(files=[{
+        "path": "sample.py", "content": "value = eval(user_input)\\n"
+    }])
+    findings = analyze_source_files(request.files)
+    assert findings
+    assert {finding.status for finding in findings} == {"potential"}
+
