@@ -16,3 +16,8 @@ def test_header_parser_normalizes_names_and_preserves_cookie_boundaries():
 def test_header_parser_rejects_invalid_field_names():
     with pytest.raises(ValueError, match="header name"):
         http.parse_header_lines(["Bad Header: value"])
+
+
+def test_header_parser_rejects_control_characters():
+    with pytest.raises(ValueError, match="control character"):
+        http.parse_header_lines(["X-Test: safe\\x01bad"])
