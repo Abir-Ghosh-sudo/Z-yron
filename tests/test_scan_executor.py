@@ -129,3 +129,11 @@ def test_csp_assessment_flags_unsafe_directives():
     assert set(issues) == {"csp-unsafe-inline", "csp-unsafe-eval"}
 
 
+
+def test_cors_assessment_flags_wildcard_credentials():
+    assert executor._cors_issues({
+        "access-control-allow-origin": "*",
+        "access-control-allow-credentials": "true",
+    }) == ["cors-wildcard-with-credentials"]
+
+
