@@ -1,0 +1,13 @@
+import pytest
+
+from zyron_api.scans import http_assessment as http
+
+
+def test_header_parser_normalizes_names_and_preserves_cookie_boundaries():
+    parsed = http.parse_header_lines([
+        "Content-Type: text/plain",
+        "Set-Cookie: a=1; Secure",
+        "Set-Cookie: b=2; HttpOnly",
+    ])
+    assert parsed["content-type"] == "text/plain"
+    assert parsed["set-cookie"] == "a=1; Secure\\nb=2; HttpOnly"
