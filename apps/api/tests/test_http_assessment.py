@@ -11,3 +11,8 @@ def test_header_parser_normalizes_names_and_preserves_cookie_boundaries():
     ])
     assert parsed["content-type"] == "text/plain"
     assert parsed["set-cookie"] == "a=1; Secure\\nb=2; HttpOnly"
+
+
+def test_header_parser_rejects_invalid_field_names():
+    with pytest.raises(ValueError, match="header name"):
+        http.parse_header_lines(["Bad Header: value"])
