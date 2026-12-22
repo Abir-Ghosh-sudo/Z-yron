@@ -1,0 +1,124 @@
+"""Durable task queue for connected user-owned agents."""
+from __future__ import annotations
+
+import json
+from typing import Any
+from uuid import UUID
+
+from zyron_api.persistence.db_pool import connection
+
+_TASK_COLUMNS = """
+task_id, owner_id, agent_connection_id, scope_snapshot_id, objective,
+required_capabilities, status, attempt, max_attempts, lease_until,
+output_json, error_code, created_at, updated_at, completed_at
+"""
+
+
+async def create_agent_task(
+    *, owner_id: str, connection_id: UUID, scope_snapshot_id: str,
+    objective: str, required_capabilities: list[str], max_attempts: int = 2,
+) -> dict[str, Any] | None:
+    query = f"""
+        INSERT INTO agent_tasks (
+            owner_id, agent_connection_id, scope_snapshot_id, objective,
+            required_capabilities, max_attempts
+        )
+        SELECT %s, c.agent_connection_id, %s, %s, %s::jsonb, %s
+        FROM agent_connections AS c
+        WHERE c.agent_connection_id = %s AND c.owner_id = %s AND c.status = 'active'
+          AND NOT EXISTS (
+              SELECT 1 FROM jsonb_array_elements_text(%s::jsonb) AS required(capability)
+              WHERE NOT (c.capabilities ? required.capability)
+          )
+        RETURNING {_TASK_COLUMNS}
+    """
+    encoded = json.dumps(required_capabilities)
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (
+                owner_id, scope_snapshot_id, objective, encoded, max_attempts,
+                connection_id, owner_id, encoded,
+            ))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+
+async def claim_agent_task(*, token_hash: str, lease_seconds: int = 90) -> dict[str, Any] | None:
+    query = f"""
+        WITH agent AS (
+            SELECT agent_connection_id FROM agent_connections
+            WHERE token_hash = %s AND status != 'revoked'
+            FOR UPDATE
+        ), candidate AS (
+            SELECT t.task_id FROM agent_tasks AS t
+            JOIN agent AS a ON a.agent_connection_id = t.agent_connection_id
+            WHERE t.status = 'pending'
+               OR (t.status = 'running' AND t.lease_until < NOW() AND t.attempt < t.max_attempts)
+            ORDER BY t.created_at
+            FOR UPDATE SKIP LOCKED
+            LIMIT 1
+        )
+        UPDATE agent_tasks AS t
+        SET status = 'running', attempt = t.attempt + 1,
+            lease_until = NOW() + (%s * INTERVAL '1 second'),
+            updated_at = NOW(), error_code = NULL
+        FROM candidate
+        WHERE t.task_id = candidate.task_id
+        RETURNING {_TASK_COLUMNS}
+    """
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (token_hash, lease_seconds))
+            row = await cursor.fetchone()
+            if row:
+                await cursor.execute(
+                    "UPDATE agent_connections SET last_seen_at = NOW(), status = 'active' WHERE token_hash = %s",
+                    (token_hash,),
+                )
+            return dict(row) if row else None
+
+
+async def complete_agent_task(
+    *, token_hash: str, task_id: UUID, output: dict[str, Any] | None, error_code: str | None,
+) -> dict[str, Any] | None:
+    query = f"""
+        UPDATE agent_tasks AS t
+        SET status = CASE WHEN %s IS NULL THEN 'succeeded' ELSE 'failed' END,
+            output_json = %s::jsonb, error_code = %s,
+            lease_until = NULL, updated_at = NOW(), completed_at = NOW()
+        FROM agent_connections AS c
+        WHERE t.agent_connection_id = c.agent_connection_id
+          AND c.token_hash = %s AND c.status != 'revoked'
+          AND t.task_id = %s AND t.status = 'running'
+          AND t.lease_until >= NOW()
+        RETURNING {_TASK_COLUMNS}
+    """
+    encoded = json.dumps(output, ensure_ascii=True, allow_nan=False) if output is not None else None
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (error_code, encoded, error_code, token_hash, task_id))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+
+async def get_agent_task(*, task_id: UUID, owner_id: str) -> dict[str, Any] | None:
+    query = f"SELECT {_TASK_COLUMNS} FROM agent_tasks WHERE task_id = %s AND owner_id = %s"
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (task_id, owner_id))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+
+async def cancel_agent_task(*, task_id: UUID, owner_id: str) -> dict[str, Any] | None:
+    query = f"""
+        UPDATE agent_tasks SET status = 'cancelled', lease_until = NULL,
+            updated_at = NOW(), completed_at = NOW()
+        WHERE task_id = %s AND owner_id = %s AND status IN ('pending', 'running')
+        RETURNING {_TASK_COLUMNS}
+    """
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (task_id, owner_id))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
