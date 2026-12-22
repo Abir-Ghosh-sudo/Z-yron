@@ -33,7 +33,7 @@ class WorkflowTaskInput(BaseModel):
     required_capabilities: list[str] = Field(default_factory=list, max_length=32)
     timeout_seconds: float = Field(default=300, ge=5, le=900)
     max_attempts: int = Field(default=2, ge=1, le=5)
-    approval_required: bool = False
+    approval_confirmed: bool = False
 
     @field_validator("required_capabilities")
     @classmethod
@@ -83,7 +83,7 @@ async def execute_workflow(
             required_capabilities=tuple(item.required_capabilities),
             timeout_seconds=item.timeout_seconds,
             max_attempts=item.max_attempts,
-            approval_required=item.approval_required,
+            approval_required=not item.approval_confirmed,
         )
         for item in payload.tasks
     )
