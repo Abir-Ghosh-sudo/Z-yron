@@ -17,6 +17,7 @@ from zyron_api.agents.registry import list_agent_profiles
 from zyron_api.agents.router import router as agent_hub_router
 from zyron_api.agents.runtime_router import router as agent_runtime_router
 from zyron_api.agents.mcp_server import router as mcp_router
+from zyron_api.agents.workflows_router import router as agent_workflows_router
 from zyron_api.auth.router import router as auth_router
 from zyron_api.config import validate_runtime_configuration
 from zyron_api.findings.router import router as findings_router
@@ -139,6 +140,7 @@ app.include_router(scan_evidence_router)
 app.include_router(agent_hub_router)
 app.include_router(agent_runtime_router)
 app.include_router(mcp_router)
+app.include_router(agent_workflows_router)
 app.include_router(projects_router)
 app.include_router(security_testing_router)
 app.include_router(findings_router)
