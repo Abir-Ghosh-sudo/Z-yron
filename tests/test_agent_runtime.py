@@ -13,6 +13,7 @@ def test_mcp_server_exposes_live_agent_hub_tools():
     assert names == {
         "agent_hub_list_connections",
         "agent_hub_dispatch_task",
+        "agent_hub_execute_workflow",
         "agent_hub_get_task",
     }
 
@@ -25,6 +26,7 @@ def test_task_dispatch_contract_is_bounded_and_rejects_extra_fields():
         max_attempts=3,
     )
     assert payload.max_attempts == 3
+    assert payload.approval_confirmed is False
     with pytest.raises(ValidationError):
         TaskDispatch(
             scope_snapshot_id="scope-snapshot-01",
