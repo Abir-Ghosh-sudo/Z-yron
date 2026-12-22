@@ -76,7 +76,9 @@ async def test_runtime_kills_cli_when_wall_timeout_expires(monkeypatch):
         return process
 
     async def never_wait():
-        await asyncio.Event().wait()
+        while not process.killed:
+            await asyncio.sleep(0.001)
+        return process.returncode
 
     process.wait = never_wait
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
@@ -86,3 +88,29 @@ async def test_runtime_kills_cli_when_wall_timeout_expires(monkeypatch):
             limits=SandboxLimits(wall_timeout_seconds=1),
         )
     assert killed and process.killed
+
+
+@pytest.mark.asyncio
+async def test_runtime_rejects_container_names_outside_its_namespace(monkeypatch):
+    called = False
+
+    async def fake_exec(*argv, **kwargs):
+        nonlocal called
+        called = True
+        return FakeProcess()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    with pytest.raises(ValueError):
+        await run_sandbox(
+            image=IMAGE, command=("scanner",), container_name="unrelated-container"
+        )
+    assert called is False
+
+
+@pytest.mark.asyncio
+async def test_runtime_rejects_boolean_output_limit():
+    with pytest.raises(ValueError):
+        await run_sandbox(
+            image=IMAGE, command=("scanner",), container_name="zyron-test",
+            output_limit_bytes=True,
+        )
