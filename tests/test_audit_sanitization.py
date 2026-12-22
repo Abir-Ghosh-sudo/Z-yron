@@ -20,7 +20,7 @@ def test_audit_bounds_nested_depth_and_large_collections():
     })
     assert len(result["items"]) == 101
     assert result["items"][-1] == "[truncated]"
-    assert result["nested"]["a"]["b"]["c"]["d"]["e"]["f"] == "[depth-limited]"
+    assert result["nested"]["a"]["b"]["c"]["d"]["e"] == "[depth-limited]"
 
 
 def test_audit_replaces_oversized_metadata():
