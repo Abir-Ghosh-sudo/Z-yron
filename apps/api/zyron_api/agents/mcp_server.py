@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import ValidationError
 
 from zyron_api.agents.runtime_router import TaskDispatch, dispatch_task
+from zyron_api.agents.workflows_router import WorkflowExecuteRequest, execute_workflow
 from zyron_api.auth.dependencies import Principal, get_current_principal
 from zyron_api.auth.rbac import Permission, has_permissions
 from zyron_api.persistence.agent_tasks import get_agent_task
@@ -43,10 +44,42 @@ _TOOLS = [
                     "type": "array", "items": {"type": "string"}, "maxItems": 32,
                 },
                 "max_attempts": {"type": "integer", "minimum": 1, "maximum": 5},
+                "approval_confirmed": {"type": "boolean"},
             },
-            "required": ["connection_id", "scope_snapshot_id", "objective"],
+            "required": ["connection_id", "scope_snapshot_id", "objective", "approval_confirmed"],
             "additionalProperties": False,
         },
+    },
+    {
+        "name": "agent_hub_execute_workflow",
+        "description": "Execute a dependency-aware multi-agent workflow across the authenticated user's registered agent connections. Every task requires explicit approval confirmation and an owned, unexpired scope snapshot.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "scope_snapshot_id": {"type": "string", "minLength": 8, "maxLength": 100},
+                "max_concurrency": {"type": "integer", "minimum": 1, "maximum": 16},
+                "tasks": {
+                    "type": "array", "minItems": 1, "maxItems": 32,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "task_id": {"type": "string", "minLength": 1, "maxLength": 100},
+                            "connection_id": {"type": "string", "format": "uuid"},
+                            "objective": {"type": "string", "minLength": 1, "maxLength": 4000},
+                            "depends_on": {"type": "array", "items": {"type": "string"}, "maxItems": 32},
+                            "required_capabilities": {"type": "array", "items": {"type": "string"}, "maxItems": 32},
+                            "timeout_seconds": {"type": "number", "minimum": 5, "maximum": 900},
+                            "max_attempts": {"type": "integer", "minimum": 1, "maximum": 5},
+                            "approval_confirmed": {"type": "boolean"}
+                        },
+                        "required": ["task_id", "connection_id", "objective", "approval_confirmed"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["scope_snapshot_id", "tasks"],
+            "additionalProperties": false
+        }
     },
     {
         "name": "agent_hub_get_task",
@@ -136,6 +169,11 @@ async def mcp_http(
             task_data = {key: value for key, value in arguments.items() if key != "connection_id"}
             payload = TaskDispatch.model_validate(task_data)
             result = await dispatch_task(connection_id, payload, principal)
+        elif name == "agent_hub_execute_workflow":
+            if not _allowed(principal, Permission.AGENT_MANAGE):
+                return _error(request_id, -32003, "Insufficient permissions")
+            payload = WorkflowExecuteRequest.model_validate(arguments)
+            result = await execute_workflow(payload, principal)
         elif name == "agent_hub_get_task":
             if not _allowed(principal, Permission.AGENT_READ):
                 return _error(request_id, -32003, "Insufficient permissions")
