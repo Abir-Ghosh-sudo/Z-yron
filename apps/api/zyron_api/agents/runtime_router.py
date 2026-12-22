@@ -90,7 +90,7 @@ async def claim_task(
         row = await claim_agent_task(token_hash=_agent_token(x_agent_token))
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Agent Hub persistence is unavailable") from None
-    return {"task": _task(row) if row else None, "lease_seconds": 90}
+    return {"task": _task(row) if row else None, "lease_seconds": 960}
 
 
 @router.post("/bridge/tasks/{task_id}/complete")
