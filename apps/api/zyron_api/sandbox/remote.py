@@ -1,7 +1,9 @@
 """mTLS client for a dedicated, separately-hosted sandbox worker."""
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import os
 import re
 from typing import Any
@@ -52,4 +54,24 @@ async def execute_remote_sandbox(
         raise RemoteSandboxError("Sandbox worker request failed") from exc
     if not isinstance(result, dict) or result.get("job_id") != job_id:
         raise RemoteSandboxError("Sandbox worker returned an invalid response")
-    return result
+    try:
+        artifacts = base64.b64decode(result["artifacts_b64"], validate=True)
+        expected = result["artifacts_sha256"]
+        if not hmac.compare_digest(hashlib.sha256(artifacts).hexdigest(), expected):
+            raise ValueError("artifact checksum mismatch")
+        stdout = base64.b64decode(result["stdout_b64"], validate=True)
+        stderr = base64.b64decode(result["stderr_b64"], validate=True)
+        exit_code = result["exit_code"]
+        if type(exit_code) is not int or len(stdout) > 1_048_576 or len(stderr) > 1_048_576:
+            raise ValueError("invalid worker result bounds")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RemoteSandboxError("Sandbox worker returned an invalid result payload") from exc
+    return {
+        "job_id": job_id,
+        "exit_code": exit_code,
+        "stdout": stdout,
+        "stderr": stderr,
+        "artifacts": artifacts,
+        "stdout_truncated": bool(result.get("stdout_truncated")),
+        "stderr_truncated": bool(result.get("stderr_truncated")),
+    }
