@@ -25,7 +25,7 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "apps/api/tests"]
-pythonpath = ["apps/api"]
+pythonpath = ["apps/api", "apps/cli"]
 
 [tool.ruff]
 line-length = 100
