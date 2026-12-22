@@ -6,8 +6,10 @@ import os
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
+import psycopg
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
@@ -17,7 +19,7 @@ from zyron_api.auth.router import router as auth_router
 from zyron_api.config import validate_runtime_configuration
 from zyron_api.findings.router import router as findings_router
 from zyron_api.persistence.db_pool import close_pool, open_pool
-from zyron_api.persistence.postgres import check_database
+from zyron_api.persistence.postgres import DatabaseNotConfigured, check_database
 from zyron_api.projects.router import router as projects_router
 from zyron_api.providers.health import router as provider_health_router
 from zyron_api.scans.evidence_router import router as scan_evidence_router
@@ -42,7 +44,10 @@ async def check_redis() -> bool:
     except (RedisError, OSError, ValueError):
         return False
     finally:
-        await client.aclose()
+        try:
+            await client.aclose()
+        except RedisError:
+            pass
 
 
 @asynccontextmanager
@@ -62,6 +67,34 @@ app = FastAPI(
     version="0.1.0",
     description="Policy-governed security assessment API.",
 )
+
+
+@app.exception_handler(DatabaseNotConfigured)
+async def database_not_configured(_request: Request, _exc: DatabaseNotConfigured):
+    """Return a stable service-unavailable response without exposing configuration."""
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "Database service is not configured"},
+    )
+
+
+@app.exception_handler(psycopg.Error)
+async def database_error(_request: Request, _exc: psycopg.Error):
+    """Normalize database outages and constraint failures at the API boundary."""
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "Database service is temporarily unavailable"},
+    )
+
+
+@app.exception_handler(RedisError)
+async def redis_error(_request: Request, _exc: RedisError):
+    """Normalize Redis outages without leaking connection details."""
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "Rate-limit or queue service is temporarily unavailable"},
+    )
+
 
 cors_origins = [
     origin.strip()
