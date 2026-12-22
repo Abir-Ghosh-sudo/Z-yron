@@ -12,6 +12,11 @@ task_id, owner_id, agent_connection_id, scope_snapshot_id, objective,
 required_capabilities, status, attempt, max_attempts, lease_until,
 output_json, error_code, created_at, updated_at, completed_at
 """
+_TASK_RETURNING_COLUMNS = """
+t.task_id, t.owner_id, t.agent_connection_id, t.scope_snapshot_id, t.objective,
+t.required_capabilities, t.status, t.attempt, t.max_attempts, t.lease_until,
+t.output_json, t.error_code, t.created_at, t.updated_at, t.completed_at
+"""
 
 
 async def create_agent_task(
@@ -83,7 +88,7 @@ async def claim_agent_task(*, token_hash: str, lease_seconds: int = 960) -> dict
                     updated_at = NOW(), error_code = NULL
                 FROM candidate
                 WHERE t.task_id = candidate.task_id
-                RETURNING {_TASK_COLUMNS}
+                RETURNING {_TASK_RETURNING_COLUMNS}
             """
             await cursor.execute(query, (token_hash, lease_seconds))
             row = await cursor.fetchone()
@@ -107,7 +112,7 @@ async def complete_agent_task(
           AND c.token_hash = %s AND c.status != 'revoked'
           AND t.task_id = %s AND t.status = 'running'
           AND t.lease_until >= NOW()
-        RETURNING {_TASK_COLUMNS}
+        RETURNING {_TASK_RETURNING_COLUMNS}
     """
     encoded = json.dumps(output, ensure_ascii=True, allow_nan=False) if output is not None else None
     async with connection() as conn:
