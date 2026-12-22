@@ -32,6 +32,25 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  sandbox-worker:
+    profiles: ["sandbox"]
+    build:
+      context: .
+      dockerfile: deploy/docker/sandbox-worker.Dockerfile
+    environment:
+      PYTHONPATH: /app/apps/api
+      ZYRON_SANDBOX_BIND: 0.0.0.0
+      ZYRON_SANDBOX_PORT: 9443
+      ZYRON_SANDBOX_SERVER_CERT: /run/zyron-tls/server.crt
+      ZYRON_SANDBOX_SERVER_KEY: /run/zyron-tls/server.key
+      ZYRON_SANDBOX_CLIENT_CA: /run/zyron-tls/client-ca.crt
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${ZYRON_SANDBOX_TLS_DIR:?Set ZYRON_SANDBOX_TLS_DIR to a directory containing server.crt, server.key and client-ca.crt}:/run/zyron-tls:ro
+    expose:
+      - "9443"
+    restart: unless-stopped
+
   api:
     build:
       context: .
