@@ -44,30 +44,47 @@ async def create_agent_task(
 
 
 async def claim_agent_task(*, token_hash: str, lease_seconds: int = 960) -> dict[str, Any] | None:
-    query = f"""
-        WITH agent AS (
-            SELECT agent_connection_id FROM agent_connections
-            WHERE token_hash = %s AND status != 'revoked'
-            FOR UPDATE
-        ), candidate AS (
-            SELECT t.task_id FROM agent_tasks AS t
-            JOIN agent AS a ON a.agent_connection_id = t.agent_connection_id
-            WHERE t.status = 'pending'
-               OR (t.status = 'running' AND t.lease_until < NOW() AND t.attempt < t.max_attempts)
-            ORDER BY t.created_at
-            FOR UPDATE SKIP LOCKED
-            LIMIT 1
-        )
-        UPDATE agent_tasks AS t
-        SET status = 'running', attempt = t.attempt + 1,
-            lease_until = NOW() + (%s * INTERVAL '1 second'),
-            updated_at = NOW(), error_code = NULL
-        FROM candidate
-        WHERE t.task_id = candidate.task_id
-        RETURNING {_TASK_COLUMNS}
-    """
     async with connection() as conn:
         async with conn.cursor() as cursor:
+            await cursor.execute(
+                """
+                UPDATE agent_tasks AS t
+                SET status = 'failed', error_code = 'AGENT_LEASE_EXHAUSTED',
+                    lease_until = NULL, updated_at = NOW(), completed_at = NOW()
+                FROM agent_connections AS c
+                WHERE t.agent_connection_id = c.agent_connection_id
+                  AND c.token_hash = %s AND c.status != 'revoked'
+                  AND t.status = 'running' AND t.lease_until < NOW()
+                  AND t.attempt >= t.max_attempts
+                """,
+                (token_hash,),
+            )
+            query = f"""
+                WITH candidate AS (
+                    SELECT t.task_id
+                    FROM agent_tasks AS t
+                    JOIN agent_connections AS c
+                      ON c.agent_connection_id = t.agent_connection_id
+                    WHERE c.token_hash = %s AND c.status != 'revoked'
+                      AND (
+                          t.status = 'pending'
+                          OR (
+                              t.status = 'running' AND t.lease_until < NOW()
+                              AND t.attempt < t.max_attempts
+                          )
+                      )
+                    ORDER BY t.created_at
+                    FOR UPDATE OF t, c SKIP LOCKED
+                    LIMIT 1
+                )
+                UPDATE agent_tasks AS t
+                SET status = 'running', attempt = t.attempt + 1,
+                    lease_until = NOW() + (%s * INTERVAL '1 second'),
+                    updated_at = NOW(), error_code = NULL
+                FROM candidate
+                WHERE t.task_id = candidate.task_id
+                RETURNING {_TASK_COLUMNS}
+            """
             await cursor.execute(query, (token_hash, lease_seconds))
             row = await cursor.fetchone()
             if row:
@@ -76,7 +93,6 @@ async def claim_agent_task(*, token_hash: str, lease_seconds: int = 960) -> dict
                     (token_hash,),
                 )
             return dict(row) if row else None
-
 
 async def complete_agent_task(
     *, token_hash: str, task_id: UUID, output: dict[str, Any] | None, error_code: str | None,
