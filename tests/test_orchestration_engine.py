@@ -1,58 +1,101 @@
 import asyncio
+
 import pytest
+
 from zyron_api.orchestration.collaboration import merge_agent_findings
 from zyron_api.orchestration.engine import OrchestrationEngine
 from zyron_api.orchestration.models import AgentTask, TaskStatus, WorkflowPlan
 from zyron_api.orchestration.recovery import decide_retry
 
+
 def plan(tasks, concurrency=3):
     return WorkflowPlan("wf-test", "owner-1", "scope-snapshot-1", tuple(tasks), concurrency)
 
+
 @pytest.mark.asyncio
 async def test_scheduler_runs_dependencies_in_order():
-    calls=[]
+    calls = []
+
     async def executor(task, results, scope_id):
-        calls.append((task.task_id, tuple(sorted(results)), scope_id)); await asyncio.sleep(0); return {"ok":True}
-    state=await OrchestrationEngine({"planner":executor,"recon":executor,"validator":executor}).run(plan([
-        AgentTask("a","planner","plan"), AgentTask("b","recon","recon"),
-        AgentTask("c","validator","validate",depends_on=("a","b"))]))
-    assert all(item.status==TaskStatus.SUCCEEDED for item in state.results.values())
-    assert set(calls[-1][1])=={"a","b"}
-    assert all(call[2]=="scope-snapshot-1" for call in calls)
+        calls.append((task.task_id, tuple(sorted(results)), scope_id))
+        await asyncio.sleep(0)
+        return {"ok": True}
+
+    state = await OrchestrationEngine({
+        "planner": executor, "recon": executor, "validator": executor,
+    }).run(plan([
+        AgentTask("a", "planner", "plan"),
+        AgentTask("b", "recon", "recon"),
+        AgentTask("c", "validator", "validate", depends_on=("a", "b")),
+    ]))
+    assert all(item.status == TaskStatus.SUCCEEDED for item in state.results.values())
+    assert set(calls[-1][1]) == {"a", "b"}
+    assert all(call[2] == "scope-snapshot-1" for call in calls)
+
 
 @pytest.mark.asyncio
 async def test_transient_failure_retries_then_recovers():
-    attempts=0
+    attempts = 0
+
     async def flaky(task, results, scope_id):
         nonlocal attempts
-        attempts+=1
-        if attempts==1: raise RuntimeError("temporary")
-        return {"recovered":True}
-    state=await OrchestrationEngine({"worker":flaky}).run(plan([AgentTask("a","worker","work",max_attempts=2)]))
-    assert attempts==2 and state.results["a"].status==TaskStatus.SUCCEEDED
-    assert any(event["event"]=="task.retry_scheduled" for event in state.events)
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("temporary")
+        return {"recovered": True}
+
+    state = await OrchestrationEngine({"worker": flaky}).run(
+        plan([AgentTask("a", "worker", "work", max_attempts=2)])
+    )
+    assert attempts == 2
+    assert state.results["a"].status == TaskStatus.SUCCEEDED
+    assert any(event["event"] == "task.retry_scheduled" for event in state.events)
+
 
 @pytest.mark.asyncio
 async def test_failed_dependency_blocks_downstream():
-    async def broken(task, results, scope_id): raise RuntimeError("failure")
-    state=await OrchestrationEngine({"worker":broken}).run(plan([AgentTask("a","worker","first",max_attempts=1),AgentTask("b","worker","second",depends_on=("a",))]))
-    assert state.results["a"].status==TaskStatus.FAILED
-    assert state.results["b"].status==TaskStatus.BLOCKED
+    async def broken(task, results, scope_id):
+        raise RuntimeError("failure")
+
+    state = await OrchestrationEngine({"worker": broken}).run(plan([
+        AgentTask("a", "worker", "first", max_attempts=1),
+        AgentTask("b", "worker", "second", depends_on=("a",)),
+    ]))
+    assert state.results["a"].status == TaskStatus.FAILED
+    assert state.results["b"].status == TaskStatus.BLOCKED
+
 
 def test_workflow_rejects_cycles_and_unknown_dependencies():
-    with pytest.raises(ValueError,match="cycle"):
-        plan([AgentTask("a","x","a",depends_on=("b",)),AgentTask("b","x","b",depends_on=("a",))])
-    with pytest.raises(ValueError,match="unknown dependency"):
-        plan([AgentTask("a","x","a",depends_on=("missing",))])
+    with pytest.raises(ValueError, match="cycle"):
+        plan([
+            AgentTask("a", "x", "a", depends_on=("b",)),
+            AgentTask("b", "x", "b", depends_on=("a",)),
+        ])
+    with pytest.raises(ValueError, match="unknown dependency"):
+        plan([AgentTask("a", "x", "a", depends_on=("missing",))])
+
 
 def test_retry_policy_does_not_retry_scope_failures():
-    decision=decide_retry(error_code="SCOPE_DENIED",attempt=1,max_attempts=5)
-    assert not decision.retry and decision.terminal_code=="SCOPE_DENIED"
-    assert decide_retry(error_code="AGENT_TIMEOUT",attempt=1,max_attempts=3).delay_seconds==1
+    decision = decide_retry(error_code="SCOPE_DENIED", attempt=1, max_attempts=5)
+    assert not decision.retry
+    assert decision.terminal_code == "SCOPE_DENIED"
+    assert decide_retry(
+        error_code="AGENT_TIMEOUT", attempt=1, max_attempts=3
+    ).delay_seconds == 1
+
 
 def test_collaboration_deduplicates_and_preserves_provenance():
-    findings=merge_agent_findings([
-        {"agent_id":"sqli","findings":[{"fingerprint":"fp-1","title":"SQLi","severity":"medium","evidence":"unsafe"}]},
-        {"agent_id":"validator","findings":[{"fingerprint":"fp-1","title":"SQLi","severity":"high","evidence":"reproduced"}]},])
-    assert len(findings)==1 and findings[0]["sources"]==["sqli","validator"]
-    assert findings[0]["severity"]=="high" and findings[0]["confidence"]=="unverified"
+    findings = merge_agent_findings([
+        {"agent_id": "sqli", "findings": [{
+            "fingerprint": "fp-1", "title": "SQLi",
+            "severity": "medium", "evidence": "unsafe",
+        }]},
+        {"agent_id": "validator", "findings": [{
+            "fingerprint": "fp-1", "title": "SQLi",
+            "severity": "high", "evidence": "reproduced",
+        }]},
+    ])
+    assert len(findings) == 1
+    assert findings[0]["sources"] == ["sqli", "validator"]
+    assert findings[0]["severity"] == "high"
+    assert findings[0]["confidence"] == "unverified"
