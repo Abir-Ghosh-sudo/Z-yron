@@ -21,6 +21,7 @@ from zyron_api.sandbox.transfer import (
     WorkspaceTransferError,
     create_output_archive,
     extract_workspace,
+    verify_digest,
 )
 
 _MAX_REQUEST = 48 * 1024 * 1024
@@ -76,8 +77,9 @@ class _Handler(BaseHTTPRequestHandler):
             command = request["command"]
             archive = base64.b64decode(request["workspace_tar_b64"], validate=True)
             digest = request["workspace_sha256"]
-            if len(archive) > MAX_ARCHIVE_BYTES or hashlib.sha256(archive).hexdigest() != digest:
+            if len(archive) > MAX_ARCHIVE_BYTES:
                 raise ValueError("workspace_checksum_or_size_invalid")
+            verify_digest(archive, digest)
             if not isinstance(command, list) or not command:
                 raise ValueError("invalid_command")
             if len(command) > 128 or any(not isinstance(arg, str) or not arg or len(arg) > 4096 for arg in command):
