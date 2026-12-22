@@ -1,17 +1,13 @@
-"""Fail-closed Docker invocation policy for untrusted scanner workers.
-
-This module builds an argument vector only; it never starts Docker itself. The
-runtime supervisor must enforce the wall-clock timeout and kill the whole
-container process group on cancellation.
-"""
+"""Fail-closed Docker invocation policy for untrusted scanner workers."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import re
 from collections.abc import Sequence
 
-
 _IMAGE_DIGEST = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}$")
+_CONTAINER_NAME = re.compile(r"^zyron-[a-zA-Z0-9][a-zA-Z0-9_.-]{0,54}$")
 
 
 class SandboxPolicyError(ValueError):
@@ -27,16 +23,26 @@ class SandboxLimits:
     tmpfs_bytes: int = 64 * 1024 * 1024
 
     def validate(self) -> None:
-        if not 16 * 1024 * 1024 <= self.memory_bytes <= 4 * 1024**3:
-            raise SandboxPolicyError("memory_bytes must be between 16 MiB and 4 GiB")
-        if not 0.1 <= self.cpu_count <= 4:
+        integer_limits = (
+            ("memory_bytes", self.memory_bytes, 16 * 1024 * 1024, 4 * 1024**3),
+            ("pids", self.pids, 1, 512),
+            ("wall_timeout_seconds", self.wall_timeout_seconds, 1, 900),
+            ("tmpfs_bytes", self.tmpfs_bytes, 1024 * 1024, 256 * 1024 * 1024),
+        )
+        for name, value, minimum, maximum in integer_limits:
+            if type(value) is not int or not minimum <= value <= maximum:
+                raise SandboxPolicyError(f"{name} must be an integer between {minimum} and {maximum}")
+        if isinstance(self.cpu_count, bool) or not isinstance(self.cpu_count, (int, float)):
+            raise SandboxPolicyError("cpu_count must be numeric")
+        if not math.isfinite(self.cpu_count) or not 0.1 <= self.cpu_count <= 4:
             raise SandboxPolicyError("cpu_count must be between 0.1 and 4")
-        if not 1 <= self.pids <= 512:
-            raise SandboxPolicyError("pids must be between 1 and 512")
-        if not 1 <= self.wall_timeout_seconds <= 900:
-            raise SandboxPolicyError("wall timeout must be between 1 and 900 seconds")
-        if not 1024 * 1024 <= self.tmpfs_bytes <= 256 * 1024 * 1024:
-            raise SandboxPolicyError("tmpfs_bytes must be between 1 MiB and 256 MiB")
+
+
+def validate_container_name(name: str) -> str:
+    """Only permit names in the runtime-owned namespace before issuing docker kill."""
+    if not isinstance(name, str) or not _CONTAINER_NAME.fullmatch(name):
+        raise SandboxPolicyError("container name must use the zyron- namespace")
+    return name
 
 
 def build_docker_argv(
@@ -46,29 +52,31 @@ def build_docker_argv(
     limits: SandboxLimits = SandboxLimits(),
     container_name: str | None = None,
 ) -> tuple[str, ...]:
-    """Build a hardened, network-isolated docker run argv without shell parsing.
-
-    Images must be immutable digest references. No host mounts, Docker socket,
-    privileged mode, added capabilities, or network access are ever permitted.
-    """
+    """Build a hardened Docker argv; no shell, host mounts, or network access."""
     limits.validate()
-    if not _IMAGE_DIGEST.fullmatch(image):
+    if not isinstance(image, str) or not _IMAGE_DIGEST.fullmatch(image):
         raise SandboxPolicyError("image must be an immutable sha256 digest reference")
-    if not command or any(not isinstance(part, str) or not part or "\x00" in part for part in command):
-        raise SandboxPolicyError("command must contain non-empty NUL-free arguments")
-    if container_name is not None and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", container_name):
-        raise SandboxPolicyError("invalid container name")
+    if not isinstance(command, (tuple, list)) or not 1 <= len(command) <= 128:
+        raise SandboxPolicyError("command must contain 1 to 128 arguments")
+    for part in command:
+        if not isinstance(part, str) or not part or "\x00" in part or len(part) > 4096:
+            raise SandboxPolicyError("command arguments must be bounded non-empty strings")
+    if container_name is not None:
+        validate_container_name(container_name)
 
     args = [
-        "docker", "run", "--rm",
+        "docker", "run", "--rm", "--pull=never",
         "--network=none",
         "--read-only",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges:true",
+        "--security-opt=apparmor=docker-default",
         "--pids-limit", str(limits.pids),
         "--memory", str(limits.memory_bytes),
         "--memory-swap", str(limits.memory_bytes),
         "--cpus", str(limits.cpu_count),
+        "--oom-kill-disable=false",
+        "--restart=no",
         "--user", "65532:65532",
         "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={limits.tmpfs_bytes}",
         "--log-driver=none",
