@@ -81,3 +81,43 @@ async def test_cli_bridge_reports_missing_executable():
         5,
     )
     assert result == {"error_code": "CLI_NOT_FOUND"}
+
+
+@pytest.mark.asyncio
+async def test_mcp_initialize_returns_protocol_version_and_server_info():
+    import json
+
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    from zyron_api.agents.mcp_server import mcp_http
+    from zyron_api.auth.dependencies import Principal
+    from zyron_api.auth.rbac import Role
+
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}).encode()
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/mcp",
+            "headers": [(b"content-type", b"application/json")],
+            "query_string": b"",
+            "server": ("test", 80),
+            "client": ("test", 1234),
+            "scheme": "http",
+        },
+        receive,
+    )
+    response = Response()
+    result = await mcp_http(
+        request,
+        response,
+        Principal(user_id="owner-1", role=Role.OWNER),
+    )
+    assert result["result"]["protocolVersion"] == "2025-03-26"
+    assert result["result"]["serverInfo"]["name"] == "zyron-universal-agent-hub"
+    assert response.headers["MCP-Protocol-Version"] == "2025-03-26"
