@@ -99,3 +99,31 @@ def test_collaboration_deduplicates_and_preserves_provenance():
     assert findings[0]["sources"] == ["sqli", "validator"]
     assert findings[0]["severity"] == "high"
     assert findings[0]["confidence"] == "unverified"
+
+
+@pytest.mark.asyncio
+async def test_retrying_parent_does_not_stall_dependent_task():
+    attempts = 0
+    completed = []
+
+    async def flaky_parent(task, results, scope_id):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("temporary")
+        return {"ready": True}
+
+    async def child(task, results, scope_id):
+        completed.append(results["parent"].status)
+        return {"used_parent": True}
+
+    state = await OrchestrationEngine({
+        "parent": flaky_parent,
+        "child": child,
+    }).run(plan([
+        AgentTask("parent", "parent", "prepare", max_attempts=2),
+        AgentTask("child", "child", "consume", depends_on=("parent",)),
+    ]))
+    assert state.results["parent"].status == TaskStatus.SUCCEEDED
+    assert state.results["child"].status == TaskStatus.SUCCEEDED
+    assert completed == [TaskStatus.SUCCEEDED]
