@@ -37,6 +37,7 @@ async def test_executor_loads_owned_scope_and_records_bounded_header_evidence(mo
         200,
         {"strict-transport-security": "max-age=31536000"},
         "1.1.1.1",
+        [],
     ))
     record = AsyncMock()
     findings = AsyncMock()
@@ -174,6 +175,7 @@ async def test_executor_persists_passive_assessment_without_following_redirects(
         {"server": "example", "content-security-policy": "default-src * 'unsafe-inline'",
          "access-control-allow-origin": "*", "access-control-allow-credentials": "true"},
         "93.184.216.34",
+        [],
     )))
     monkeypatch.setattr(executor, "record_security_header_findings", AsyncMock())
     record = AsyncMock()
