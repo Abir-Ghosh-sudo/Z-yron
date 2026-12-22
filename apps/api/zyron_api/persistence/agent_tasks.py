@@ -74,8 +74,8 @@ async def claim_agent_task(*, token_hash: str, lease_seconds: int = 960) -> dict
                           )
                       )
                     ORDER BY t.created_at
-                    FOR UPDATE OF t, c SKIP LOCKED
                     LIMIT 1
+                    FOR UPDATE OF t, c SKIP LOCKED
                 )
                 UPDATE agent_tasks AS t
                 SET status = 'running', attempt = t.attempt + 1,
