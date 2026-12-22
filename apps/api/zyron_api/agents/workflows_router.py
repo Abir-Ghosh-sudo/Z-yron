@@ -1,0 +1,144 @@
+"""HTTP entry point connecting the DAG scheduler to live Agent Hub connections."""
+from __future__ import annotations
+
+import asyncio
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from zyron_api.auth.dependencies import Principal, require_permissions
+from zyron_api.auth.rbac import Permission
+from zyron_api.orchestration.engine import OrchestrationEngine
+from zyron_api.orchestration.models import AgentTask, TaskStatus, WorkflowPlan
+from zyron_api.persistence.agent_tasks import (
+    cancel_agent_task, create_agent_task, get_agent_task,
+)
+from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
+
+router = APIRouter(prefix="/api/v1/agent-hub", tags=["multi-agent-workflows"])
+
+
+class WorkflowTaskInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    task_id: str = Field(min_length=1, max_length=100)
+    connection_id: UUID
+    objective: str = Field(min_length=1, max_length=4000)
+    depends_on: list[str] = Field(default_factory=list, max_length=32)
+    required_capabilities: list[str] = Field(default_factory=list, max_length=32)
+    timeout_seconds: float = Field(default=300, ge=5, le=900)
+    max_attempts: int = Field(default=2, ge=1, le=5)
+    approval_required: bool = False
+
+
+class WorkflowExecuteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope_snapshot_id: str = Field(min_length=8, max_length=100)
+    tasks: list[WorkflowTaskInput] = Field(min_length=1, max_length=32)
+    max_concurrency: int = Field(default=4, ge=1, le=16)
+
+
+class AgentTaskFailure(RuntimeError):
+    def __init__(self, error_code: str) -> None:
+        self.error_code = error_code
+        super().__init__(error_code)
+
+
+@router.post("/workflows/execute", status_code=202)
+async def execute_workflow(
+    payload: WorkflowExecuteRequest,
+    principal: Principal = Depends(require_permissions(Permission.AGENT_MANAGE)),
+) -> dict[str, object]:
+    """Execute a bounded DAG across real registered agents using the durable task queue."""
+    try:
+        snapshot = await get_scope_snapshot(
+            payload.scope_snapshot_id, owner_id=principal.user_id,
+        )
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Agent Hub persistence is unavailable") from None
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Authorized scope snapshot not found")
+
+    tasks = tuple(
+        AgentTask(
+            task_id=item.task_id,
+            agent_id=str(item.connection_id),
+            objective=item.objective,
+            depends_on=tuple(item.depends_on),
+            required_capabilities=tuple(item.required_capabilities),
+            timeout_seconds=item.timeout_seconds,
+            max_attempts=item.max_attempts,
+            approval_required=item.approval_required,
+        )
+        for item in payload.tasks
+    )
+    workflow_id = str(uuid4())
+    try:
+        plan = WorkflowPlan(
+            workflow_id=workflow_id,
+            owner_id=principal.user_id,
+            scope_snapshot_id=payload.scope_snapshot_id,
+            tasks=tasks,
+            max_concurrency=payload.max_concurrency,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    async def live_agent_executor(task: AgentTask, _results, scope_id: str) -> dict[str, object]:
+        connection_id = UUID(task.agent_id)
+        try:
+            queued = await create_agent_task(
+                owner_id=principal.user_id,
+                connection_id=connection_id,
+                scope_snapshot_id=scope_id,
+                objective=task.objective,
+                required_capabilities=list(task.required_capabilities),
+                max_attempts=1,
+            )
+        except DatabaseNotConfigured as exc:
+            raise AgentTaskFailure("AGENT_QUEUE_UNAVAILABLE") from exc
+        if queued is None:
+            raise AgentTaskFailure("AGENT_UNAVAILABLE_OR_CAPABILITY_MISMATCH")
+
+        agent_task_id = UUID(str(queued["task_id"]))
+        deadline = asyncio.get_running_loop().time() + task.timeout_seconds
+        try:
+            while asyncio.get_running_loop().time() < deadline:
+                current = await get_agent_task(
+                    task_id=agent_task_id, owner_id=principal.user_id,
+                )
+                if current is None:
+                    raise AgentTaskFailure("AGENT_TASK_LOST")
+                if current["status"] == "succeeded":
+                    return {
+                        "agent_task_id": str(agent_task_id),
+                        "agent_output": current.get("output_json") or {},
+                    }
+                if current["status"] in {"failed", "cancelled"}:
+                    raise AgentTaskFailure(str(current.get("error_code") or "AGENT_EXECUTION_FAILED"))
+                await asyncio.sleep(0.5)
+        except asyncio.CancelledError:
+            await cancel_agent_task(task_id=agent_task_id, owner_id=principal.user_id)
+            raise
+        await cancel_agent_task(task_id=agent_task_id, owner_id=principal.user_id)
+        raise AgentTaskFailure("AGENT_TIMEOUT")
+
+    executors = {str(item.connection_id): live_agent_executor for item in payload.tasks}
+    state = await OrchestrationEngine(executors).run(plan)
+    return {
+        "workflow_id": workflow_id,
+        "scope_snapshot_id": payload.scope_snapshot_id,
+        "status": "completed",
+        "results": {
+            key: {
+                "agent_connection_id": result.agent_id,
+                "status": result.status.value,
+                "attempt": result.attempt,
+                "output": result.output,
+                "error_code": result.error_code,
+                "duration_ms": result.duration_ms,
+            }
+            for key, result in state.results.items()
+        },
+        "events": state.events,
+    }
