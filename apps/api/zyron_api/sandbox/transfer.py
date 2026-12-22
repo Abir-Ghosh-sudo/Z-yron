@@ -80,6 +80,9 @@ def extract_workspace(archive: bytes, destination: Path) -> int:
                         output.write(chunk)
                         remaining -= len(chunk)
                 target.chmod(0o444)
+        # Make directories read-only only after every child has been written.
+        for directory in sorted((item for item in root.rglob("*") if item.is_dir()), key=lambda item: len(item.parts), reverse=True):
+            directory.chmod(0o555)
     except (tarfile.TarError, OSError) as exc:
         if isinstance(exc, WorkspaceTransferError):
             raise
