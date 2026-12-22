@@ -1,10 +1,14 @@
-"""Async Docker sandbox supervisor with bounded output and fail-closed timeouts."""
+"""Async Docker sandbox supervisor with bounded output and fail-closed cleanup."""
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
 
-from zyron_api.sandbox.policy import SandboxLimits, build_docker_argv
+from zyron_api.sandbox.policy import (
+    SandboxLimits,
+    build_docker_argv,
+    validate_container_name,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,9 +28,7 @@ class SandboxExecutionTimeout(SandboxExecutionError):
     """Raised after the container is force-stopped at its wall-clock limit."""
 
 
-async def _read_bounded(
-    reader: asyncio.StreamReader, limit: int
-) -> tuple[bytes, bool]:
+async def _read_bounded(reader: asyncio.StreamReader, limit: int) -> tuple[bytes, bool]:
     chunks: list[bytes] = []
     size = 0
     truncated = False
@@ -42,6 +44,8 @@ async def _read_bounded(
 
 
 async def _stop_container(name: str) -> None:
+    """Kill only a runtime-owned container and bound the cleanup subprocess."""
+    process: asyncio.subprocess.Process | None = None
     try:
         process = await asyncio.create_subprocess_exec(
             "docker", "kill", "--signal=KILL", name,
@@ -50,9 +54,21 @@ async def _stop_container(name: str) -> None:
         )
         await asyncio.wait_for(process.wait(), timeout=5)
     except (OSError, TimeoutError):
-        # The caller still kills the Docker CLI process; this is best-effort
-        # cleanup when the daemon is unavailable.
-        return
+        if process is not None and process.returncode is None:
+            process.kill()
+            try:
+                await asyncio.wait_for(process.wait(), timeout=1)
+            except TimeoutError:
+                pass
+
+
+async def _terminate_cli(process: asyncio.subprocess.Process) -> None:
+    if process.returncode is None:
+        process.kill()
+    try:
+        await asyncio.wait_for(process.wait(), timeout=5)
+    except TimeoutError as exc:
+        raise SandboxExecutionError("Docker CLI did not terminate after kill") from exc
 
 
 async def run_sandbox(
@@ -64,8 +80,9 @@ async def run_sandbox(
     output_limit_bytes: int = 1_048_576,
 ) -> SandboxResult:
     """Run one isolated container; never invoke a shell or inherit host mounts."""
-    if not 1 <= output_limit_bytes <= 16 * 1024 * 1024:
-        raise ValueError("output_limit_bytes must be between 1 byte and 16 MiB")
+    validate_container_name(container_name)
+    if type(output_limit_bytes) is not int or not 1 <= output_limit_bytes <= 16 * 1024 * 1024:
+        raise ValueError("output_limit_bytes must be an integer between 1 byte and 16 MiB")
     argv = build_docker_argv(
         image=image, command=command, limits=limits, container_name=container_name
     )
@@ -86,21 +103,30 @@ async def run_sandbox(
         stdout, stderr = await asyncio.gather(stdout_task, stderr_task)
     except TimeoutError as exc:
         await _stop_container(container_name)
-        if process.returncode is None:
-            process.kill()
-        await process.wait()
+        await _terminate_cli(process)
         await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
         raise SandboxExecutionTimeout("Sandbox exceeded its wall-clock limit") from exc
     except asyncio.CancelledError:
         await _stop_container(container_name)
-        if process.returncode is None:
-            process.kill()
-        await process.wait()
+        await _terminate_cli(process)
+        for task in (stdout_task, stderr_task):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
+        raise
+    except Exception:
+        await _stop_container(container_name)
+        await _terminate_cli(process)
+        for task in (stdout_task, stderr_task):
+            if not task.done():
+                task.cancel()
         await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
         raise
 
+    if process.returncode is None:
+        raise SandboxExecutionError("Docker CLI exited without a return code")
     return SandboxResult(
-        exit_code=process.returncode or 0,
+        exit_code=process.returncode,
         stdout=stdout[0],
         stderr=stderr[0],
         stdout_truncated=stdout[1],
