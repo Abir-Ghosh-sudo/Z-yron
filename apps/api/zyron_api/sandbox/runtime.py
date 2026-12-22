@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from pathlib import Path
 
 from zyron_api.sandbox.policy import (
     SandboxLimits,
@@ -78,13 +79,16 @@ async def run_sandbox(
     container_name: str,
     limits: SandboxLimits = SandboxLimits(),
     output_limit_bytes: int = 1_048_576,
+    workspace_path: Path | None = None,
+    output_path: Path | None = None,
 ) -> SandboxResult:
     """Run one isolated container; never invoke a shell or inherit host mounts."""
     validate_container_name(container_name)
     if type(output_limit_bytes) is not int or not 1 <= output_limit_bytes <= 16 * 1024 * 1024:
         raise ValueError("output_limit_bytes must be an integer between 1 byte and 16 MiB")
     argv = build_docker_argv(
-        image=image, command=command, limits=limits, container_name=container_name
+        image=image, command=command, limits=limits, container_name=container_name,
+        workspace_path=workspace_path, output_path=output_path,
     )
     try:
         process = await asyncio.create_subprocess_exec(
