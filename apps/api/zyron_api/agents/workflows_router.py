@@ -175,6 +175,18 @@ async def execute_workflow(
         details={"task_count": len(tasks), "scope_snapshot_id": payload.scope_snapshot_id},
     )
     state = await OrchestrationEngine(executors).run(plan)
+    await record_audit_event(
+        actor_id=principal.user_id,
+        action="agent.workflow.complete",
+        resource_type="agent_workflow",
+        resource_id=workflow_id,
+        outcome="completed",
+        details={
+            "succeeded": sum(result.status.value == "succeeded" for result in state.results.values()),
+            "failed": sum(result.status.value == "failed" for result in state.results.values()),
+            "blocked": sum(result.status.value == "blocked" for result in state.results.values()),
+        },
+    )
     return {
         "workflow_id": workflow_id,
         "scope_snapshot_id": payload.scope_snapshot_id,
