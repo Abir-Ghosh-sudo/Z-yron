@@ -24,6 +24,6 @@ def test_audit_bounds_nested_depth_and_large_collections():
 
 
 def test_audit_replaces_oversized_metadata():
-    result = sanitize_audit_details({"payload": "x" * 20_000})
+    result = sanitize_audit_details({f"field_{index}": "x" * 1000 for index in range(100)})
     assert result["truncated"] is True
     assert result["original_size_bytes"] > 16_384
