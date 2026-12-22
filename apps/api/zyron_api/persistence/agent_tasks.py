@@ -64,6 +64,11 @@ async def claim_agent_task(*, token_hash: str, lease_seconds: int = 960) -> dict
                 """,
                 (token_hash,),
             )
+            await cursor.execute(
+                "UPDATE agent_connections SET last_seen_at = NOW(), status = 'active' "
+                "WHERE token_hash = %s AND status != 'revoked'",
+                (token_hash,),
+            )
             query = f"""
                 WITH candidate AS (
                     SELECT t.task_id
@@ -92,12 +97,8 @@ async def claim_agent_task(*, token_hash: str, lease_seconds: int = 960) -> dict
             """
             await cursor.execute(query, (token_hash, lease_seconds))
             row = await cursor.fetchone()
-            if row:
-                await cursor.execute(
-                    "UPDATE agent_connections SET last_seen_at = NOW(), status = 'active' WHERE token_hash = %s",
-                    (token_hash,),
-                )
             return dict(row) if row else None
+
 
 async def complete_agent_task(
     *, token_hash: str, task_id: UUID, output: dict[str, Any] | None, error_code: str | None,
