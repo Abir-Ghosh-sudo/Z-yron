@@ -5,7 +5,7 @@ The Hub supports actual connected agent execution rather than treating registry 
 - Authenticated REST connection registry and revocation.
 - Durable PostgreSQL task queue with row locking, skip-locked claims and expiring leases.
 - MCP Streamable HTTP JSON-RPC endpoint at /mcp with initialize, notifications/initialized, tools/list, tools/call and ping.
-- MCP tools: agent_hub_list_connections, agent_hub_dispatch_task, agent_hub_get_task.
+- MCP tools: agent_hub_list_connections, agent_hub_dispatch_task, agent_hub_execute_workflow, agent_hub_get_task.
 - Agent-side CLI bridge under apps/cli/zyron_cli, polling tasks and executing an explicitly configured local executable without shell invocation.
 - Task dispatch is owner-bound and requires a persisted scope snapshot owned by that principal. Capability requirements are checked against the registered connection.
 - Task completion is accepted only from the same non-revoked connection while its lease is valid. Output is finite JSON and capped at 1 MiB.
@@ -21,7 +21,7 @@ Register a connection through POST /api/v1/agent-hub/connections using protocol=
 
 ## Multi-agent workflow request
 
-POST /api/v1/agent-hub/workflows/execute with a scope_snapshot_id and a tasks array. Each task supplies a unique task_id, connection_id, objective, optional depends_on list, required_capabilities, timeout_seconds and max_attempts. The API validates the DAG, verifies scope ownership, queues work for the registered connection, and waits for the agent-side bridge to return results. Use approval_required=true to block a task pending an explicit approval workflow.
+POST /api/v1/agent-hub/workflows/execute with a scope_snapshot_id and a tasks array. Each task supplies a unique task_id, connection_id, objective, optional depends_on list, required_capabilities, timeout_seconds, max_attempts and explicit approval_confirmed=true. The API validates the DAG, verifies scope ownership, queues work for the registered connection, and waits for the agent-side bridge to return results. Use approval_confirmed=true is required on every task before the workflow engine will dispatch it; false leaves the task blocked.
 
 ## Operational limits
 
