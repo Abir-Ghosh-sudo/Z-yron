@@ -40,7 +40,7 @@ async def execute_remote_sandbox(
         "image": image,
         "command": list(command),
         "workspace_sha256": hashlib.sha256(workspace_archive).hexdigest(),
-        "workspace_tar_b64": __import__("base64").b64encode(workspace_archive).decode("ascii"),
+        "workspace_tar_b64": base64.b64encode(workspace_archive).decode("ascii"),
     }
     timeout = httpx.Timeout(connect=5, read=930, write=30, pool=5)
     try:
