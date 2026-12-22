@@ -87,3 +87,23 @@ def test_resource_limits_reject_bool_fractional_and_non_finite_values(limits):
 def test_command_bounds_are_enforced(command):
     with pytest.raises(SandboxPolicyError):
         build_docker_argv(image=IMAGE, command=command)
+
+
+def test_workspace_mounts_are_explicit_and_read_only():
+    from pathlib import Path
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        workspace = root / "workspace"
+        output = root / "output"
+        workspace.mkdir()
+        output.mkdir()
+        argv = build_docker_argv(
+            image=IMAGE, command=("scanner",), container_name="zyron-job-1",
+            workspace_path=workspace, output_path=output,
+        )
+    joined = " ".join(argv)
+    assert "dst=/workspace,readonly" in joined
+    assert "dst=/output" in joined
+    assert "--network=none" in argv
