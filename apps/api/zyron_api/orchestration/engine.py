@@ -185,10 +185,21 @@ class OrchestrationEngine:
                 continue
 
             if pending and not progress:
-                future_retry = min(retry_at.get(task_id, now) for task_id in pending)
-                if future_retry > now:
-                    await asyncio.sleep(min(future_retry - now, 1.0))
-                    continue
+                eligible_retries = [
+                    retry_at[task_id]
+                    for task_id in pending
+                    if task_id in retry_at
+                    and all(
+                        state.results.get(dependency)
+                        and state.results[dependency].status == TaskStatus.SUCCEEDED
+                        for dependency in tasks[task_id].depends_on
+                    )
+                ]
+                if eligible_retries:
+                    future_retry = min(eligible_retries)
+                    if future_retry > now:
+                        await asyncio.sleep(min(future_retry - now, 1.0))
+                        continue
                 raise OrchestrationError(
                     f"Workflow stalled with unresolved tasks: {sorted(pending)}"
                 )
