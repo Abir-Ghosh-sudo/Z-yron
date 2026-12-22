@@ -10,7 +10,7 @@ def test_header_parser_normalizes_names_and_preserves_cookie_boundaries():
         "Set-Cookie: b=2; HttpOnly",
     ])
     assert parsed["content-type"] == "text/plain"
-    assert parsed["set-cookie"] == "a=1; Secure\\nb=2; HttpOnly"
+    assert parsed["set-cookie"] == "a=1; Secure\nb=2; HttpOnly"
 
 
 def test_header_parser_rejects_invalid_field_names():
@@ -20,7 +20,7 @@ def test_header_parser_rejects_invalid_field_names():
 
 def test_header_parser_rejects_control_characters():
     with pytest.raises(ValueError, match="control character"):
-        http.parse_header_lines(["X-Test: safe\\x01bad"])
+        http.parse_header_lines(["X-Test: safe\x01bad"])
 
 
 def test_header_parser_rejects_obsolete_folded_headers():
