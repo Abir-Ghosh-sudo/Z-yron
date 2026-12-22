@@ -43,7 +43,7 @@ async def create_agent_task(
             return dict(row) if row else None
 
 
-async def claim_agent_task(*, token_hash: str, lease_seconds: int = 90) -> dict[str, Any] | None:
+async def claim_agent_task(*, token_hash: str, lease_seconds: int = 960) -> dict[str, Any] | None:
     query = f"""
         WITH agent AS (
             SELECT agent_connection_id FROM agent_connections
