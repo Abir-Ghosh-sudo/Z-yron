@@ -54,7 +54,6 @@ def extract_workspace(archive: bytes, destination: Path) -> int:
                 target = root.joinpath(*relative.parts)
                 if member.isdir():
                     target.mkdir(mode=0o755, parents=True, exist_ok=True)
-                    target.chmod(0o555)
                     continue
                 if not member.isfile():
                     raise WorkspaceTransferError("Workspace may contain only regular files and directories")
