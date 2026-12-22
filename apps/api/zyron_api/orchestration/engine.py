@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
@@ -20,6 +21,19 @@ AgentExecutor = Callable[[AgentTask, Mapping[str, TaskResult], str], Awaitable[d
 
 class OrchestrationError(RuntimeError):
     """Raised when a workflow cannot safely progress."""
+
+    error_code = "AGENT_INVALID_OUTPUT"
+
+
+def _bounded_output(value: dict[str, Any]) -> dict[str, Any]:
+    """Require JSON-compatible, detached output and cap one agent response at 1 MiB."""
+    try:
+        encoded = json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise OrchestrationError("Agent output must be finite JSON data") from exc
+    if len(encoded.encode("utf-8")) > 1_048_576:
+        raise OrchestrationError("Agent output exceeds the 1 MiB limit")
+    return json.loads(encoded)
 
 
 class OrchestrationEngine:
@@ -57,7 +71,8 @@ class OrchestrationEngine:
                         timeout=task.timeout_seconds,
                     )
                     if not isinstance(output, dict):
-                        raise OrchestrationError("AGENT_INVALID_OUTPUT")
+                        raise OrchestrationError("Agent output must be an object")
+                    output = _bounded_output(output)
                     return TaskResult(
                         task.task_id, task.agent_id, TaskStatus.SUCCEEDED,
                         attempts[task.task_id], output=output,
