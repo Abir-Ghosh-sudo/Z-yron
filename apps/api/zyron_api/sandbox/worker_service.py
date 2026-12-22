@@ -11,7 +11,7 @@ import ssl
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import BoundedSemaphore
 from uuid import UUID
 
 from zyron_api.sandbox.policy import SandboxLimits
@@ -25,6 +25,7 @@ from zyron_api.sandbox.transfer import (
 
 _MAX_REQUEST = 48 * 1024 * 1024
 _JOB_ID = re.compile(r"^[a-f0-9-]{36}$")
+_EXECUTION_SLOTS = BoundedSemaphore(2)
 
 
 def _required(name: str) -> str:
@@ -81,7 +82,13 @@ class _Handler(BaseHTTPRequestHandler):
                 raise ValueError("invalid_command")
             if len(command) > 128 or any(not isinstance(arg, str) or not arg or len(arg) > 4096 for arg in command):
                 raise ValueError("invalid_command")
-            self._execute(job_id, image, tuple(command), archive)
+            if not _EXECUTION_SLOTS.acquire(blocking=False):
+                self._reply(429, {"error": "worker_at_capacity"})
+                return
+            try:
+                self._execute(job_id, image, tuple(command), archive)
+            finally:
+                _EXECUTION_SLOTS.release()
         except (KeyError, TypeError, ValueError, WorkspaceTransferError) as exc:
             self._reply(400, {"error": str(exc)[:160] or "invalid_request"})
         except Exception:
@@ -93,6 +100,7 @@ class _Handler(BaseHTTPRequestHandler):
             workspace = root / "workspace"
             output = root / "output"
             output.mkdir(mode=0o700)
+            output.chmod(0o777)
             extract_workspace(archive, workspace)
             result = asyncio.run(run_sandbox(
                 image=image,
