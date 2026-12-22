@@ -1,0 +1,91 @@
+"""Async dependency-aware multi-agent workflow scheduler."""
+from __future__ import annotations
+import asyncio
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
+from zyron_api.orchestration.models import AgentTask, TaskResult, TaskStatus, WorkflowPlan, WorkflowState
+from zyron_api.orchestration.recovery import decide_retry
+
+AgentExecutor = Callable[[AgentTask, Mapping[str, TaskResult], str], Awaitable[dict[str, Any]]]
+
+class OrchestrationError(RuntimeError):
+    """Raised when a workflow cannot safely progress."""
+
+class OrchestrationEngine:
+    """Run a validated DAG with bounded concurrency, deadlines and retry recovery."""
+    def __init__(self, executors: Mapping[str, AgentExecutor]) -> None:
+        self._executors = dict(executors)
+
+    async def run(self, plan: WorkflowPlan) -> WorkflowState:
+        state = WorkflowState(plan.workflow_id, plan.scope_snapshot_id)
+        tasks = {task.task_id: task for task in plan.tasks}
+        attempts = {task_id: 0 for task_id in tasks}
+        semaphore = asyncio.Semaphore(plan.max_concurrency)
+        pending = set(tasks)
+        running: dict[asyncio.Task[TaskResult], str] = {}
+        retry_at: dict[str, float] = {}
+
+        async def execute(task: AgentTask) -> TaskResult:
+            executor = self._executors.get(task.agent_id)
+            if executor is None:
+                return TaskResult(task.task_id, task.agent_id, TaskStatus.FAILED, attempts[task.task_id], error_code="AGENT_UNAVAILABLE")
+            if task.approval_required:
+                return TaskResult(task.task_id, task.agent_id, TaskStatus.FAILED, attempts[task.task_id], error_code="APPROVAL_REQUIRED")
+            started = time.monotonic()
+            async with semaphore:
+                try:
+                    output = await asyncio.wait_for(executor(task, dict(state.results), plan.scope_snapshot_id), timeout=task.timeout_seconds)
+                    if not isinstance(output, dict): raise OrchestrationError("AGENT_INVALID_OUTPUT")
+                    return TaskResult(task.task_id, task.agent_id, TaskStatus.SUCCEEDED, attempts[task.task_id], output=output, duration_ms=int((time.monotonic()-started)*1000))
+                except asyncio.TimeoutError: code = "AGENT_TIMEOUT"
+                except asyncio.CancelledError: raise
+                except Exception as exc:
+                    code = getattr(exc, "error_code", "AGENT_ERROR")
+                    if not isinstance(code, str): code = "AGENT_ERROR"
+                return TaskResult(task.task_id, task.agent_id, TaskStatus.FAILED, attempts[task.task_id], error_code=code[:80], duration_ms=int((time.monotonic()-started)*1000))
+
+        while pending or running:
+            if state.cancelled:
+                for future in running: future.cancel()
+                await asyncio.gather(*running, return_exceptions=True)
+                for task_id in pending:
+                    task = tasks[task_id]
+                    state.results[task_id] = TaskResult(task_id, task.agent_id, TaskStatus.CANCELLED, attempts[task_id])
+                break
+            progress, now = False, time.monotonic()
+            for task_id in sorted(tuple(pending)):
+                task = tasks[task_id]
+                dependency_results = [state.results.get(dep) for dep in task.depends_on]
+                if any(result and result.status in {TaskStatus.FAILED, TaskStatus.BLOCKED, TaskStatus.CANCELLED} for result in dependency_results):
+                    state.results[task_id] = TaskResult(task_id, task.agent_id, TaskStatus.BLOCKED, attempts[task_id], error_code="DEPENDENCY_FAILED")
+                    pending.remove(task_id); progress = True; continue
+                if not all(result and result.status == TaskStatus.SUCCEEDED for result in dependency_results): continue
+                if retry_at.get(task_id, 0) > now: continue
+                attempts[task_id] += 1
+                state.events.append({"event":"task.started","task_id":task_id,"agent_id":task.agent_id,"attempt":attempts[task_id]})
+                future = asyncio.create_task(execute(task)); running[future] = task_id; pending.remove(task_id); progress = True
+                if len(running) >= plan.max_concurrency: break
+            if running:
+                done, _ = await asyncio.wait(running, timeout=0.25, return_when=asyncio.FIRST_COMPLETED)
+                for future in done:
+                    task_id = running.pop(future); result = await future
+                    if result.status == TaskStatus.SUCCEEDED:
+                        state.results[task_id] = result
+                        state.events.append({"event":"task.succeeded","task_id":task_id,"attempt":result.attempt})
+                    else:
+                        decision = decide_retry(error_code=result.error_code or "AGENT_ERROR", attempt=attempts[task_id], max_attempts=tasks[task_id].max_attempts)
+                        if decision.retry:
+                            pending.add(task_id); retry_at[task_id] = time.monotonic()+decision.delay_seconds
+                            state.events.append({"event":"task.retry_scheduled","task_id":task_id,"attempt":result.attempt,"delay_seconds":decision.delay_seconds,"error_code":result.error_code})
+                        else:
+                            state.results[task_id] = result
+                            state.events.append({"event":"task.failed","task_id":task_id,"attempt":result.attempt,"error_code":decision.terminal_code})
+                continue
+            if pending and not progress:
+                future_retry = min(retry_at.get(task_id, now) for task_id in pending)
+                if future_retry > now:
+                    await asyncio.sleep(min(future_retry-now, 1.0)); continue
+                raise OrchestrationError(f"Workflow stalled with unresolved tasks: {sorted(pending)}")
+        state.events.append({"event":"workflow.completed","workflow_id":plan.workflow_id,"succeeded":sum(r.status==TaskStatus.SUCCEEDED for r in state.results.values()),"failed":sum(r.status==TaskStatus.FAILED for r in state.results.values()),"blocked":sum(r.status==TaskStatus.BLOCKED for r in state.results.values())})
+        return state
