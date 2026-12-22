@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import re
+from datetime import UTC, datetime
+from pydantic import field_validator
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
@@ -27,11 +30,19 @@ class TaskDispatch(BaseModel):
     required_capabilities: list[str] = Field(default_factory=list, max_length=32)
     max_attempts: int = Field(default=2, ge=1, le=5)
 
+    @field_validator("required_capabilities")
+    @classmethod
+    def validate_capabilities(cls, values: list[str]) -> list[str]:
+        normalized = sorted({value.strip().lower() for value in values})
+        if any(not re.fullmatch(r"[a-z0-9_-]{1,64}", value) for value in normalized):
+            raise ValueError("Capabilities must be short identifiers")
+        return normalized
+
 
 class TaskCompletion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     output: dict[str, object] | None = None
-    error_code: str | None = Field(default=None, max_length=80)
+    error_code: str | None = Field(default=None, pattern=r"^[A-Z0-9_]{1,80}$")
 
 
 def _task(row: dict[str, object]) -> dict[str, object]:
@@ -60,6 +71,8 @@ async def dispatch_task(
         snapshot = await get_scope_snapshot(payload.scope_snapshot_id, owner_id=principal.user_id)
         if snapshot is None:
             raise HTTPException(status_code=404, detail="Authorized scope snapshot not found")
+        if snapshot.authorization.valid_until <= datetime.now(UTC):
+            raise HTTPException(status_code=403, detail="Authorization for this scope snapshot has expired")
         row = await create_agent_task(
             owner_id=principal.user_id, connection_id=connection_id,
             scope_snapshot_id=payload.scope_snapshot_id, objective=payload.objective,
