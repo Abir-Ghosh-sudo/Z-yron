@@ -109,6 +109,7 @@ def _allowed(principal: Principal, permission: Permission) -> bool:
 @router.post("/mcp")
 async def mcp_http(
     request: Request,
+    response: Response,
     principal: Principal = Depends(get_current_principal),
 ) -> dict[str, Any] | Response:
     """MCP Streamable HTTP JSON-RPC endpoint; bearer auth is required per request."""
@@ -124,12 +125,16 @@ async def mcp_http(
         raise HTTPException(status_code=400, detail="Invalid JSON-RPC request")
 
     method = body["method"]
+    requested_version = request.headers.get("MCP-Protocol-Version")
+    if requested_version and requested_version != "2025-03-26":
+        raise HTTPException(status_code=400, detail="Unsupported MCP protocol version")
+    response.headers["MCP-Protocol-Version"] = "2025-03-26"
     params = body.get("params") or {}
     request_id = body.get("id")
     if not isinstance(params, dict):
         return _error(request_id, -32602, "Invalid params")
     if method.startswith("notifications/"):
-        return Response(status_code=202)
+        return Response(status_code=202, headers={"MCP-Protocol-Version": "2025-03-26"})
     if method == "initialize":
         return _rpc(request_id, {
             "protocolVersion": "2025-03-26",
