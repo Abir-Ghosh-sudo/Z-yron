@@ -28,6 +28,7 @@ class TaskDispatch(BaseModel):
     objective: str = Field(min_length=1, max_length=4000)
     required_capabilities: list[str] = Field(default_factory=list, max_length=32)
     max_attempts: int = Field(default=2, ge=1, le=5)
+    approval_confirmed: bool = False
 
     @field_validator("required_capabilities")
     @classmethod
@@ -65,7 +66,9 @@ async def dispatch_task(
     payload: TaskDispatch,
     principal: Principal = Depends(require_permissions(Permission.AGENT_MANAGE)),
 ) -> dict[str, object]:
-    """Queue a bounded task for an agent owned by the authenticated principal."""
+    """Queue a bounded task after explicit owner approval and scope validation."""
+    if not payload.approval_confirmed:
+        raise HTTPException(status_code=403, detail="Explicit task approval is required")
     try:
         snapshot = await get_scope_snapshot(payload.scope_snapshot_id, owner_id=principal.user_id)
         if snapshot is None:
