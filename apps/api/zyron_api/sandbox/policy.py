@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import math
 import re
 from collections.abc import Sequence
+from pathlib import Path
 
 _IMAGE_DIGEST = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}$")
 _CONTAINER_NAME = re.compile(r"^zyron-[a-zA-Z0-9][a-zA-Z0-9_.-]{0,54}$")
@@ -51,8 +52,10 @@ def build_docker_argv(
     command: Sequence[str],
     limits: SandboxLimits = SandboxLimits(),
     container_name: str | None = None,
+    workspace_path: Path | None = None,
+    output_path: Path | None = None,
 ) -> tuple[str, ...]:
-    """Build a hardened Docker argv; no shell, host mounts, or network access."""
+    """Build a hardened Docker argv with only explicit, constrained workspace mounts."""
     limits.validate()
     if not isinstance(image, str) or not _IMAGE_DIGEST.fullmatch(image):
         raise SandboxPolicyError("image must be an immutable sha256 digest reference")
@@ -85,6 +88,19 @@ def build_docker_argv(
         "--ulimit", "nofile=1024:1024",
         "--ulimit", "core=0:0",
     ]
+    if (workspace_path is None) != (output_path is None):
+        raise SandboxPolicyError("workspace and output mounts must be provided together")
+    if workspace_path is not None and output_path is not None:
+        for path, label in ((workspace_path, "workspace"), (output_path, "output")):
+            if path.is_symlink() or not path.is_absolute() or not path.is_dir():
+                raise SandboxPolicyError(f"{label} mount must be an existing absolute directory")
+            if path.resolve() != path:
+                raise SandboxPolicyError(f"{label} mount path must not contain symlinks")
+        args.extend([
+            "--mount", f"type=bind,src={workspace_path},dst=/workspace,readonly,bind-propagation=rprivate",
+            "--mount", f"type=bind,src={output_path},dst=/output,bind-propagation=rprivate",
+            "--workdir", "/workspace",
+        ])
     if container_name is not None:
         args.extend(["--name", container_name])
     args.extend([image, *command])
