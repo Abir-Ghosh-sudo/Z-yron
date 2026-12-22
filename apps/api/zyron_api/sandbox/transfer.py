@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import io
 import tarfile
 from pathlib import Path, PurePosixPath
@@ -19,7 +20,7 @@ def verify_digest(data: bytes, expected_sha256: str) -> None:
     if len(data) > MAX_ARCHIVE_BYTES:
         raise WorkspaceTransferError("Workspace archive exceeds the transfer limit")
     actual = hashlib.sha256(data).hexdigest()
-    if not isinstance(expected_sha256, str) or not hashlib.compare_digest(actual, expected_sha256):
+    if not isinstance(expected_sha256, str) or not hmac.compare_digest(actual, expected_sha256):
         raise WorkspaceTransferError("Workspace archive checksum mismatch")
 
 
