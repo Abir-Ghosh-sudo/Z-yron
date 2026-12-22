@@ -7,12 +7,14 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+import re
 
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.orchestration.engine import OrchestrationEngine
 from zyron_api.orchestration.models import AgentTask, WorkflowPlan
+from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.agent_tasks import (
     cancel_agent_task, create_agent_task, get_agent_task,
 )
@@ -31,6 +33,14 @@ class WorkflowTaskInput(BaseModel):
     timeout_seconds: float = Field(default=300, ge=5, le=900)
     max_attempts: int = Field(default=2, ge=1, le=5)
     approval_required: bool = False
+
+    @field_validator("required_capabilities")
+    @classmethod
+    def validate_capabilities(cls, values: list[str]) -> list[str]:
+        normalized = sorted({value.strip().lower() for value in values})
+        if any(not re.fullmatch(r"[a-z0-9_-]{1,64}", value) for value in normalized):
+            raise ValueError("Capabilities must be short identifiers")
+        return normalized
 
 
 class WorkflowExecuteRequest(BaseModel):
@@ -90,6 +100,9 @@ async def execute_workflow(
 
     async def live_agent_executor(task: AgentTask, results, scope_id: str) -> dict[str, object]:
         connection_id = UUID(task.agent_id)
+        current_scope = await get_scope_snapshot(scope_id, owner_id=principal.user_id)
+        if current_scope is None or current_scope.authorization.valid_until <= datetime.now(UTC):
+            raise AgentTaskFailure("SCOPE_DENIED")
         objective = task.objective
         if results:
             upstream = {
@@ -116,6 +129,18 @@ async def execute_workflow(
             raise AgentTaskFailure("AGENT_QUEUE_UNAVAILABLE") from exc
         if queued is None:
             raise AgentTaskFailure("AGENT_UNAVAILABLE_OR_CAPABILITY_MISMATCH")
+        await record_audit_event(
+            actor_id=principal.user_id,
+            action="agent.workflow.task.dispatch",
+            resource_type="agent_task",
+            resource_id=str(queued["task_id"]),
+            outcome="accepted",
+            details={
+                "workflow_id": workflow_id,
+                "connection_id": str(connection_id),
+                "scope_snapshot_id": scope_id,
+            },
+        )
 
         agent_task_id = UUID(str(queued["task_id"]))
         deadline = asyncio.get_running_loop().time() + task.timeout_seconds
@@ -141,6 +166,14 @@ async def execute_workflow(
         raise AgentTaskFailure("AGENT_TIMEOUT")
 
     executors = {str(item.connection_id): live_agent_executor for item in payload.tasks}
+    await record_audit_event(
+        actor_id=principal.user_id,
+        action="agent.workflow.execute",
+        resource_type="agent_workflow",
+        resource_id=workflow_id,
+        outcome="started",
+        details={"task_count": len(tasks), "scope_snapshot_id": payload.scope_snapshot_id},
+    )
     state = await OrchestrationEngine(executors).run(plan)
     return {
         "workflow_id": workflow_id,
