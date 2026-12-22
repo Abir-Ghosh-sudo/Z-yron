@@ -45,3 +45,9 @@ def test_verifies_workspace_checksum():
     verify_digest(payload, hashlib.sha256(payload).hexdigest())
     with pytest.raises(WorkspaceTransferError):
         verify_digest(payload, "0" * 64)
+
+
+def test_rejects_workspace_archive_digest_mismatch():
+    from zyron_api.sandbox.transfer import verify_digest
+    with pytest.raises(WorkspaceTransferError):
+        verify_digest(b"data", "f" * 64)
