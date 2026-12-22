@@ -1,9 +1,4 @@
-"""JWT access tokens and Argon2 password hashing.
-
-Opaque refresh-token rotation, account persistence, login throttling and revocation
-are implemented in the auth router and persistence modules. Access tokens remain
-short-lived and are validated for signature, issuer, audience and intended use.
-"""
+"""JWT access tokens and Argon2 password hashing."""
 from __future__ import annotations
 
 import os
@@ -16,6 +11,9 @@ from pwdlib import PasswordHash
 from zyron_api.auth.rbac import Role
 
 _password_hash = PasswordHash.recommended()
+# A fixed dummy hash keeps unknown/inactive-account login attempts on the same
+# expensive password-verification path as known accounts.
+_DUMMY_PASSWORD_HASH = _password_hash.hash("zyron-invalid-account-dummy-password")
 ALGORITHM = "HS256"
 ISSUER = "zyron-api"
 AUDIENCE = "zyron-client"
@@ -50,6 +48,12 @@ def verify_password(password: str, password_hash: str) -> bool:
         return _password_hash.verify(password, password_hash)
     except (ValueError, TypeError):
         return False
+
+
+def burn_password_verification(password: str) -> None:
+    """Perform a dummy Argon2 verification to reduce account-enumeration timing."""
+    candidate = password[:1024] if password else "invalid-empty-password"
+    verify_password(candidate, _DUMMY_PASSWORD_HASH)
 
 
 def create_access_token(
