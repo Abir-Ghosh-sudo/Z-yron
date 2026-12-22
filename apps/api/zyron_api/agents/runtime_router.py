@@ -4,11 +4,10 @@ from __future__ import annotations
 import json
 import re
 from datetime import UTC, datetime
-from pydantic import field_validator
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from zyron_api.agents.service import hash_connection_token
 from zyron_api.auth.dependencies import Principal, require_permissions
