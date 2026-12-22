@@ -8,7 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from zyron_api.auth.rbac import Role
 from zyron_api.auth.rate_limit import enforce_auth_rate_limit
-from zyron_api.auth.security import create_access_token, verify_password
+from zyron_api.auth.security import (
+    burn_password_verification,
+    create_access_token,
+    verify_password,
+)
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.refresh_tokens import (
     InvalidRefreshToken,
@@ -70,8 +74,10 @@ async def login(payload: LoginRequest, request: Request) -> TokenResponse:
     except ValueError:
         user = None
 
-    invalid_credentials = user is None or not user["is_active"]
-    if user is not None and user["is_active"]:
+    if user is None or not user["is_active"]:
+        burn_password_verification(payload.password)
+        invalid_credentials = True
+    else:
         is_locked = user["locked_until"] is not None and user["locked_until"] > datetime.now(UTC)
         password_matches = verify_password(payload.password, user["password_hash"])
         if not is_locked and not password_matches:
