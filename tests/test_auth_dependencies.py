@@ -17,7 +17,7 @@ def credentials() -> HTTPAuthorizationCredentials:
 
 @pytest.mark.asyncio
 async def test_principal_uses_database_role_not_stale_token_claim(monkeypatch, credentials):
-    async def decode(_token):
+    def decode(_token):
         return {"sub": str(USER_ID), "role": "owner"}
 
     async def load_user(user_id):
@@ -34,7 +34,7 @@ async def test_principal_uses_database_role_not_stale_token_claim(monkeypatch, c
 
 @pytest.mark.asyncio
 async def test_principal_rejects_deactivated_account(monkeypatch, credentials):
-    async def decode(_token):
+    def decode(_token):
         return {"sub": str(USER_ID), "role": "owner"}
 
     async def load_user(_user_id):
@@ -50,7 +50,7 @@ async def test_principal_rejects_deactivated_account(monkeypatch, credentials):
 
 @pytest.mark.asyncio
 async def test_principal_rejects_missing_account(monkeypatch, credentials):
-    async def decode(_token):
+    def decode(_token):
         return {"sub": str(USER_ID), "role": "owner"}
 
     async def load_user(_user_id):
@@ -79,7 +79,7 @@ async def test_principal_rejects_non_uuid_subject(monkeypatch, credentials):
 async def test_principal_fails_closed_when_database_is_unavailable(monkeypatch, credentials):
     from zyron_api.persistence.postgres import DatabaseNotConfigured
 
-    async def decode(_token):
+    def decode(_token):
         return {"sub": str(USER_ID), "role": "owner"}
 
     async def load_user(_user_id):
