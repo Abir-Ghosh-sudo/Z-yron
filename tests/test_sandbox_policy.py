@@ -52,3 +52,38 @@ def test_invalid_container_name_is_rejected():
         build_docker_argv(
             image=IMAGE, command=("scanner",), container_name="../escape"
         )
+
+
+def test_runtime_owned_container_names_and_no_implicit_image_pull():
+    argv = build_docker_argv(
+        image=IMAGE, command=("scanner",), container_name="zyron-job-123"
+    )
+    assert "--pull=never" in argv
+    assert "--security-opt=apparmor=docker-default" in argv
+    assert "--oom-kill-disable=false" in argv
+    assert "--restart=no" in argv
+    with pytest.raises(SandboxPolicyError):
+        build_docker_argv(image=IMAGE, command=("scanner",), container_name="database")
+
+
+@pytest.mark.parametrize("limits", [
+    SandboxLimits(memory_bytes=True),
+    SandboxLimits(pids=True),
+    SandboxLimits(wall_timeout_seconds=1.5),
+    SandboxLimits(cpu_count=float("nan")),
+    SandboxLimits(cpu_count=float("inf")),
+])
+def test_resource_limits_reject_bool_fractional_and_non_finite_values(limits):
+    with pytest.raises(SandboxPolicyError):
+        limits.validate()
+
+
+@pytest.mark.parametrize("command", [
+    (),
+    ("",),
+    ("x" * 4097,),
+    tuple("x" for _ in range(129)),
+])
+def test_command_bounds_are_enforced(command):
+    with pytest.raises(SandboxPolicyError):
+        build_docker_argv(image=IMAGE, command=command)
