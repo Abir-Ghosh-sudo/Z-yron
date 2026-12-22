@@ -41,6 +41,7 @@ def extract_workspace(archive: bytes, destination: Path) -> int:
         raise WorkspaceTransferError("Workspace archive size is invalid")
     root = destination.resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    root.chmod(0o755)
     count = 0
     expanded = 0
     try:
@@ -52,7 +53,8 @@ def extract_workspace(archive: bytes, destination: Path) -> int:
                 relative = _safe_member_name(member.name)
                 target = root.joinpath(*relative.parts)
                 if member.isdir():
-                    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    target.mkdir(mode=0o755, parents=True, exist_ok=True)
+                    target.chmod(0o555)
                     continue
                 if not member.isfile():
                     raise WorkspaceTransferError("Workspace may contain only regular files and directories")
@@ -61,7 +63,8 @@ def extract_workspace(archive: bytes, destination: Path) -> int:
                 expanded += member.size
                 if expanded > MAX_EXPANDED_BYTES:
                     raise WorkspaceTransferError("Expanded workspace exceeds the size limit")
-                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+                target.parent.chmod(0o555)
                 resolved_parent = target.parent.resolve()
                 if resolved_parent != root and root not in resolved_parent.parents:
                     raise WorkspaceTransferError("Workspace path escapes its root")
@@ -76,7 +79,7 @@ def extract_workspace(archive: bytes, destination: Path) -> int:
                             raise WorkspaceTransferError("Workspace archive ended unexpectedly")
                         output.write(chunk)
                         remaining -= len(chunk)
-                target.chmod(0o400)
+                target.chmod(0o444)
     except (tarfile.TarError, OSError) as exc:
         if isinstance(exc, WorkspaceTransferError):
             raise
