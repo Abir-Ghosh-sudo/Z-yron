@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 from uuid import UUID
 
@@ -181,7 +182,7 @@ async def retrieve_chunks(
                         """,
                         (
                             vector_literal, owner_id, project_id, project_id,
-                            __import__("os").getenv("ZYRON_RAG_EMBEDDING_MODEL", "nomic-embed-text").strip(),
+                            os.getenv("ZYRON_RAG_EMBEDDING_MODEL", "nomic-embed-text").strip(),
                             vector_literal, min(limit, 500),
                         ),
                     )
@@ -236,17 +237,48 @@ async def replace_document_embeddings(
         return 0
     async with connection() as conn:
         async with conn.cursor() as cursor:
-            await cursor.executemany(
+            await cursor.execute(
                 """
-                UPDATE knowledge_chunks c
-                SET embedding = %s::jsonb, embedding_model = %s
-                FROM knowledge_documents d
-                WHERE c.document_id = d.document_id
-                  AND d.owner_id = %s AND d.document_id = %s AND c.chunk_id = %s
-                """,
-                [
-                    (json.dumps(vector), embedding_model, owner_id, document_id, chunk["chunk_id"])
-                    for chunk, vector in zip(chunks, embeddings, strict=True)
-                ],
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'knowledge_chunks'
+                      AND column_name = 'embedding_vector'
+                )
+                """
             )
+            has_vector_index = bool((await cursor.fetchone())["exists"])
+            if has_vector_index:
+                await cursor.executemany(
+                    """
+                    UPDATE knowledge_chunks c
+                    SET embedding = %s::jsonb, embedding_model = %s,
+                        embedding_vector = %s::vector
+                    FROM knowledge_documents d
+                    WHERE c.document_id = d.document_id
+                      AND d.owner_id = %s AND d.document_id = %s AND c.chunk_id = %s
+                    """,
+                    [
+                        (
+                            json.dumps(vector), embedding_model,
+                            json.dumps(vector) if len(vector) == 768 else None,
+                            owner_id, document_id, chunk["chunk_id"],
+                        )
+                        for chunk, vector in zip(chunks, embeddings, strict=True)
+                    ],
+                )
+            else:
+                await cursor.executemany(
+                    """
+                    UPDATE knowledge_chunks c
+                    SET embedding = %s::jsonb, embedding_model = %s
+                    FROM knowledge_documents d
+                    WHERE c.document_id = d.document_id
+                      AND d.owner_id = %s AND d.document_id = %s AND c.chunk_id = %s
+                    """,
+                    [
+                        (json.dumps(vector), embedding_model, owner_id, document_id, chunk["chunk_id"])
+                        for chunk, vector in zip(chunks, embeddings, strict=True)
+                    ],
+                )
             return len(chunks)
