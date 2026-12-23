@@ -502,3 +502,37 @@ async def run_assessment_pipeline(
             "Provider output is advisory and cannot override authorization, evidence, or verdicts.",
         ],
     }
+
+
+def collect_live_agent_consensus(
+    hypotheses: Sequence[Hypothesis], stage_outputs: Mapping[str, Mapping[str, Any]],
+) -> list[Consensus]:
+    """Accept only schema-valid, evidence-linked opinions from distinct live specialists."""
+    by_fingerprint: dict[str, list[AgentOpinion]] = defaultdict(list)
+    valid_agents = {"vulnerability_analyst", "evidence_validator", "consensus"}
+    for agent_id, output in stage_outputs.items():
+        if agent_id not in valid_agents or not isinstance(output, Mapping):
+            continue
+        opinions = output.get("opinions", [])
+        if not isinstance(opinions, list):
+            continue
+        for raw in opinions[:200]:
+            if not isinstance(raw, Mapping):
+                continue
+            fingerprint = raw.get("fingerprint")
+            verdict = raw.get("verdict")
+            confidence = raw.get("confidence")
+            evidence_ids = raw.get("evidence_ids")
+            if not isinstance(fingerprint, str) or verdict not in {"supported", "rejected", "inconclusive"}:
+                continue
+            if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+                continue
+            if not isinstance(evidence_ids, list) or any(not isinstance(value, str) for value in evidence_ids):
+                continue
+            by_fingerprint[fingerprint].append(AgentOpinion(
+                agent_id, fingerprint, verdict, float(confidence), tuple(evidence_ids),
+            ))
+    return [
+        build_consensus(item, by_fingerprint.get(item.fingerprint, ()))
+        for item in hypotheses
+    ]
