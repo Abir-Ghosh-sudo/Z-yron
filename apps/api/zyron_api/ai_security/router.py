@@ -7,7 +7,17 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from zyron_api.ai_security.engine import (\n    Hypothesis, collect_live_agent_consensus, run_assessment_pipeline, run_regression,\n)\nfrom zyron_api.agents.workflows_router import WorkflowExecuteRequest, WorkflowTaskInput, execute_workflow
+from zyron_api.ai_security.engine import (
+    Hypothesis,
+    collect_live_agent_consensus,
+    run_assessment_pipeline,
+    run_regression,
+)
+from zyron_api.agents.workflows_router import (
+    WorkflowExecuteRequest,
+    WorkflowTaskInput,
+    execute_workflow,
+)
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.audit import record_audit_event
@@ -45,7 +55,9 @@ class AIAgentWorkflowRequest(BaseModel):
         if set(value) != required or len(set(value.values())) != len(required):
             raise ValueError("Provide seven distinct registered agent connections, one per specialist stage")
         return value
-\n\nclass RegressionRequest(BaseModel):
+
+
+class RegressionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope_snapshot_id: str = Field(min_length=10, max_length=80, pattern=r"^scope_[a-f0-9]{24}$")
     fingerprint: str = Field(min_length=16, max_length=64, pattern=r"^[a-f0-9]+$")
