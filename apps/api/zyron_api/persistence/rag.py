@@ -16,7 +16,7 @@ _DOCUMENT_COLUMNS = """
 async def create_document(
     *, owner_id: str, project_id: UUID | None, title: str, source_type: str,
     content_hash: str, metadata: dict[str, object], chunks: list[str],
-    embeddings: list[list[float]] | None,
+    embeddings: list[list[float]] | None, embedding_model: str | None,
 ) -> dict[str, Any]:
     """Persist a document and all chunks atomically; duplicate content is idempotent."""
     async with connection() as conn:
@@ -35,8 +35,10 @@ async def create_document(
             document = await cursor.fetchone()
             if document is None:
                 await cursor.execute(
-                    f"SELECT {_DOCUMENT_COLUMNS} FROM knowledge_documents "
-                    "WHERE owner_id = %s AND content_hash = %s",
+                    f"SELECT {_DOCUMENT_COLUMNS}, "
+                    "(SELECT COUNT(*) FROM knowledge_chunks c WHERE c.document_id = knowledge_documents.document_id "
+                    "AND c.embedding IS NOT NULL) AS embedded_chunk_count "
+                    "FROM knowledge_documents WHERE owner_id = %s AND content_hash = %s",
                     (owner_id, content_hash),
                 )
                 existing = await cursor.fetchone()
@@ -49,17 +51,19 @@ async def create_document(
                 (
                     document_id, index, chunk,
                     json.dumps(embeddings[index]) if embeddings is not None else None,
+                    embedding_model if embeddings is not None else None,
                 )
                 for index, chunk in enumerate(chunks)
             ]
             await cursor.executemany(
                 """
-                INSERT INTO knowledge_chunks (document_id, chunk_index, content, embedding)
-                VALUES (%s, %s, %s, %s::jsonb)
+                INSERT INTO knowledge_chunks
+                    (document_id, chunk_index, content, embedding, embedding_model)
+                VALUES (%s, %s, %s, %s::jsonb, %s)
                 """,
                 rows,
             )
-            return {**dict(document), "duplicate": False}
+            return {**dict(document), "duplicate": False, "embedded_chunk_count": len(embeddings or [])}
 
 
 async def list_documents(*, owner_id: str, project_id: UUID | None, limit: int) -> list[dict[str, Any]]:
@@ -91,7 +95,7 @@ async def retrieve_chunks(
     """Return a bounded owner-scoped candidate set for hybrid ranking in the engine."""
     query_text = query
     sql = """
-        SELECT c.chunk_id, c.document_id, c.chunk_index, c.content, c.embedding,
+        SELECT c.chunk_id, c.document_id, c.chunk_index, c.content, c.embedding, c.embedding_model,
                d.title, d.source_type, d.metadata, d.project_id, d.created_at,
                ts_rank(c.search_vector, plainto_tsquery('simple', %s)) AS fts_score
         FROM knowledge_chunks c
