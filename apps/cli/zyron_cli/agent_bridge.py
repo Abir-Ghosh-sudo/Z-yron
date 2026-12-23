@@ -29,7 +29,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--token", default=os.getenv("ZYRON_AGENT_TOKEN"))
     parser.add_argument("--provider", choices=("claude-code", "codex", "gemini-cli", "grok", "generic"), default="generic")
     parser.add_argument("--command", help="Explicit local executable; required for generic and grok adapters")
-    parser.add_argument("--require-sandbox", action="store_true", help="Require bubblewrap isolation; fail closed if unavailable")
+    parser.add_argument(
+        "--allow-unsandboxed", action="store_true",
+        help="Explicitly opt out of the default bubblewrap isolation (not recommended)",
+    )
     parser.add_argument("--arg", action="append", default=[], help="Fixed argv item; never interpreted by a shell")
     parser.add_argument("--poll-seconds", type=float, default=2.0)
     parser.add_argument("--timeout-seconds", type=int, default=300)
@@ -102,12 +105,29 @@ async def _run_command(
     else:
         invocation = [resolved, *command_args]
     process: asyncio.subprocess.Process | None = None
+    allowed_environment = {
+        "PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR",
+        "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+    }
+    provider_secrets = {
+        "claude-code": {"ANTHROPIC_API_KEY"},
+        "codex": {"OPENAI_API_KEY"},
+        "gemini-cli": {"GEMINI_API_KEY", "GOOGLE_API_KEY"},
+        "grok": {"XAI_API_KEY"},
+        "generic": set(),
+    }
+    child_env = {
+        key: value for key, value in os.environ.items()
+        if key in allowed_environment | provider_secrets.get(provider, set())
+    }
     try:
         process = await asyncio.create_subprocess_exec(
             *invocation,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=child_env,
+            start_new_session=True,
         )
         assert process.stdin and process.stdout and process.stderr
         process.stdin.write(prompt.encode("utf-8"))
@@ -149,8 +169,8 @@ async def run_bridge(args: argparse.Namespace) -> int:
         raise SystemExit("Set --token or ZYRON_AGENT_TOKEN; the token is shown once at registration.")
     if args.provider in {"generic", "grok"} and not args.command:
         raise SystemExit("The generic and Grok bridge profiles require an explicit --command.")
-    if args.require_sandbox and not shutil.which("bwrap"):
-        raise SystemExit("--require-sandbox was set but bubblewrap (bwrap) is unavailable; refusing to run.")
+    if not args.allow_unsandboxed and not shutil.which("bwrap"):
+        raise SystemExit("bubblewrap (bwrap) is required by default; install it or explicitly pass --allow-unsandboxed.")
     if not 0.5 <= args.poll_seconds <= 30 or not 5 <= args.timeout_seconds <= 900:
         raise SystemExit("Poll interval must be 0.5-30 seconds and timeout 5-900 seconds.")
     parsed_url = urlparse(args.api_url)
@@ -202,7 +222,7 @@ async def run_bridge(args: argparse.Namespace) -> int:
                 output = await _run_command(
                     args.command or "", args.arg, prompt, args.timeout_seconds,
                     provider=args.provider, session_id=provider_session_id,
-                    require_sandbox=args.require_sandbox,
+                    require_sandbox=not args.allow_unsandboxed,
                 )
                 provider_session_id = output.pop("session_id", provider_session_id)
                 execution_metadata = {
@@ -212,6 +232,8 @@ async def run_bridge(args: argparse.Namespace) -> int:
                     "usage_available": isinstance(output.get("usage"), dict),
                     "session_id": session_id,
                 }
+                if isinstance(output.get("usage"), dict):
+                    execution_metadata["usage"] = output["usage"]
                 completion = {
                     "output": output if "error_code" not in output else None,
                     "error_code": output.get("error_code"),
