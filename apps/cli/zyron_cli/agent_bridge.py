@@ -184,6 +184,52 @@ async def _run_command(
         return {"text": text}
 
 
+async def _probe_provider(provider: str, executable: str | None, require_sandbox: bool) -> str:
+    """Verify the selected local CLI before advertising its capabilities."""
+    try:
+        command, _ = build_invocation(provider, executable, [], None)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    resolved = shutil.which(command)
+    if not resolved:
+        raise SystemExit(f"Provider executable not found: {command}")
+    if provider in {"generic", "grok"}:
+        return "user-managed"
+    invocation = [resolved, "--version"]
+    if require_sandbox:
+        if not shutil.which("bwrap"):
+            raise SystemExit("bubblewrap is required for the provider handshake.")
+        try:
+            invocation = _sandbox_argv(resolved, ["--version"], provider)
+        except ValueError as exc:
+            raise SystemExit("Provider executable is outside the sandbox allowlist.") from exc
+    process = await asyncio.create_subprocess_exec(
+        *invocation,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env={
+            key: value for key, value in os.environ.items()
+            if key in {"PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"}
+        },
+        start_new_session=True,
+    )
+    assert process.stdout is not None and process.stderr is not None
+    stdout_task = asyncio.create_task(_read_bounded(process.stdout, process))
+    stderr_task = asyncio.create_task(_read_bounded(process.stderr, process))
+    try:
+        stdout, stderr, code = await asyncio.wait_for(
+            asyncio.gather(stdout_task, stderr_task, process.wait()), timeout=8,
+        )
+    except TimeoutError as exc:
+        _kill_process_group(process)
+        raise SystemExit("Provider version handshake timed out.") from exc
+    if code != 0:
+        detail = stderr.decode("utf-8", "replace")[:300]
+        raise SystemExit(f"Provider version handshake failed: {detail}")
+    version = (stdout or stderr).decode("utf-8", "replace").strip()
+    return version[:120] or "version-unreported"
+
+
 async def run_mcp_bridge(args: argparse.Namespace) -> int:
     """Expose a user-selected external MCP server as a durable Z-yron agent connection."""
     from zyron_cli.mcp_client import MCPHTTPClient, required_capability_for_tool
@@ -292,6 +338,9 @@ async def run_bridge(args: argparse.Namespace) -> int:
         raise SystemExit("The generic and Grok bridge profiles require an explicit --command.")
     if not args.allow_unsandboxed and not shutil.which("bwrap"):
         raise SystemExit("bubblewrap (bwrap) is required by default; install it or explicitly pass --allow-unsandboxed.")
+    provider_version = await _probe_provider(
+        args.provider, args.command, require_sandbox=not args.allow_unsandboxed,
+    )
     if not 0.5 <= args.poll_seconds <= 30 or not 5 <= args.timeout_seconds <= 900:
         raise SystemExit("Poll interval must be 0.5-30 seconds and timeout 5-900 seconds.")
     parsed_url = urlparse(args.api_url)
@@ -321,7 +370,7 @@ async def run_bridge(args: argparse.Namespace) -> int:
                         "provider": args.provider,
                         "runtime": "local-cli",
                         "client_name": "zyron-agent-bridge",
-                        "version": "adapter-profile-v1",
+                        "version": provider_version,
                     },
                 },
             )
