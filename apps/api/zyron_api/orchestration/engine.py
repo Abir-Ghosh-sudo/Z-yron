@@ -78,7 +78,7 @@ class OrchestrationEngine:
                         attempts[task.task_id], output=output,
                         duration_ms=int((time.monotonic() - started) * 1000),
                     )
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     code = "AGENT_TIMEOUT"
                 except asyncio.CancelledError:
                     raise
