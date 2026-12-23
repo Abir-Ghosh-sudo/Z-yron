@@ -108,6 +108,13 @@ async def run_rag_ingestion_worker(
     if not 0.1 <= poll_interval_seconds <= 30:
         raise ValueError("poll_interval_seconds must be between 0.1 and 30")
     while True:
-        worked = await process_ingestion_job(worker_id=worker_id)
+        try:
+            worked = await process_ingestion_job(worker_id=worker_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("RAG ingestion queue poll failed")
+            await asyncio.sleep(min(5.0, poll_interval_seconds * 5))
+            continue
         if not worked:
             await asyncio.sleep(poll_interval_seconds)
