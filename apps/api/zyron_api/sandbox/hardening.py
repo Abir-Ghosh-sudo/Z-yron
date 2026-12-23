@@ -22,7 +22,8 @@ def validate_environment(environment: Mapping[str,str], *, allowed: frozenset[st
 
 def validate_labels(labels: Mapping[str,str]) -> dict[str,str]:
     """Validate bounded metadata labels and reject Docker-reserved namespaces."""
-    if len(labels)>32: raise SandboxPolicyError("at most 32 sandbox labels are permitted")
+    if len(labels)>32:
+        raise SandboxPolicyError("at most 32 sandbox labels are permitted")
     clean={}
     for key,value in labels.items():
         if not isinstance(key,str) or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,62}",key):
@@ -36,17 +37,20 @@ def validate_labels(labels: Mapping[str,str]) -> dict[str,str]:
 
 def validate_mounts(mounts: Sequence[Mapping[str,object]]) -> tuple[()]:
     """The current scanner runtime deliberately supports no host mounts."""
-    if mounts: raise SandboxPolicyError("host bind mounts and volumes are not supported")
+    if mounts:
+        raise SandboxPolicyError("host bind mounts and volumes are not supported")
     return ()
 
 def validate_published_ports(ports: Sequence[object]) -> tuple[()]:
     """Prevent untrusted workloads from exposing services on host interfaces."""
-    if ports: raise SandboxPolicyError("sandbox containers must not publish host ports")
+    if ports:
+        raise SandboxPolicyError("sandbox containers must not publish host ports")
     return ()
 
 def validate_network_overrides(*, dns: Sequence[str]=(), extra_hosts: Sequence[str]=()) -> None:
     """Prevent DNS and hosts-file overrides from weakening network isolation."""
-    if dns or extra_hosts: raise SandboxPolicyError("custom DNS and extra host mappings are forbidden")
+    if dns or extra_hosts:
+        raise SandboxPolicyError("custom DNS and extra host mappings are forbidden")
 
 def validate_seccomp_profile(profile: Mapping[str,object]) -> None:
     """Require an explicit default-deny seccomp policy and allow rules."""
@@ -74,13 +78,15 @@ def validate_tmpfs_options(options: str, *, maximum_bytes: int=256*1024*1024) ->
 
 def validate_ulimits(ulimits: Mapping[str,tuple[int,int]]) -> None:
     """Permit only the runtime's conservative nofile and disabled core limits."""
-    if set(ulimits)-{"nofile","core"}: raise SandboxPolicyError("unsupported sandbox ulimit")
+    if set(ulimits)-{"nofile","core"}:
+        raise SandboxPolicyError("unsupported sandbox ulimit")
     if ulimits.get("nofile")!=(1024,1024) or ulimits.get("core")!=(0,0):
         raise SandboxPolicyError("sandbox requires nofile=1024 and core=0")
 
 def validate_command(command: Sequence[str]) -> tuple[str,...]:
     """Accept bounded argv tokens only; never interpret a shell command string."""
-    if not command or len(command)>128: raise SandboxPolicyError("command must contain 1 to 128 arguments")
+    if not command or len(command)>128:
+        raise SandboxPolicyError("command must contain 1 to 128 arguments")
     result=[]
     for arg in command:
         if not isinstance(arg,str) or not arg or "\x00" in arg or len(arg)>4096:
@@ -99,7 +105,8 @@ def validate_image_reference(image: str) -> str:
 
 def validate_resource_profile(limits: SandboxLimits) -> SandboxLimits:
     """Validate and return the immutable resource profile before execution."""
-    if not isinstance(limits,SandboxLimits): raise SandboxPolicyError("limits must use SandboxLimits")
+    if not isinstance(limits,SandboxLimits):
+        raise SandboxPolicyError("limits must use SandboxLimits")
     limits.validate()
     return limits
 
@@ -128,9 +135,12 @@ def validate_workspace_path(path: str) -> str:
 
 def validate_artifact(name: str, digest: str, size: int) -> tuple[str,str,int]:
     """Validate bounded artifact names, SHA-256 integrity identifiers, and size."""
-    if not isinstance(name,str) or not _NAME.fullmatch(name): raise SandboxPolicyError("invalid artifact name")
-    if not isinstance(digest,str) or not _SHA.fullmatch(digest): raise SandboxPolicyError("artifact digest must be lowercase SHA-256")
-    if type(size) is not int or not 0<=size<=128*1024*1024: raise SandboxPolicyError("artifact size exceeds 128 MiB")
+    if not isinstance(name,str) or not _NAME.fullmatch(name):
+        raise SandboxPolicyError("invalid artifact name")
+    if not isinstance(digest,str) or not _SHA.fullmatch(digest):
+        raise SandboxPolicyError("artifact digest must be lowercase SHA-256")
+    if type(size) is not int or not 0<=size<=128*1024*1024:
+        raise SandboxPolicyError("artifact size exceeds 128 MiB")
     return name,digest,size
 
 def validate_archive_member(path: str) -> str:
@@ -143,11 +153,14 @@ class RuntimeMetadata:
     image_digest: str
     started_at_epoch_ms: int
     duration_ms: int
-    def validate(self) -> "RuntimeMetadata":
-        if not re.fullmatch(r"[a-f0-9]{12,64}",self.container_id): raise SandboxPolicyError("invalid container identifier")
+    def validate(self) -> RuntimeMetadata:
+        if not re.fullmatch(r"[a-f0-9]{12,64}",self.container_id):
+            raise SandboxPolicyError("invalid container identifier")
         validate_image_reference(self.image_digest)
-        if type(self.started_at_epoch_ms) is not int or self.started_at_epoch_ms<=0: raise SandboxPolicyError("invalid runtime start timestamp")
-        if type(self.duration_ms) is not int or not 0<=self.duration_ms<=900000: raise SandboxPolicyError("invalid runtime duration")
+        if type(self.started_at_epoch_ms) is not int or self.started_at_epoch_ms<=0:
+            raise SandboxPolicyError("invalid runtime start timestamp")
+        if type(self.duration_ms) is not int or not 0<=self.duration_ms<=900000:
+            raise SandboxPolicyError("invalid runtime duration")
         return self
 
 def validate_termination_grace(seconds: float) -> float:
