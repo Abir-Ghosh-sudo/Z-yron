@@ -43,12 +43,25 @@ class TaskCompletion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     output: dict[str, object] | None = None
     error_code: str | None = Field(default=None, pattern=r"^[A-Z0-9_]{1,80}$")
+    provider_session_id: str | None = Field(default=None, max_length=256)
+    execution_metadata: dict[str, object] = Field(default_factory=dict)
+
+    @field_validator("execution_metadata")
+    @classmethod
+    def validate_execution_metadata(cls, value: dict[str, object]) -> dict[str, object]:
+        allowed = {"provider", "duration_ms", "output_bytes", "usage", "usage_available", "session_id"}
+        if set(value) - allowed:
+            raise ValueError("Unsupported execution metadata field")
+        if len(json.dumps(value, ensure_ascii=True, allow_nan=False)) > 8192:
+            raise ValueError("Execution metadata exceeds 8 KiB")
+        return value
 
 
 def _task(row: dict[str, object]) -> dict[str, object]:
     result = dict(row)
-    for key in ("task_id", "agent_connection_id"):
-        result[key] = str(result[key])
+    for key in ("task_id", "agent_connection_id", "session_id"):
+        if result.get(key) is not None:
+            result[key] = str(result[key])
     if "output_json" in result and result["output_json"] is not None:
         result["output"] = result.pop("output_json")
     return result
@@ -128,6 +141,8 @@ async def complete_task(
         row = await complete_agent_task(
             token_hash=_agent_token(x_agent_token), task_id=task_id,
             output=payload.output, error_code=payload.error_code,
+            provider_session_id=payload.provider_session_id,
+            execution_metadata=payload.execution_metadata,
         )
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Agent Hub persistence is unavailable") from None
