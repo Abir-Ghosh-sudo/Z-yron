@@ -90,6 +90,10 @@ def cosine_similarity(left: list[float], right: list[float]) -> float:
     return dot / (left_norm * right_norm)
 
 
+def embedding_model_name() -> str:
+    return os.getenv("ZYRON_RAG_EMBEDDING_MODEL", "nomic-embed-text").strip()
+
+
 def _local_embedding_url() -> str:
     base = os.getenv("ZYRON_RAG_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
     parsed = urlparse(base)
@@ -102,7 +106,7 @@ async def embed_texts(texts: list[str]) -> list[list[float]] | None:
     """Return local Ollama embeddings, or None when the optional runtime is unavailable."""
     if not texts:
         return []
-    model = os.getenv("ZYRON_RAG_EMBEDDING_MODEL", "nomic-embed-text").strip()
+    model = embedding_model_name()
     if not model or len(model) > 120:
         raise RAGInputError("Invalid local embedding model name")
     try:
