@@ -106,12 +106,12 @@ def _allowed(principal: Principal, permission: Permission) -> bool:
     return has_permissions(principal.role, frozenset({permission}))
 
 
-@router.post("/mcp")
+@router.post("/mcp", response_model=None)
 async def mcp_http(
     request: Request,
     response: Response,
     principal: Principal = Depends(get_current_principal),
-) -> dict[str, Any] | Response:
+) -> Any:
     """MCP Streamable HTTP JSON-RPC endpoint; bearer auth is required per request."""
     try:
         body = await request.json()
