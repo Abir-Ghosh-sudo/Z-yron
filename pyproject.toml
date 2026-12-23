@@ -24,6 +24,7 @@ dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.6", "mypy>=1.11"]
 package = false
 
 [tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests", "apps/api/tests"]
 pythonpath = ["apps/api", "apps/cli"]
 
