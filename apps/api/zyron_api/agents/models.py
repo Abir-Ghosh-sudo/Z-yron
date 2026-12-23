@@ -31,7 +31,7 @@ class AgentRegistration(BaseModel):
     @field_validator("metadata")
     @classmethod
     def validate_metadata(cls, values: dict[str, str]) -> dict[str, str]:
-        allowed = {"version", "runtime", "platform", "client_name"}
+        allowed = {"version", "runtime", "platform", "client_name", "provider"}
         if set(values) - allowed:
             raise ValueError("Unsupported metadata field")
         if any(len(key) > 32 or len(value) > 120 for key, value in values.items()):
@@ -61,3 +61,14 @@ class AgentHeartbeat(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["active"] = "active"
     capabilities: list[str] | None = Field(default=None, max_length=64)
+    metadata: dict[str, str] | None = None
+
+    @field_validator("metadata")
+    @classmethod
+    def validate_handshake_metadata(cls, values: dict[str, str] | None) -> dict[str, str] | None:
+        if values is None:
+            return None
+        allowed = {"version", "runtime", "platform", "client_name", "provider"}
+        if set(values) - allowed or any(len(key) > 32 or len(value) > 120 for key, value in values.items()):
+            raise ValueError("Unsupported handshake metadata")
+        return values
