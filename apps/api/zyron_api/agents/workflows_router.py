@@ -134,7 +134,7 @@ async def execute_workflow(
             action="agent.workflow.task.dispatch",
             resource_type="agent_task",
             resource_id=str(queued["task_id"]),
-            outcome="accepted",
+            outcome="allowed",
             details={
                 "workflow_id": workflow_id,
                 "connection_id": str(connection_id),
@@ -171,7 +171,7 @@ async def execute_workflow(
         action="agent.workflow.execute",
         resource_type="agent_workflow",
         resource_id=workflow_id,
-        outcome="started",
+        outcome="allowed",
         details={"task_count": len(tasks), "scope_snapshot_id": payload.scope_snapshot_id},
     )
     state = await OrchestrationEngine(executors).run(plan)
