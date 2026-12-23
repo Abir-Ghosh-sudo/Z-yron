@@ -103,6 +103,7 @@ async def agent_heartbeat(
         row = await heartbeat_agent_connection(
             token_hash=hash_connection_token(x_agent_token),
             capabilities=payload.capabilities,
+            metadata=payload.metadata,
         )
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Agent Hub persistence is not configured") from None
