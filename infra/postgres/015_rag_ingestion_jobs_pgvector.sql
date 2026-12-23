@@ -32,11 +32,15 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_ingestion_owner
 DO $migration$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'vector') THEN
-        EXECUTE 'CREATE EXTENSION IF NOT EXISTS vector';
-        EXECUTE 'ALTER TABLE knowledge_chunks ADD COLUMN IF NOT EXISTS embedding_vector vector(768)';
-        EXECUTE 'CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding_hnsw
-                 ON knowledge_chunks USING hnsw (embedding_vector vector_cosine_ops)
-                 WHERE embedding_vector IS NOT NULL';
+        BEGIN
+            EXECUTE 'CREATE EXTENSION IF NOT EXISTS vector';
+            EXECUTE 'ALTER TABLE knowledge_chunks ADD COLUMN IF NOT EXISTS embedding_vector vector(768)';
+            EXECUTE 'CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding_hnsw
+                     ON knowledge_chunks USING hnsw (embedding_vector vector_cosine_ops)
+                     WHERE embedding_vector IS NOT NULL';
+        EXCEPTION WHEN insufficient_privilege OR undefined_file THEN
+            RAISE NOTICE 'pgvector is available but cannot be installed; using lexical retrieval';
+        END;
     END IF;
 END
 $migration$;
