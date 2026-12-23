@@ -61,3 +61,16 @@ def test_remote_embedding_endpoint_is_rejected(monkeypatch) -> None:
 def test_unavailable_local_embedding_runtime_uses_explicit_lexical_fallback(monkeypatch) -> None:
     monkeypatch.setenv("ZYRON_RAG_OLLAMA_URL", "http://127.0.0.1:1")
     assert asyncio.run(embed_texts(["security context"])) is None
+
+
+def test_rag_routes_are_registered_and_roles_are_server_authorized() -> None:
+    from zyron_api.auth.rbac import Permission, Role, has_permissions
+    from zyron_api.main import app
+
+    paths = {route.path for route in app.routes}
+    assert "/api/v1/knowledge/documents" in paths
+    assert "/api/v1/knowledge/retrieve" in paths
+    assert "/api/v1/knowledge/answer-context" in paths
+    assert has_permissions(Role.ANALYST, {Permission.KNOWLEDGE_READ, Permission.KNOWLEDGE_WRITE})
+    assert has_permissions(Role.VIEWER, {Permission.KNOWLEDGE_READ})
+    assert not has_permissions(Role.VIEWER, {Permission.KNOWLEDGE_WRITE})
