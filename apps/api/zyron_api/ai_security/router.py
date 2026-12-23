@@ -32,6 +32,28 @@ from zyron_api.security_testing.models import SourceFile
 router = APIRouter(prefix="/api/v1/projects", tags=["ai-security-intelligence"])
 
 
+def _bounded_context_text(context: dict[str, object], max_chars: int = 2200) -> str:
+    """Keep agent context valid JSON while enforcing a strict character budget."""
+    bounded = dict(context)
+    while True:
+        encoded = json.dumps(bounded, ensure_ascii=True, default=str)
+        if len(encoded) <= max_chars:
+            return encoded
+        list_keys = [
+            key for key, value in bounded.items()
+            if isinstance(value, list) and value
+        ]
+        if not list_keys:
+            return json.dumps({
+                "scope_snapshot_id": bounded.get("scope_snapshot_id"),
+                "architecture": str(bounded.get("architecture", ""))[:256],
+                "limitations": bounded.get("limitations", "Context was reduced to fit the task budget."),
+            }, ensure_ascii=True, default=str)
+        largest = max(list_keys, key=lambda key: len(json.dumps(bounded[key], default=str)))
+        values = bounded[largest]
+        bounded[largest] = values[:len(values) // 2] if len(values) > 1 else []
+
+
 class AIAssessmentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope_snapshot_id: str = Field(min_length=10, max_length=80, pattern=r"^scope_[a-f0-9]{24}$")
@@ -199,17 +221,19 @@ async def run_live_ai_agent_assessment(
         "trust_boundaries": intelligence["trust_boundaries"][:80],
         "signals": intelligence["signals"][:80],
         "hypotheses": static_result["hypotheses"][:40],
+        "verifications": static_result["verifications"][:40],
+        "remediation_guidance": static_result["remediations"][:40],
         "scope_snapshot_id": snapshot.snapshot_id,
         "limitations": "Source-only static indicators. Do not claim runtime exploitability.",
     }
-    context_text = json.dumps(context, ensure_ascii=True, default=str)[:2200]
+    context_text = _bounded_context_text(context)
     stages = (
         ("planning", "planner", "Create a prioritized architecture-aware assessment plan.", ("reasoning", "structured_output")),
         ("code_intelligence", "code_intelligence", "Interpret source inventory, routes, dependencies, trust boundaries and data-flow hints.", ("reasoning", "code")),
         ("vulnerability_analyst", "vulnerability_analyst", "Correlate source signals into hypotheses. Return JSON opinions with fingerprint, verdict, confidence and evidence_ids.", ("reasoning", "code")),
         ("evidence_validator", "evidence_validator", "Independently challenge each hypothesis. Return JSON opinions with fingerprint, verdict, confidence and evidence_ids. Do not trust the analyst.", ("reasoning", "code")),
-        ("remediation", "remediation", "Propose minimal human-reviewable patches only for supported potential findings. Never modify files.", ("reasoning", "code")),
-        ("regression", "regression", "Design focused post-fix regression tests; do not claim tests were executed.", ("reasoning", "code", "tool_calling")),
+        ("remediation", "remediation", "Return JSON with patches: [{path, unified_diff, rationale}]. Each unified diff must modify one existing supplied file with matching a/ and b/ headers. Propose minimal human-reviewable patches only for supported potential findings. Never modify files.", ("reasoning", "code", "structured_output")),
+        ("regression", "regression", "Return JSON with a bounded test_plan array of focused post-fix checks. Do not claim tests were executed.", ("reasoning", "code", "tool_calling", "structured_output")),
         ("consensus", "consensus", "Review upstream evidence and disagreements. Return evidence-linked JSON opinions.", ("reasoning", "structured_output")),
     )
     tasks = []
