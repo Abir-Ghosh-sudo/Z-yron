@@ -63,7 +63,6 @@ def extract_workspace(archive: bytes, destination: Path) -> int:
                 if expanded > MAX_EXPANDED_BYTES:
                     raise WorkspaceTransferError("Expanded workspace exceeds the size limit")
                 target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-                target.parent.chmod(0o555)
                 resolved_parent = target.parent.resolve()
                 if resolved_parent != root and root not in resolved_parent.parents:
                     raise WorkspaceTransferError("Workspace path escapes its root")
