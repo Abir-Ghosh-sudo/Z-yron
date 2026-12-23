@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -239,7 +240,8 @@ async def run_live_ai_agent_assessment(
         principal,
     )
     stage_outputs: dict[str, dict[str, object]] = {}
-    for specialist, task in zip((item[0] for item in stages), tasks, strict=True):
+    for stage, task in zip(stages, tasks, strict=True):
+        specialist = stage[1]
         result = live_result["results"].get(task.task_id, {})
         output = result.get("output", {})
         agent_output = output.get("agent_output", {}) if isinstance(output, dict) else {}
