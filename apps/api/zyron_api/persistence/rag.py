@@ -1,0 +1,122 @@
+"""Owner-isolated persistence for RAG documents and searchable chunks."""
+from __future__ import annotations
+
+import json
+from typing import Any
+from uuid import UUID
+
+from zyron_api.persistence.db_pool import connection
+
+_DOCUMENT_COLUMNS = """
+    document_id, owner_id, project_id, title, source_type, content_hash,
+    metadata, chunk_count, created_at, updated_at
+"""
+
+
+async def create_document(
+    *, owner_id: str, project_id: UUID | None, title: str, source_type: str,
+    content_hash: str, metadata: dict[str, object], chunks: list[str],
+    embeddings: list[list[float]] | None,
+) -> dict[str, Any]:
+    """Persist a document and all chunks atomically; duplicate content is idempotent."""
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(
+                f"""
+                INSERT INTO knowledge_documents
+                    (owner_id, project_id, title, source_type, content_hash, metadata, chunk_count)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
+                ON CONFLICT (owner_id, content_hash) DO NOTHING
+                RETURNING {_DOCUMENT_COLUMNS}
+                """,
+                (owner_id, project_id, title, source_type, content_hash,
+                 json.dumps(metadata), len(chunks)),
+            )
+            document = await cursor.fetchone()
+            if document is None:
+                await cursor.execute(
+                    f"SELECT {_DOCUMENT_COLUMNS} FROM knowledge_documents "
+                    "WHERE owner_id = %s AND content_hash = %s",
+                    (owner_id, content_hash),
+                )
+                existing = await cursor.fetchone()
+                if existing is None:
+                    raise RuntimeError("Document idempotency conflict could not be resolved")
+                return {**dict(existing), "duplicate": True}
+
+            document_id = document["document_id"]
+            rows = [
+                (
+                    document_id, index, chunk,
+                    json.dumps(embeddings[index]) if embeddings is not None else None,
+                )
+                for index, chunk in enumerate(chunks)
+            ]
+            await cursor.executemany(
+                """
+                INSERT INTO knowledge_chunks (document_id, chunk_index, content, embedding)
+                VALUES (%s, %s, %s, %s::jsonb)
+                """,
+                rows,
+            )
+            return {**dict(document), "duplicate": False}
+
+
+async def list_documents(*, owner_id: str, project_id: UUID | None, limit: int) -> list[dict[str, Any]]:
+    query = f"""
+        SELECT {_DOCUMENT_COLUMNS}
+        FROM knowledge_documents
+        WHERE owner_id = %s AND (%s::uuid IS NULL OR project_id = %s)
+        ORDER BY created_at DESC LIMIT %s
+    """
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (owner_id, project_id, project_id, limit))
+            return [dict(row) for row in await cursor.fetchall()]
+
+
+async def delete_document(*, owner_id: str, document_id: UUID) -> bool:
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(
+                "DELETE FROM knowledge_documents WHERE document_id = %s AND owner_id = %s",
+                (document_id, owner_id),
+            )
+            return cursor.rowcount == 1
+
+
+async def retrieve_chunks(
+    *, owner_id: str, project_id: UUID | None, limit: int,
+) -> list[dict[str, Any]]:
+    """Return a bounded owner-scoped candidate set for hybrid ranking in the engine."""
+    query = """
+        SELECT c.chunk_id, c.document_id, c.chunk_index, c.content, c.embedding,
+               d.title, d.source_type, d.metadata, d.project_id, d.created_at
+        FROM knowledge_chunks c
+        JOIN knowledge_documents d ON d.document_id = c.document_id
+        WHERE d.owner_id = %s AND (%s::uuid IS NULL OR d.project_id = %s)
+        ORDER BY d.created_at DESC, c.chunk_index ASC
+        LIMIT %s
+    """
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (owner_id, project_id, project_id, limit))
+            return [dict(row) for row in await cursor.fetchall()]
+
+
+async def knowledge_stats(*, owner_id: str) -> dict[str, int]:
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(
+                """
+                SELECT COUNT(DISTINCT d.document_id) AS documents,
+                       COUNT(c.chunk_id) AS chunks,
+                       COUNT(c.embedding) AS embedded_chunks
+                FROM knowledge_documents d
+                LEFT JOIN knowledge_chunks c ON c.document_id = d.document_id
+                WHERE d.owner_id = %s
+                """,
+                (owner_id,),
+            )
+            row = await cursor.fetchone()
+            return {key: int(value) for key, value in row.items()}
