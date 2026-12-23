@@ -59,8 +59,21 @@ must be an explicit local operator decision.
 
 ## Generic external MCP servers
 
-Use `zyron_cli.mcp_client.MCPHTTPClient` to connect to a user-selected MCP
-Streamable HTTP endpoint. The client negotiates protocol version 2025-03-26,
+Run the bridge in MCP mode to attach a user-selected server to the durable Agent
+Hub queue:
+
+```bash
+zyron-agent-bridge --api-url https://YOUR-ZYRON-API --token "$ZYRON_AGENT_TOKEN" --mcp-url https://MCP-SERVER/mcp
+```
+
+Set `ZYRON_EXTERNAL_MCP_TOKEN` if the external MCP server requires bearer
+authentication. Tasks for this connection must use a JSON objective with exactly
+`tool_name` and `arguments` fields. The bridge performs initialize/tools-list,
+reports discovered capabilities through the authenticated heartbeat, checks the
+task's required capability before calling a tool, and persists bounded result
+metadata.
+
+The `zyron_cli.mcp_client.MCPHTTPClient` class is also available for direct use. The client negotiates protocol version 2025-03-26,
 performs `tools/list`, and exposes bounded `tools/call`. Remote endpoints require
 HTTPS; redirects, URL credentials, fragments and private/special-purpose IP
 literals are rejected. Credentials are supplied in-memory and are never logged.
@@ -89,7 +102,7 @@ variables and authorization secrets must not be written to observability fields.
   versions installed by the user; integration tests validate argv contracts and
   parsers, not every vendor release.
 - Grok uses a configured user bridge/CLI, not an invented official CLI.
-- The generic MCP client currently targets Streamable HTTP; stdio MCP servers
+- The generic MCP bridge currently targets Streamable HTTP; stdio MCP servers
   need a separately supervised local transport.
 - Capability discovery is not a security audit of remote tool behavior. The
   server's RBAC, scope snapshot, explicit approval and tool permission policy
