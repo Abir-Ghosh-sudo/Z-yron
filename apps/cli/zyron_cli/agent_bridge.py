@@ -10,6 +10,7 @@ import signal
 import time
 import uuid
 from collections.abc import Sequence
+from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
@@ -54,7 +55,7 @@ async def _read_bounded(stream: asyncio.StreamReader, process: asyncio.subproces
     while chunk := await stream.read(16384):
         size += len(chunk)
         if size > _MAX_OUTPUT:
-            process.kill()
+            _kill_process_group(process)
             raise ValueError("CLI output exceeded the configured limit")
         chunks.append(chunk)
     return b"".join(chunks)
@@ -129,6 +130,8 @@ async def _run_command(
         key: value for key, value in os.environ.items()
         if key in allowed_environment | provider_secrets.get(provider, set())
     }
+    if not require_sandbox and os.getenv("HOME"):
+        child_env["HOME"] = os.environ["HOME"]
     try:
         process = await asyncio.create_subprocess_exec(
             *invocation,
@@ -150,7 +153,7 @@ async def _run_command(
         )
     except TimeoutError:
         if process and process.returncode is None:
-            process.kill()
+            _kill_process_group(process)
             await process.wait()
         return {"error_code": "CLI_TIMEOUT"}
     except (OSError, ValueError):
