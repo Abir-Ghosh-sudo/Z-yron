@@ -6,7 +6,7 @@ from pathlib import PurePosixPath
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from zyron_api.auth.dependencies import Principal, require_permissions
@@ -106,24 +106,31 @@ async def ingest_document(
 
 @router.post("/documents/upload", status_code=status.HTTP_202_ACCEPTED)
 async def upload_document(
-    file: UploadFile = File(...),
-    project_id: UUID | None = Form(default=None),
+    request: Request,
+    filename: str = Query(min_length=1, max_length=255),
+    project_id: UUID | None = None,
     principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE)),
 ) -> dict[str, Any]:
-    """Queue a bounded PDF/DOCX/HTML/TXT/Markdown upload for background parsing."""
-    filename = PurePosixPath((file.filename or "").replace("\\", "/")).name
+    """Queue a bounded raw file body; no multipart parser or file execution is used."""
+    filename = PurePosixPath(filename.replace("\\", "/")).name
     suffix = PurePosixPath(filename).suffix.lower()
     if suffix not in {".pdf", ".docx", ".html", ".htm", ".txt", ".md", ".markdown"}:
         raise HTTPException(
             status_code=415,
             detail="Supported uploads: PDF, DOCX, HTML, TXT, and Markdown",
         )
-    if not filename or len(filename) > 255:
+    if not filename:
         raise HTTPException(status_code=422, detail="Invalid filename")
-    data = await file.read(MAX_UPLOAD_BYTES + 1)
-    await file.close()
-    if not data or len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Upload must be between 1 byte and 15 MB")
+    chunks: list[bytes] = []
+    size = 0
+    async for part in request.stream():
+        size += len(part)
+        if size > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Upload exceeds the 15 MB limit")
+        chunks.append(part)
+    data = b"".join(chunks)
+    if not data:
+        raise HTTPException(status_code=422, detail="Upload body must not be empty")
     try:
         await _verify_project(project_id, principal)
         job = await enqueue_ingestion(
@@ -145,7 +152,6 @@ async def upload_document(
         "filename": filename,
         "message": "Upload accepted; the background worker will parse and index it.",
     }
-
 
 @router.get("/jobs/{job_id}")
 async def ingestion_job_status(
