@@ -164,7 +164,7 @@ RegressionRunner = Callable[[Sequence[SourceFile], Sequence[str]], Awaitable[boo
 
 
 def _fingerprint(category: str, path: str, line: int, excerpt: str) -> str:
-    raw = f"{category}:{path}:{line}:{excerpt.strip()}".encode("utf-8")
+    raw = f"{category}:{path}:{line}:{excerpt.strip()}".encode()
     return hashlib.sha256(raw).hexdigest()[:32]
 
 
@@ -331,7 +331,6 @@ def reason_vulnerabilities(intelligence: CodeIntelligence) -> list[Hypothesis]:
         )
         score = min(.95, max(item.confidence for item in signals) + min(.18, .06 * (len(signals) - 1)) + (.08 if has_input else 0))
         severity = max((item.severity for item in signals), key=lambda value: ["info", "low", "medium", "high", "critical"].index(value))
-        first = signals[0]
         hypotheses.append(Hypothesis(
             hashlib.sha256((category + ":" + ":".join(sorted(item.signal_id for item in signals))).encode()).hexdigest()[:32],
             category, f"Potential {category.replace('_', ' ')} weakness", severity,
@@ -390,7 +389,6 @@ async def run_regression(
     before_intel = build_code_intelligence(before)
     after_intel = build_code_intelligence(after)
     before_ids = {item.signal_id for item in before_intel.signals}
-    after_ids = {item.signal_id for item in after_intel.signals}
     before_present = any(item in before_ids for item in hypothesis.signal_ids)
     after_present = any(item.category == hypothesis.category for item in after_intel.signals)
     test_result = await runner(after, hypothesis.signal_ids) if runner is not None else None
