@@ -31,7 +31,7 @@ _SENSITIVE_NAMES = re.compile(
     r"(?:password|passwd|secret|token|api[_-]?key|credential|private[_-]?key)", re.I
 )
 _SINKS: tuple[tuple[str, str, str, str, float], ...] = (
-    ("sql-dynamic", "injection", "high", r"(?:execute|executemany)\s*\([^\n]*(?:%s|\+|\.format\(|f[\"'])", .76),
+    ("sql-dynamic", "injection", "high", r"(?:(?:execute|executemany)\s*\([^\n]*(?:%s|\+|\.format\(|f[\"'])|(?:SELECT|UPDATE|DELETE|INSERT)[^\n]*(?:\+|\.format\(|f[\"']))", .76),
     ("html-sink", "xss", "high", r"(?:innerHTML\s*=|dangerouslySetInnerHTML|Markup\s*\()", .72),
     ("process-exec", "command_injection", "high", r"(?:os\.system|subprocess\.(?:run|Popen|call)|Runtime\.getRuntime\(\)\.exec|exec\.Command)\s*\(", .74),
     ("outbound-request", "ssrf", "medium", r"(?:requests\.(?:get|post)|httpx\.(?:get|post)|fetch)\s*\(", .48),
