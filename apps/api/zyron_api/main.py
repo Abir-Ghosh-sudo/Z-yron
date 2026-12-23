@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from zyron_api.agents.registry import list_agent_profiles
+from zyron_api.ai_security.router import router as ai_security_router
 from zyron_api.agents.router import router as agent_hub_router
 from zyron_api.agents.runtime_router import router as agent_runtime_router
 from zyron_api.agents.mcp_server import router as mcp_router
@@ -143,6 +144,7 @@ app.include_router(mcp_router)
 app.include_router(agent_workflows_router)
 app.include_router(projects_router)
 app.include_router(security_testing_router)
+app.include_router(ai_security_router)
 app.include_router(findings_router)
 
 
