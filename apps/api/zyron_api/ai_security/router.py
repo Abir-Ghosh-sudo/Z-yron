@@ -36,8 +36,6 @@ class AIAssessmentRequest(BaseModel):
     files: list[SourceFile] = Field(min_length=1, max_length=200)
 
 
-
-
 class AIAgentWorkflowRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope_snapshot_id: str = Field(min_length=10, max_length=80, pattern=r"^scope_[a-f0-9]{24}$")
