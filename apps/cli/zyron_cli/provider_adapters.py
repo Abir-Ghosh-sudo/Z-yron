@@ -34,11 +34,10 @@ PROFILES: dict[str, ProviderProfile] = {
         ("reasoning", "code", "tool_calling", "structured_output"), ("--resume",),
     ),
     "grok": ProviderProfile(
-        "grok", "", (),
-        ("reasoning", "code", "tool_calling", "structured_output"),
+        "grok", "", (), ("reasoning", "structured_output"),
     ),
     "generic": ProviderProfile(
-        "generic", "", (), ("reasoning", "code", "tool_calling"),
+        "generic", "", (), ("reasoning",),
     ),
 }
 
@@ -95,13 +94,42 @@ def normalize_provider_output(provider: str, raw_text: str) -> dict[str, Any]:
     session_id: str | None = None
     usage: dict[str, int | float] = {}
     for event in events:
-        candidate = (
-            event.get("result")
-            or event.get("response")
-            or event.get("text")
-            or event.get("content")
-            or event.get("agent_message")
-        )
+        if provider == "claude-code":
+            candidate = event.get("result") or event.get("text")
+        elif provider == "gemini-cli":
+            candidate = event.get("response") or event.get("text")
+            usage_meta = event.get("usageMetadata")
+            if isinstance(usage_meta, dict):
+                usage.update({
+                    key: value for key, value in {
+                        "input_tokens": usage_meta.get("promptTokenCount"),
+                        "output_tokens": usage_meta.get("candidatesTokenCount"),
+                        "total_tokens": usage_meta.get("totalTokenCount"),
+                    }.items()
+                    if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+                })
+        elif provider == "grok":
+            choices = event.get("choices")
+            candidate = event.get("output_text") or event.get("text")
+            if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                message = choices[0].get("message")
+                if isinstance(message, dict):
+                    candidate = message.get("content") or candidate
+            raw_usage = event.get("usage")
+            if isinstance(raw_usage, dict):
+                usage.update({
+                    key: value for key, value in raw_usage.items()
+                    if key in {"prompt_tokens", "completion_tokens", "total_tokens"}
+                    and isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+                })
+        elif provider == "codex":
+            candidate = None
+            if event.get("type") in {"item.completed", "message"}:
+                item = event.get("item", event)
+                if isinstance(item, dict) and item.get("type") in {"agent_message", "message"}:
+                    candidate = item.get("text") or item.get("content")
+        else:
+            candidate = event.get("result") or event.get("response") or event.get("text") or event.get("content")
         if isinstance(candidate, str):
             text_parts.append(candidate)
         elif isinstance(candidate, list):
@@ -113,6 +141,8 @@ def normalize_provider_output(provider: str, raw_text: str) -> dict[str, Any]:
             session_id = event["session_id"]
         if isinstance(event.get("thread_id"), str):
             session_id = event["thread_id"]
+        if isinstance(event.get("conversation_id"), str):
+            session_id = event["conversation_id"]
         raw_usage = event.get("usage") or event.get("stats")
         if isinstance(raw_usage, dict):
             for key in ("input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens"):
