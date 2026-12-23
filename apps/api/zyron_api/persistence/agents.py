@@ -65,25 +65,23 @@ async def get_agent_connection(*, connection_id: UUID, owner_id: str) -> dict[st
 
 async def heartbeat_agent_connection(
     *, token_hash: str, capabilities: list[str] | None = None,
+    metadata: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
-    if capabilities is None:
-        query = f"""
-            UPDATE agent_connections SET last_seen_at = NOW(), status = 'active'
-            WHERE token_hash = %s AND status != 'revoked'
-            RETURNING {_COLUMNS}
-        """
-        params: tuple[Any, ...] = (token_hash,)
-    else:
-        query = f"""
-            UPDATE agent_connections SET last_seen_at = NOW(), status = 'active',
-                capabilities = %s::jsonb
-            WHERE token_hash = %s AND status != 'revoked'
-            RETURNING {_COLUMNS}
-        """
-        params = (json.dumps(capabilities), token_hash)
+    query = f"""
+        UPDATE agent_connections
+        SET last_seen_at = NOW(), status = 'active',
+            capabilities = COALESCE(%s::jsonb, capabilities),
+            metadata = metadata || COALESCE(%s::jsonb, '{{}}'::jsonb)
+        WHERE token_hash = %s AND status != 'revoked'
+        RETURNING {_COLUMNS}
+    """
     async with connection() as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute(query, params)
+            await cursor.execute(query, (
+                json.dumps(capabilities) if capabilities is not None else None,
+                json.dumps(metadata) if metadata is not None else None,
+                token_hash,
+            ))
             row = await cursor.fetchone()
             return dict(row) if row else None
 
