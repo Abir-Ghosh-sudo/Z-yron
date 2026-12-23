@@ -9,6 +9,7 @@ from pathlib import PurePosixPath
 from zyron_api.persistence.rag import create_document
 from zyron_api.persistence.rag_jobs import (
     claim_ingestion_job, complete_ingestion_job, fail_ingestion_job,
+    renew_ingestion_job_lease,
 )
 from zyron_api.rag.engine import (
     RAGInputError, chunk_text, content_hash, embed_texts, embedding_model_name,
@@ -26,13 +27,35 @@ async def process_ingestion_job(*, worker_id: str) -> bool:
     job_id = job["job_id"]
     attempts = int(job["attempts"])
     max_attempts = int(job["max_attempts"])
+    lease_lost = asyncio.Event()
+
+    async def maintain_lease() -> None:
+        while True:
+            await asyncio.sleep(30)
+            try:
+                renewed = await renew_ingestion_job_lease(
+                    job_id=job_id, worker_id=worker_id,
+                )
+            except Exception:
+                logger.exception("Could not renew RAG ingestion lease: %s", job_id)
+                continue
+            if not renewed:
+                lease_lost.set()
+                return
+
+    heartbeat_task = asyncio.create_task(maintain_lease())
     try:
         raw = job.get("file_bytes")
+        if isinstance(raw, memoryview):
+            raw = raw.tobytes()
         if not isinstance(raw, bytes) or not raw:
             raise RAGInputError("INGESTION_PAYLOAD_MISSING")
         source_type, extracted = extract_document(job["filename"], raw)
         chunks = chunk_text(extracted)
         vectors = await embed_texts(chunks)
+        if lease_lost.is_set():
+            logger.warning("RAG ingestion lease lost during embedding: %s", job_id)
+            return True
         title = PurePosixPath(job["filename"]).stem.strip()[:160] or "Uploaded document"
         title = re.sub(r"[\x00-\x1f]", " ", title)
         document = await create_document(
@@ -50,6 +73,9 @@ async def process_ingestion_job(*, worker_id: str) -> bool:
             embeddings=vectors,
             embedding_model=embedding_model_name() if vectors is not None else None,
         )
+        if lease_lost.is_set():
+            logger.warning("RAG ingestion lease lost before completion: %s", job_id)
+            return True
         if not await complete_ingestion_job(
             job_id=job_id, worker_id=worker_id, document_id=document["document_id"],
         ):
@@ -71,6 +97,9 @@ async def process_ingestion_job(*, worker_id: str) -> bool:
             max_attempts=max_attempts, error_code="INGESTION_WORKER_ERROR",
         )
         return True
+    finally:
+        heartbeat_task.cancel()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
 
 
 async def run_rag_ingestion_worker(
