@@ -7,7 +7,7 @@ import json
 import os
 import shutil
 import signal
-from typing import Sequence
+from collections.abc import Sequence
 from urllib.parse import urlparse
 
 import httpx
@@ -62,7 +62,7 @@ async def _run_command(
             asyncio.gather(stdout_task, stderr_task, process.wait()),
             timeout=timeout,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         if process and process.returncode is None:
             process.kill()
             await process.wait()
