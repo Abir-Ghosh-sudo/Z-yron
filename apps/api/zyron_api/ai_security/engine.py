@@ -527,7 +527,11 @@ def collect_live_agent_consensus(
                 continue
             if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
                 continue
-            if not isinstance(evidence_ids, list) or any(not isinstance(value, str) for value in evidence_ids):
+            if (
+                not isinstance(evidence_ids, list)
+                or not evidence_ids
+                or any(not isinstance(value, str) or not value for value in evidence_ids)
+            ):
                 continue
             by_fingerprint[fingerprint].append(AgentOpinion(
                 agent_id, fingerprint, verdict, float(confidence), tuple(evidence_ids),
