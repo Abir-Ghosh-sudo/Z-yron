@@ -57,7 +57,9 @@ def build_invocation(
     if not command:
         raise ValueError("This provider requires an explicit local executable")
     args = list(profile.argv)
-    if session_id and profile.session_flag:
+    if session_id and provider == "codex":
+        args = ["exec", "resume", session_id, "--json", "-"]
+    elif session_id and profile.session_flag:
         args.extend([*profile.session_flag, session_id])
     args.extend(extra_args)
     return command, args
