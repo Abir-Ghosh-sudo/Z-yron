@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 from typing import Any, Literal
+from pathlib import PurePosixPath
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.projects import get_project
 from zyron_api.persistence.postgres import DatabaseNotConfigured
+from zyron_api.persistence.rag_jobs import enqueue_ingestion, get_ingestion_job
+from zyron_api.rag.ingestion import MAX_UPLOAD_BYTES
 from zyron_api.persistence.rag import (
     create_document, delete_document, get_document_chunks, knowledge_stats,
     list_documents, replace_document_embeddings, retrieve_chunks,
@@ -99,6 +102,65 @@ async def ingest_document(
         ),
         "chunk_count": len(chunks),
     }
+
+
+@router.post("/documents/upload", status_code=status.HTTP_202_ACCEPTED)
+async def upload_document(
+    file: UploadFile = File(...),
+    project_id: UUID | None = Form(default=None),
+    principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE)),
+) -> dict[str, Any]:
+    """Queue a bounded PDF/DOCX/HTML/TXT/Markdown upload for background parsing."""
+    filename = PurePosixPath((file.filename or "").replace("\\", "/")).name
+    suffix = PurePosixPath(filename).suffix.lower()
+    if suffix not in {".pdf", ".docx", ".html", ".htm", ".txt", ".md", ".markdown"}:
+        raise HTTPException(
+            status_code=415,
+            detail="Supported uploads: PDF, DOCX, HTML, TXT, and Markdown",
+        )
+    if not filename or len(filename) > 255:
+        raise HTTPException(status_code=422, detail="Invalid filename")
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    await file.close()
+    if not data or len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Upload must be between 1 byte and 15 MB")
+    try:
+        await _verify_project(project_id, principal)
+        job = await enqueue_ingestion(
+            owner_id=principal.user_id,
+            project_id=project_id,
+            filename=filename,
+            source_type="markdown" if suffix in {".md", ".markdown"} else "text",
+            file_bytes=data,
+        )
+    except HTTPException:
+        raise
+    except (psycopg.Error, DatabaseNotConfigured):
+        raise HTTPException(
+            status_code=503, detail="Knowledge ingestion queue is unavailable"
+        ) from None
+    return {
+        "job_id": str(job["job_id"]),
+        "status": job["status"],
+        "filename": filename,
+        "message": "Upload accepted; the background worker will parse and index it.",
+    }
+
+
+@router.get("/jobs/{job_id}")
+async def ingestion_job_status(
+    job_id: UUID,
+    principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ)),
+) -> dict[str, Any]:
+    try:
+        job = await get_ingestion_job(owner_id=principal.user_id, job_id=job_id)
+    except (psycopg.Error, DatabaseNotConfigured):
+        raise HTTPException(
+            status_code=503, detail="Knowledge ingestion queue is unavailable"
+        ) from None
+    if job is None:
+        raise HTTPException(status_code=404, detail="Ingestion job not found")
+    return job
 
 
 @router.get("/documents")
