@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
 import zipfile
 from uuid import uuid4
 
@@ -129,3 +130,37 @@ def test_background_worker_marks_invalid_file_failed(monkeypatch) -> None:
     assert asyncio.run(worker.process_ingestion_job(worker_id="test-worker")) is True
     assert captured["error_code"].startswith("Unsupported")
     assert captured["max_attempts"] == 1
+
+
+
+@pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="PostgreSQL integration test")
+def test_postgres_ingestion_job_claim_and_status_roundtrip() -> None:
+    from zyron_api.persistence.rag_jobs import (
+        claim_ingestion_job, enqueue_ingestion, fail_ingestion_job, get_ingestion_job,
+    )
+
+    async def scenario():
+        owner_id = f"rag-test-{uuid4()}"
+        queued = await enqueue_ingestion(
+            owner_id=owner_id,
+            project_id=None,
+            filename="notes.txt",
+            source_type="text",
+            file_bytes=b"queued security knowledge",
+        )
+        job_id = queued["job_id"]
+        claimed = await claim_ingestion_job(worker_id="rag-test-worker")
+        assert claimed is not None
+        assert claimed["job_id"] == job_id
+        assert claimed["file_bytes"] == b"queued security knowledge"
+        assert claimed["status"] == "processing"
+        visible = await get_ingestion_job(owner_id=owner_id, job_id=job_id)
+        assert visible is not None and visible["status"] == "processing"
+        assert await fail_ingestion_job(
+            job_id=job_id, worker_id="rag-test-worker",
+            attempts=1, max_attempts=1, error_code="TEST_FAILURE",
+        )
+        failed = await get_ingestion_job(owner_id=owner_id, job_id=job_id)
+        assert failed is not None and failed["status"] == "failed"
+
+    asyncio.run(scenario())
