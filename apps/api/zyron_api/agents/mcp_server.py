@@ -78,7 +78,7 @@ _TOOLS = [
                 }
             },
             "required": ["scope_snapshot_id", "tasks"],
-            "additionalProperties": false
+            "additionalProperties": False
         }
     },
     {
