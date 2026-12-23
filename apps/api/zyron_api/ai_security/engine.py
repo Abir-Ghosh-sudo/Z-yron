@@ -522,19 +522,19 @@ def validate_patch_artifacts(
         rationale = item.get("rationale", "")
         if (
             not isinstance(path, str) or not path or path.startswith(("/", "\\"))
-            or "\\\\" in path or any(part in {"", ".", ".."} for part in path.split("/"))
+            or "\\" in path or any(part in {"", ".", ".."} for part in path.split("/"))
             or path not in allowed
         ):
             validated.append({"status": "rejected", "reason": "path_outside_supplied_source_bundle"})
             continue
-        if not isinstance(diff, str) or len(diff.encode("utf-8")) > 65_536 or "\\x00" in diff:
+        if not isinstance(diff, str) or len(diff.encode("utf-8")) > 65_536 or "\x00" in diff:
             validated.append({"status": "rejected", "reason": "invalid_or_oversized_diff", "path": path})
             continue
         lines = diff.splitlines()
         if len(lines) < 3 or not lines[0].startswith("--- ") or not lines[1].startswith("+++ "):
             validated.append({"status": "rejected", "reason": "unified_diff_headers_required", "path": path})
             continue
-        old_path = lines[0][4:].split("\\t", 1)[0]
+        old_path = lines[0][4:].split("\t", 1)[0]
         new_path = lines[1][4:].split("\\t", 1)[0]
         if old_path != f"a/{path}" or new_path != f"b/{path}" or not any(line.startswith("@@ ") for line in lines[2:]):
             validated.append({"status": "rejected", "reason": "diff_must_modify_only_the_declared_existing_file", "path": path})
