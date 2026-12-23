@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import socket
 from urllib.parse import urlsplit
 
 import httpx
@@ -80,6 +79,15 @@ class MCPHTTPClient:
             raise MCPClientError("MCP result must be an object")
         return result
 
+    async def _notify(self, method: str) -> None:
+        response = await self._client.post(
+            self.url,
+            json={"jsonrpc": "2.0", "method": method},
+            headers={"MCP-Protocol-Version": self.protocol_version},
+        )
+        if response.status_code not in {200, 202, 204}:
+            raise MCPClientError(f"MCP notification returned HTTP {response.status_code}")
+
     async def connect(self) -> dict[str, object]:
         result = await self._rpc("initialize", {
             "protocolVersion": self.protocol_version,
@@ -88,8 +96,19 @@ class MCPHTTPClient:
         })
         if result.get("protocolVersion") != self.protocol_version:
             raise MCPClientError("MCP protocol version negotiation failed")
-        await self._rpc("notifications/initialized")
+        await self._notify("notifications/initialized")
         return result
+
+    async def discover(self) -> dict[str, object]:
+        """Perform initialize, tools/list and a conservative capability handshake."""
+        server = await self.connect()
+        tools = await self.list_tools()
+        return {
+            "server": server.get("serverInfo", {}),
+            "protocol_version": self.protocol_version,
+            "tools": tools,
+            "capabilities": resolve_capabilities(tools),
+        }
 
     async def list_tools(self) -> list[dict[str, object]]:
         result = await self._rpc("tools/list")
