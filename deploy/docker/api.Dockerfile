@@ -13,7 +13,8 @@ COPY apps/api ./apps/api
 COPY packages ./packages
 COPY infra/postgres ./infra/postgres
 
-RUN uv sync --no-dev --frozen
+RUN uv sync --no-dev --frozen \
+    && uv pip install --python .venv/bin/python -r apps/api/requirements-rag-pdf.txt
 
 EXPOSE 8000
 
