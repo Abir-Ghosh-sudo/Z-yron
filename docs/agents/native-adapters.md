@@ -47,7 +47,7 @@ The bridge requires a fail-closed Linux bubblewrap profile by default. Only pass
 `--allow-unsandboxed` when an operator explicitly accepts the reduced isolation. The sandbox:
 - starts a new PID, IPC and UTS namespace;
 - mounts system binaries and libraries read-only;
-- mounts only the selected provider's credential directory read-only;
+- mounts only selected provider credential files read-only while keeping its temporary config/cache directory ephemeral;
 - uses a private temporary filesystem as the working directory;
 - does not mount the user's project tree or Docker socket;
 - keeps outbound networking available for the user's provider connection.
