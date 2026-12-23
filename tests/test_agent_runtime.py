@@ -128,3 +128,35 @@ def test_mcp_route_disables_implicit_response_model_generation():
 
     route = next(route for route in router.routes if getattr(route, "path", None) == "/mcp")
     assert route.response_model is None
+
+
+
+def test_cli_sandbox_profile_is_minimal_and_does_not_mount_host_home():
+    from zyron_cli.agent_bridge import _sandbox_argv
+
+    argv = _sandbox_argv("/usr/bin/echo", ["hello"], "generic")
+    assert "--unshare-pid" in argv
+    assert "--unshare-ipc" in argv
+    assert ["--ro-bind", "/usr", "/usr"] == [
+        argv[index:index + 3] for index, value in enumerate(argv[:-2]) if value == "--ro-bind"
+    ][0]
+    assert "/home" not in argv
+    assert "/var/run/docker.sock" not in argv
+
+
+@pytest.mark.asyncio
+async def test_cli_bridge_does_not_forward_zyron_connection_token_to_provider(monkeypatch):
+    import json
+    import os
+    import sys
+
+    from zyron_cli.agent_bridge import _run_command
+
+    monkeypatch.setenv("ZYRON_AGENT_TOKEN", "secret-agent-token")
+    result = await _run_command(
+        sys.executable,
+        ["-c", "import json,os; print(json.dumps({'token':os.getenv('ZYRON_AGENT_TOKEN')}))"],
+        "task",
+        5,
+    )
+    assert result == {"token": None}
