@@ -54,3 +54,34 @@ async def analyze_project_source(
                  "execution": "static-source-only"})
     return SourceAnalysisResponse(project_id=str(project_id), files_analyzed=len(payload.files),
         findings_count=len(findings), findings=findings)
+
+
+@router.post("/projects/{project_id}/advanced-source-analysis")
+async def analyze_project_source_advanced(
+    project_id: UUID,
+    payload: SourceAnalysisRequest,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
+) -> dict[str, object]:
+    """Run bounded multi-language source indicators for an attested owned project."""
+    from zyron_api.security_testing.advanced_engine import analyze_polyglot_source
+
+    try:
+        project = await get_project(project_id=project_id, owner_id=principal.user_id)
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Project persistence is not configured") from None
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project["authorization_status"] != "attested":
+        raise HTTPException(status_code=403, detail="Project authorization must be attested before analysis")
+    expiry = project.get("authorization_valid_until")
+    if expiry is None or expiry <= datetime.now(UTC):
+        raise HTTPException(status_code=403, detail="Project authorization is missing or expired")
+    findings = analyze_polyglot_source(payload.files)
+    await record_audit_event(actor_id=principal.user_id, action="project.advanced_source_analysis",
+        resource_type="project", resource_id=str(project_id), outcome="completed",
+        details={"files_analyzed": len(payload.files), "findings_count": len(findings),
+                 "execution": "static-multilanguage-source-only"})
+    return {"project_id": str(project_id), "files_analyzed": len(payload.files),
+            "findings_count": len(findings), "findings": findings,
+            "execution": "static-multilanguage-source-only",
+            "note": "Findings are potential source indicators; no runtime exploit validation was performed."}
