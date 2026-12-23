@@ -59,3 +59,23 @@ def test_expanded_rule_pack_registers_additional_techniques() -> None:
     registered = {rule.technique_id for rule in RULES}
     assert expected <= registered
     assert len({rule.rule_id for rule in RULES}) == len(RULES)
+
+
+
+def test_every_technique_has_at_least_one_static_indicator_rule() -> None:
+    from zyron_api.security_testing.sast import RULES
+
+    covered = {rule.technique_id for rule in RULES}
+    assert covered == set(range(1, 41))
+
+
+def test_coverage_report_does_not_claim_dynamic_validation() -> None:
+    from zyron_api.security_testing.coverage import security_coverage_payload
+
+    report = security_coverage_payload()
+    assert report["technique_count"] == 40
+    assert report["techniques_with_static_rules"] == 40
+    assert report["techniques_without_static_rules"] == []
+    assert report["dynamic_validation_available"] is False
+    assert all(item["dynamic_validation"] == "not_implemented"
+               for item in report["techniques"])
