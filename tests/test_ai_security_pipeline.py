@@ -177,6 +177,27 @@ def test_live_agent_consensus_requires_valid_evidence_linked_independent_opinion
     assert rejected[0].verdict == "inconclusive"
     assert rejected[0].supporting_agents == ("evidence_validator",)
 
+    empty_evidence = collect_live_agent_consensus([hypothesis], {
+        "vulnerability_analyst": {
+            "opinions": [{
+                "fingerprint": hypothesis.fingerprint,
+                "verdict": "supported",
+                "confidence": .99,
+                "evidence_ids": [],
+            }],
+        },
+        "evidence_validator": {
+            "opinions": [{
+                "fingerprint": hypothesis.fingerprint,
+                "verdict": "supported",
+                "confidence": .99,
+                "evidence_ids": ["signal-1"],
+            }],
+        },
+    })
+    assert empty_evidence[0].verdict == "inconclusive"
+    assert empty_evidence[0].supporting_agents == ("evidence_validator",)
+
 
 def test_live_agent_request_requires_seven_distinct_specialist_connections():
     from pydantic import ValidationError
