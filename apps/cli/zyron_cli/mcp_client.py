@@ -53,42 +53,46 @@ class MCPHTTPClient:
 
     async def _rpc(self, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
         self._request_id += 1
-        body = {"jsonrpc": "2.0", "id": self._request_id, "method": method}
+        request_id = self._request_id
+        body = {"jsonrpc": "2.0", "id": request_id, "method": method}
         if params is not None:
             body["params"] = params
         headers = {"MCP-Protocol-Version": self.protocol_version}
         if self._session_id:
             headers["Mcp-Session-Id"] = self._session_id
-        response = await self._client.post(
-            self.url,
-            json=body,
-            headers=headers,
-        )
-        session_id = response.headers.get("Mcp-Session-Id")
-        if session_id:
-            self._session_id = session_id
-        if response.status_code >= 300:
-            raise MCPClientError(f"MCP server returned HTTP {response.status_code}")
-        if len(response.content) > 1_048_576:
-            raise MCPClientError("MCP response exceeds 1 MiB")
-        content_type = response.headers.get("content-type", "").lower()
-        if "text/event-stream" in content_type:
-            payload = None
-            for line in response.text.splitlines():
-                if line.startswith("data:"):
+        payload: dict[str, object] | None = None
+        async with self._client.stream("POST", self.url, json=body, headers=headers) as response:
+            session_id = response.headers.get("Mcp-Session-Id")
+            if session_id:
+                self._session_id = session_id
+            if response.status_code >= 300:
+                raise MCPClientError(f"MCP server returned HTTP {response.status_code}")
+            content_type = response.headers.get("content-type", "").lower()
+            if "text/event-stream" in content_type:
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
                     try:
                         candidate = json.loads(line[5:].strip())
                     except json.JSONDecodeError:
                         continue
-                    if isinstance(candidate, dict) and candidate.get("jsonrpc") == "2.0":
+                    if (
+                        isinstance(candidate, dict)
+                        and candidate.get("jsonrpc") == "2.0"
+                        and candidate.get("id") == request_id
+                    ):
                         payload = candidate
-            if payload is None:
-                raise MCPClientError("MCP event stream contained no JSON-RPC result")
-        else:
-            try:
-                payload = response.json()
-            except ValueError as exc:
-                raise MCPClientError("MCP server did not return a JSON response") from exc
+                        break
+            else:
+                content = await response.aread()
+                if len(content) > 1_048_576:
+                    raise MCPClientError("MCP response exceeds 1 MiB")
+                try:
+                    candidate = json.loads(content)
+                except (ValueError, UnicodeDecodeError) as exc:
+                    raise MCPClientError("MCP server did not return a JSON response") from exc
+                if isinstance(candidate, dict):
+                    payload = candidate
         if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
             raise MCPClientError("Invalid MCP JSON-RPC envelope")
         if "error" in payload:
