@@ -11,7 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from zyron_api.agents.service import hash_connection_token
 from zyron_api.auth.dependencies import Principal, require_permissions
-from zyron_api.auth.rbac import Permission
+from zyron_api.auth.rbac import Permission, has_permissions
+from zyron_api.agents.permissions import UnknownAgentCapability, permissions_for_capabilities
 from zyron_api.persistence.agent_tasks import (
     cancel_agent_task, claim_agent_task, complete_agent_task,
     create_agent_task, get_agent_task,
@@ -82,6 +83,12 @@ async def dispatch_task(
     """Queue a bounded task after explicit owner approval and scope validation."""
     if not payload.approval_confirmed:
         raise HTTPException(status_code=403, detail="Explicit task approval is required")
+    try:
+        required_permissions = permissions_for_capabilities(payload.required_capabilities)
+    except UnknownAgentCapability as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if not has_permissions(principal.role, required_permissions):
+        raise HTTPException(status_code=403, detail="Owner role lacks permissions required by agent capabilities")
     try:
         snapshot = await get_scope_snapshot(payload.scope_snapshot_id, owner_id=principal.user_id)
         if snapshot is None:
