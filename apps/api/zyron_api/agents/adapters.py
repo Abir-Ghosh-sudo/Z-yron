@@ -30,9 +30,47 @@ class AgentAdapter(Protocol):
 
 
 ADAPTERS: tuple[AdapterDescriptor, ...] = (
-    AdapterDescriptor("mcp", "Model Context Protocol", True),
-    AdapterDescriptor("cli", "User-managed CLI agent", False),
+    AdapterDescriptor("mcp", "Model Context Protocol Streamable HTTP", True),
+    AdapterDescriptor("cli", "User-managed local CLI agent", True),
     AdapterDescriptor("bridge", "Custom agent bridge", True),
+)
+
+PROVIDER_ADAPTERS: tuple[dict[str, object], ...] = (
+    {
+        "provider": "claude-code",
+        "display_name": "Claude Code",
+        "mode": "native_local_cli",
+        "executable": "claude",
+        "capability_discovery": "local_profile_plus_authenticated_heartbeat",
+    },
+    {
+        "provider": "codex",
+        "display_name": "OpenAI Codex CLI",
+        "mode": "native_local_cli",
+        "executable": "codex",
+        "capability_discovery": "local_profile_plus_authenticated_heartbeat",
+    },
+    {
+        "provider": "gemini-cli",
+        "display_name": "Gemini CLI",
+        "mode": "native_local_cli",
+        "executable": "gemini",
+        "capability_discovery": "local_profile_plus_authenticated_heartbeat",
+    },
+    {
+        "provider": "grok",
+        "display_name": "Grok",
+        "mode": "user_managed_cli_or_mcp_bridge",
+        "executable": None,
+        "capability_discovery": "explicit_user_bridge_profile",
+    },
+    {
+        "provider": "generic-mcp",
+        "display_name": "External MCP server",
+        "mode": "streamable_http",
+        "executable": None,
+        "capability_discovery": "initialize_and_tools_list",
+    },
 )
 
 
@@ -50,3 +88,9 @@ def list_adapters() -> list[dict[str, object]]:
 
 def get_adapter(protocol: str) -> AdapterDescriptor | None:
     return next((item for item in ADAPTERS if item.protocol == protocol), None)
+
+
+
+def list_provider_adapters() -> list[dict[str, object]]:
+    """Return provider connection workflows without claiming unverified runtimes."""
+    return [dict(item) for item in PROVIDER_ADAPTERS]
