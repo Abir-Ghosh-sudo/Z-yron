@@ -185,6 +185,7 @@ async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str,
     query_vectors = await embed_texts([payload.query])
     query_vector = query_vectors[0] if query_vectors else None
     ranked: list[dict[str, Any]] = []
+    semantic_candidate_count = 0
     for row in candidates:
         embedding = row.get("embedding")
         if isinstance(embedding, str):
@@ -193,12 +194,15 @@ async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str,
                 embedding = json.loads(embedding)
             except ValueError:
                 embedding = None
-        semantic = (
-            cosine_similarity(query_vector, embedding)
-            if query_vector and isinstance(embedding, list)
+        vector_compatible = (
+            query_vector is not None
+            and isinstance(embedding, list)
+            and len(query_vector) == len(embedding)
             and row.get("embedding_model") == embedding_model_name()
-            else 0.0
         )
+        if vector_compatible:
+            semantic_candidate_count += 1
+        semantic = cosine_similarity(query_vector, embedding) if vector_compatible else 0.0
         lexical = lexical_score(payload.query, row["content"])
         if semantic <= 0 and lexical <= 0:
             continue
@@ -224,7 +228,11 @@ async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str,
     return {
         "query": payload.query,
         "results": selected,
-        "retrieval_mode": "hybrid_local_embeddings" if query_vector else "lexical_fallback",
+        "retrieval_mode": (
+            "hybrid_local_embeddings"
+            if semantic_candidate_count > 0 else "lexical_fallback"
+        ),
+        "semantic_candidate_count": semantic_candidate_count,
         "candidate_count": len(candidates),
         "matched_count": len(ranked),
         "limitations": [
