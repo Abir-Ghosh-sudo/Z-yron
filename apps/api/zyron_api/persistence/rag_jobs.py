@@ -83,6 +83,20 @@ async def claim_ingestion_job(*, worker_id: str) -> dict[str, Any] | None:
             return dict(row) if row else None
 
 
+async def renew_ingestion_job_lease(*, job_id: UUID, worker_id: str) -> bool:
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(
+                """
+                UPDATE knowledge_ingestion_jobs
+                SET locked_at = NOW(), updated_at = NOW()
+                WHERE job_id = %s AND status = 'processing' AND locked_by = %s
+                """,
+                (job_id, worker_id),
+            )
+            return cursor.rowcount == 1
+
+
 async def complete_ingestion_job(
     *, job_id: UUID, worker_id: str, document_id: UUID,
 ) -> bool:
