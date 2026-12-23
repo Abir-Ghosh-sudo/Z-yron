@@ -176,3 +176,32 @@ def test_live_agent_consensus_requires_valid_evidence_linked_independent_opinion
     })
     assert rejected[0].verdict == "inconclusive"
     assert rejected[0].supporting_agents == ("evidence_validator",)
+
+
+def test_live_agent_request_requires_seven_distinct_specialist_connections():
+    from pydantic import ValidationError
+
+    from zyron_api.ai_security.router import AIAgentWorkflowRequest
+
+    keys = (
+        "planner", "code_intelligence", "vulnerability_analyst",
+        "evidence_validator", "remediation", "regression", "consensus",
+    )
+    connections = {key: f"00000000-0000-4000-8000-{index:012d}" for index, key in enumerate(keys, 1)}
+    valid = AIAgentWorkflowRequest(
+        scope_snapshot_id="scope_0123456789abcdef01234567",
+        files=_source(),
+        agent_connections=connections,
+        approval_confirmed=True,
+    )
+    assert len(valid.agent_connections) == 7
+
+    duplicate = dict(connections)
+    duplicate["consensus"] = duplicate["planner"]
+    with pytest.raises(ValidationError):
+        AIAgentWorkflowRequest(
+            scope_snapshot_id="scope_0123456789abcdef01234567",
+            files=_source(),
+            agent_connections=duplicate,
+            approval_confirmed=True,
+        )
