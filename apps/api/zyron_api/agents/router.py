@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 
-from zyron_api.agents.adapters import get_adapter, list_adapters
+from zyron_api.agents.adapters import get_adapter, list_adapters, list_provider_adapters
 from zyron_api.agents.models import (
     AgentConnection, AgentHeartbeat, AgentRegistration, AgentRegistrationResponse,
 )
@@ -30,6 +30,12 @@ def _connection(row: dict[str, object]) -> AgentConnection:
 async def adapters() -> dict[str, object]:
     """List supported connection protocol descriptors (not vendor compatibility claims)."""
     return {"adapters": list_adapters()}
+
+
+@router.get("/providers")
+async def provider_adapters() -> dict[str, object]:
+    """List native local CLI and generic MCP connection workflows."""
+    return {"providers": list_provider_adapters()}
 
 
 @router.post("/connections", response_model=AgentRegistrationResponse,
