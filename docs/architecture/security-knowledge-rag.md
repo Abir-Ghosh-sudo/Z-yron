@@ -41,7 +41,8 @@ Uploaded files are treated as untrusted data. The parser never follows links, ex
 scripts/macros, or extracts embedded archives. Uploads are streamed with a 15 MB limit;
 extracted text is capped at 2 MB, DOCX expansion at 40 MB, and PDFs at 500 pages.
 HTML scripts/styles are discarded. DOCX is parsed from its document XML. PDF extraction
-uses the optional `pypdf` package; install it in both API and worker environments:
+uses the optional `pypdf` package; the repository API/worker Docker image
+installs it. For non-Docker deployments, install it in both API and worker environments:
 
 ```bash
 uv pip install -r apps/api/requirements-rag-pdf.txt
