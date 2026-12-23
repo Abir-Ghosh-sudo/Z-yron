@@ -273,12 +273,9 @@ async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str,
             semantic_candidate_count += 1
         semantic = cosine_similarity(query_vector, embedding) if vector_compatible else 0.0
         lexical = lexical_score(payload.query, row["content"])
-        if semantic <= 0 and lexical <= 0:
+        fts_score = float(row.get("fts_score") or 0.0)
+        if semantic <= 0 and lexical <= 0 and fts_score <= 0:
             continue
-        score = (
-            0.72 * semantic + 0.28 * min(lexical / 4.0, 1.0)
-            if semantic > 0 else min(lexical / 4.0, 1.0)
-        )
         ranked.append({
             "chunk_id": str(row["chunk_id"]),
             "document_id": str(row["document_id"]),
@@ -287,11 +284,39 @@ async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str,
             "source_type": row["source_type"],
             "metadata": row["metadata"],
             "excerpt": row["content"],
-            "score": round(score, 6),
             "semantic_score": round(semantic, 6),
             "lexical_score": round(lexical, 6),
+            "fts_score": round(fts_score, 6),
             "created_at": row["created_at"].isoformat(),
         })
+
+    lexical_order = sorted(
+        ranked, key=lambda item: (item["fts_score"], item["lexical_score"]), reverse=True,
+    )
+    semantic_order = sorted(
+        (item for item in ranked if item["semantic_score"] > 0),
+        key=lambda item: item["semantic_score"], reverse=True,
+    )
+    lexical_ranks = {item["chunk_id"]: rank for rank, item in enumerate(lexical_order, 1)}
+    semantic_ranks = {item["chunk_id"]: rank for rank, item in enumerate(semantic_order, 1)}
+    for item in ranked:
+        lexical_rank = lexical_ranks[item["chunk_id"]]
+        semantic_rank = semantic_ranks.get(item["chunk_id"])
+        lexical_rrf = 60.0 / (60.0 + lexical_rank)
+        semantic_rrf = 60.0 / (60.0 + semantic_rank) if semantic_rank else 0.0
+        rrf_score = (lexical_rrf + semantic_rrf) / (2.0 if semantic_candidate_count else 1.0)
+        lexical_norm = min(item["lexical_score"] / 4.0, 1.0)
+        if semantic_candidate_count:
+            item["score"] = round(
+                0.45 * max(item["semantic_score"], 0.0)
+                + 0.25 * lexical_norm
+                + 0.30 * rrf_score,
+                6,
+            )
+        else:
+            item["score"] = round(0.70 * lexical_norm + 0.30 * lexical_rrf, 6)
+        item["lexical_rank"] = lexical_rank
+        item["semantic_rank"] = semantic_rank
     ranked.sort(key=lambda item: (item["score"], item["created_at"]), reverse=True)
     selected = ranked[:payload.top_k]
     return {
