@@ -226,3 +226,36 @@ def test_live_agent_request_requires_seven_distinct_specialist_connections():
             agent_connections=duplicate,
             approval_confirmed=True,
         )
+
+
+
+def test_patch_artifacts_accept_only_bounded_single_file_diffs_for_supplied_paths():
+    from zyron_api.ai_security.engine import validate_patch_artifacts
+
+    accepted = validate_patch_artifacts({
+        "patches": [{
+            "path": "app.py",
+            "unified_diff": (
+                "--- a/app.py\\n+++ b/app.py\\n@@ -1 +1 @@\\n"
+                "-query = build_sql(user_input)\\n+query = cursor.execute(SQL, (user_input,))\\n"
+            ),
+            "rationale": "Use a parameterized query.",
+        }],
+    }, ["app.py"])
+    assert accepted[0]["status"] == "accepted_for_human_review"
+    assert accepted[0]["auto_applied"] is False
+
+    rejected = validate_patch_artifacts({
+        "patches": [
+            {"path": "../secrets.env", "unified_diff": "bad"},
+            {
+                "path": "app.py",
+                "unified_diff": (
+                    "--- a/other.py\\n+++ b/other.py\\n@@ -1 +1 @@\\n"
+                    "-old\\n+new\\n"
+                ),
+            },
+            {"path": "app.py", "unified_diff": "--- a/app.py\\n+++ b/app.py\\n@@ -1 +1 @@\\n" + "x" * 70_000},
+        ],
+    }, ["app.py"])
+    assert [item["status"] for item in rejected] == ["rejected", "rejected", "rejected"]
