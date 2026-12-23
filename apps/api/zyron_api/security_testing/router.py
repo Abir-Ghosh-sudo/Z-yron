@@ -9,6 +9,7 @@ from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.postgres import DatabaseNotConfigured
 from zyron_api.persistence.projects import get_project
 from zyron_api.security_testing.catalog import catalogue_payload
+from zyron_api.security_testing.coverage import security_coverage_payload
 from zyron_api.security_testing.models import SourceAnalysisRequest, SourceAnalysisResponse
 from zyron_api.security_testing.sast import analyze_source_files
 
@@ -20,6 +21,14 @@ async def get_security_techniques(
 ) -> dict[str, object]:
     return {"count": 40, "techniques": catalogue_payload(),
             "note": "Catalogue status describes source-rule availability, not full DAST/API coverage."}
+
+@router.get("/security-techniques/coverage")
+async def get_security_technique_coverage(
+    principal: Principal = Depends(require_permissions(Permission.PROJECT_READ)),
+) -> dict[str, object]:
+    """Expose static-rule coverage without overstating dynamic technique support."""
+    return security_coverage_payload()
+
 
 @router.post("/projects/{project_id}/source-analysis", response_model=SourceAnalysisResponse)
 async def analyze_project_source(
