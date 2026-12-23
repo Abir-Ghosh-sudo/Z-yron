@@ -535,7 +535,7 @@ def validate_patch_artifacts(
             validated.append({"status": "rejected", "reason": "unified_diff_headers_required", "path": path})
             continue
         old_path = lines[0][4:].split("\t", 1)[0]
-        new_path = lines[1][4:].split("\\t", 1)[0]
+        new_path = lines[1][4:].split("\t", 1)[0]
         if old_path != f"a/{path}" or new_path != f"b/{path}" or not any(line.startswith("@@ ") for line in lines[2:]):
             validated.append({"status": "rejected", "reason": "diff_must_modify_only_the_declared_existing_file", "path": path})
             continue
