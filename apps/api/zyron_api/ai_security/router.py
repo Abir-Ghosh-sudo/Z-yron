@@ -12,6 +12,7 @@ from zyron_api.ai_security.engine import (
     Hypothesis,
     collect_live_agent_consensus,
     run_assessment_pipeline,
+    validate_patch_artifacts,
     run_regression,
 )
 from zyron_api.agents.workflows_router import (
@@ -248,6 +249,10 @@ async def run_live_ai_agent_assessment(
         if isinstance(agent_output, dict):
             stage_outputs[specialist] = agent_output
 
+    patch_artifacts = validate_patch_artifacts(
+        stage_outputs.get("remediation", {}),
+        [item.path for item in payload.files],
+    )
     live_consensus = collect_live_agent_consensus(
         [Hypothesis(**item) for item in static_result["hypotheses"]], stage_outputs,
     )
@@ -271,6 +276,8 @@ async def run_live_ai_agent_assessment(
         "scope_snapshot_id": snapshot.snapshot_id,
         "static_assessment": static_result,
         "live_agent_workflow": live_result,
+        "patch_artifacts": patch_artifacts,
+        "patch_artifact_note": "Validated diffs are review-only; Z-yron never applies agent patches automatically.",
         "live_agent_consensus": [
             {
                 "fingerprint": item.fingerprint,
