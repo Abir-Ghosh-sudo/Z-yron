@@ -9,6 +9,8 @@ import shutil
 import signal
 import time
 import uuid
+import tempfile
+from pathlib import Path
 from collections.abc import Sequence
 from urllib.parse import urlparse
 
@@ -44,9 +46,42 @@ async def _read_bounded(stream: asyncio.StreamReader, process: asyncio.subproces
     return b"".join(chunks)
 
 
+def _sandbox_argv(resolved: str, command_args: Sequence[str], provider: str) -> list[str]:
+    """Build a fail-closed bubblewrap profile with read-only provider credentials."""
+    if not resolved.startswith(("/usr/", "/bin/")):
+        raise ValueError("Sandboxed CLI must be installed under /usr or /bin")
+    args = [
+        "bwrap", "--die-with-parent", "--unshare-pid", "--unshare-ipc",
+        "--unshare-uts", "--new-session", "--ro-bind", "/usr", "/usr",
+    ]
+    for path in ("/bin", "/lib", "/lib64", "/etc/ssl", "/etc/resolv.conf", "/etc/hosts"):
+        if Path(path).exists():
+            args.extend(["--ro-bind", path, path])
+    args.extend(["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"])
+    args.extend(["--tmpfs", "/home", "--dir", "/home/agent"])
+    config_name = {
+        "claude-code": ".claude",
+        "codex": ".codex",
+        "gemini-cli": ".gemini",
+    }.get(provider)
+    if config_name:
+        source = Path.home() / config_name
+        if source.is_dir() and not source.is_symlink():
+            target = f"/home/agent/{config_name}"
+            args.extend(["--dir", target, "--ro-bind", str(source.resolve()), target])
+    args.extend([
+        "--setenv", "HOME", "/home/agent",
+        "--setenv", "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "--chdir", "/tmp",
+        "--", resolved, *command_args,
+    ])
+    return args
+
+
 async def _run_command(
     executable: str, args: Sequence[str], prompt: str, timeout: int,
     provider: str = "generic", session_id: str | None = None,
+    require_sandbox: bool = False,
 ) -> dict[str, object]:
     try:
         command, command_args = build_invocation(provider, executable, list(args), session_id)
@@ -55,10 +90,19 @@ async def _run_command(
     resolved = shutil.which(command)
     if not resolved:
         return {"error_code": "CLI_NOT_FOUND"}
+    if require_sandbox:
+        if not shutil.which("bwrap"):
+            return {"error_code": "SANDBOX_UNAVAILABLE"}
+        try:
+            invocation = _sandbox_argv(resolved, command_args, provider)
+        except ValueError:
+            return {"error_code": "SANDBOX_POLICY_REJECTED"}
+    else:
+        invocation = [resolved, *command_args]
     process: asyncio.subprocess.Process | None = None
     try:
         process = await asyncio.create_subprocess_exec(
-            resolved, *command_args,
+            *invocation,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -147,6 +191,7 @@ async def run_bridge(args: argparse.Namespace) -> int:
                 output = await _run_command(
                     args.command or "", args.arg, prompt, args.timeout_seconds,
                     provider=args.provider, session_id=session_id,
+                    require_sandbox=args.require_sandbox,
                 )
                 output.setdefault("session_id", session_id)
                 output["observability"] = {
