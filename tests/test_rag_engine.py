@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from zyron_api.rag.engine import (
+    RAGInputError, chunk_text, content_hash, cosine_similarity, embed_texts,
+    lexical_score, normalize_text, validate_metadata,
+)
+
+
+def test_chunk_text_is_bounded_and_overlapping() -> None:
+    source = ("A paragraph about SQL injection and parameterized queries.\n\n" * 50)
+    chunks = chunk_text(source)
+    assert len(chunks) > 1
+    assert all(0 < len(chunk) <= 1200 for chunk in chunks)
+    assert any(set(chunks[index].split()) & set(chunks[index + 1].split()) for index in range(len(chunks) - 1))
+
+
+def test_chunk_text_rejects_empty_and_oversized_content() -> None:
+    with pytest.raises(RAGInputError):
+        chunk_text(" \n ")
+    with pytest.raises(RAGInputError):
+        chunk_text("x" * 2_000_001)
+
+
+def test_content_hash_is_stable_and_normalization_removes_nul() -> None:
+    assert normalize_text("a\r\nb\x00") == "a\nb"
+    assert content_hash("same") == content_hash("same")
+
+
+def test_lexical_retrieval_prefers_matching_security_terms() -> None:
+    assert lexical_score("SQL injection", "SQL injection prevention with parameterized queries") > 0
+    assert lexical_score("SQL injection", "TLS certificate rotation") == 0
+
+
+def test_cosine_similarity_handles_dimensions_and_zero_vectors() -> None:
+    assert cosine_similarity([1.0, 0.0], [1.0, 0.0]) == pytest.approx(1.0)
+    assert cosine_similarity([1.0, 0.0], [0.0, 1.0]) == pytest.approx(0.0)
+    assert cosine_similarity([1.0], [1.0, 0.0]) == 0.0
+    assert cosine_similarity([0.0, 0.0], [1.0, 1.0]) == 0.0
+
+
+def test_metadata_accepts_only_bounded_scalar_values() -> None:
+    assert validate_metadata({"category": "injection", "verified": True}) == {
+        "category": "injection", "verified": True,
+    }
+    with pytest.raises(RAGInputError):
+        validate_metadata({"nested": {"secret": "value"}})
+    with pytest.raises(RAGInputError):
+        validate_metadata({"bad key": "value"})
+
+
+def test_remote_embedding_endpoint_is_rejected(monkeypatch) -> None:
+    monkeypatch.setenv("ZYRON_RAG_OLLAMA_URL", "https://example.com")
+    with pytest.raises(RAGInputError):
+        asyncio.run(embed_texts(["security context"]))
+
+
+def test_unavailable_local_embedding_runtime_uses_explicit_lexical_fallback(monkeypatch) -> None:
+    monkeypatch.setenv("ZYRON_RAG_OLLAMA_URL", "http://127.0.0.1:1")
+    assert asyncio.run(embed_texts(["security context"])) is None
