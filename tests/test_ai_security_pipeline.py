@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import pytest
+
+from zyron_api.ai_security.engine import (
+    AgentOpinion,
+    Hypothesis,
+    build_code_intelligence,
+    build_consensus,
+    create_assessment_plan,
+    propose_remediation,
+    reason_vulnerabilities,
+    run_assessment_pipeline,
+    run_regression,
+    verify_hypothesis_independently,
+)
+from zyron_api.security_testing.models import SourceFile
+
+
+def _source() -> list[SourceFile]:
+    return [
+        SourceFile(
+            path="app.py",
+            content=(
+                "from flask import request\n"
+                "@app.post('/login')\n"
+                "def login():\n"
+                "    query = 'SELECT * FROM users ' + request.args['name']\n"
+                "    cursor.execute(query)\n"
+                "    return query\n"
+            ),
+        ),
+        SourceFile(
+            path="requirements.txt",
+            content="flask==3.0.0\npsycopg[binary]>=3.2\n",
+        ),
+    ]
+
+
+def test_code_intelligence_maps_routes_dependencies_and_trust_boundaries():
+    intelligence = build_code_intelligence(_source())
+    assert any(route.path == "/login" and route.method == "POST" for route in intelligence.routes)
+    assert "requirements.txt" in intelligence.dependencies
+    assert any(item["kind"] == "untrusted-input" for item in intelligence.trust_boundaries)
+    assert any(item.category == "injection" for item in intelligence.signals)
+
+
+def test_planner_is_bound_to_immutable_scope_and_has_seven_stage_tasks():
+    intelligence = build_code_intelligence(_source())
+    plan = create_assessment_plan(
+        project_id="project-1",
+        scope_snapshot_id="scope_0123456789abcdef01234567",
+        authorized_targets=["https://owned.example"],
+        intelligence=intelligence,
+    )
+    assert plan.authorized_targets == ("https://owned.example",)
+    assert len(plan.tasks) == 8
+    assert "No scope expansion" in plan.excluded_actions
+    assert plan.scope_snapshot_id == "scope_0123456789abcdef01234567"
+
+
+def test_reasoning_verifier_and_remediation_keep_findings_as_potential():
+    intelligence = build_code_intelligence(_source())
+    hypotheses = reason_vulnerabilities(intelligence)
+    hypothesis = next(item for item in hypotheses if item.category == "injection")
+    verification = verify_hypothesis_independently(hypothesis, intelligence)
+    remediation = propose_remediation(hypothesis, verification)
+    assert hypothesis.status == "potential"
+    assert verification.verdict == "supported_potential"
+    assert "parameterized" in remediation.patch_guidance
+    assert remediation.auto_applied is False
+
+
+def test_consensus_requires_multiple_supporting_agents():
+    hypothesis = Hypothesis(
+        "a" * 32, "xss", "Potential XSS", "high", .8,
+        ("signal-1",), "test",
+    )
+    one = build_consensus(hypothesis, [
+        AgentOpinion("agent-a", hypothesis.fingerprint, "supported", .9, ("signal-1",)),
+    ])
+    two = build_consensus(hypothesis, [
+        AgentOpinion("agent-a", hypothesis.fingerprint, "supported", .9, ("signal-1",)),
+        AgentOpinion("agent-b", hypothesis.fingerprint, "supported", .8, ("signal-1",)),
+    ])
+    assert one.verdict == "inconclusive"
+    assert two.verdict == "supported_potential"
+
+
+@pytest.mark.asyncio
+async def test_regression_compares_before_and_after_source_without_claiming_tests_pass():
+    before = _source()
+    after = [
+        SourceFile(path="app.py", content="def login():\n    return 'ok'\n"),
+        SourceFile(path="requirements.txt", content="flask==3.0.0\n"),
+    ]
+    intelligence = build_code_intelligence(before)
+    hypothesis = next(item for item in reason_vulnerabilities(intelligence) if item.category == "injection")
+    result = await run_regression(before=before, after=after, hypothesis=hypothesis)
+    assert result.before_present is True
+    assert result.after_present is False
+    assert result.tests_passed is None
+    assert result.status == "static_indicator_removed_tests_not_run"
+
+
+@pytest.mark.asyncio
+async def test_full_pipeline_returns_all_seven_engine_outputs():
+    result = await run_assessment_pipeline(
+        project_id="project-1",
+        scope_snapshot_id="scope_0123456789abcdef01234567",
+        authorized_targets=["https://owned.example"],
+        files=_source(),
+    )
+    assert result["execution"] == "deterministic_source_only_with_optional_byoai_advisory"
+    assert result["plan"]["scope_snapshot_id"] == "scope_0123456789abcdef01234567"
+    assert result["hypotheses"]
+    assert result["verifications"]
+    assert result["remediations"]
+    assert result["consensus"]
+    assert result["regression"]["available"] is True
+
+
+def test_source_bundle_rejects_duplicate_paths():
+    with pytest.raises(ValueError, match="Duplicate source paths"):
+        build_code_intelligence([
+            SourceFile(path="same.py", content="a = 1"),
+            SourceFile(path="same.py", content="b = 2"),
+        ])
