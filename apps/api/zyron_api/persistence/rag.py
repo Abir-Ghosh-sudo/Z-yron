@@ -86,21 +86,23 @@ async def delete_document(*, owner_id: str, document_id: UUID) -> bool:
 
 
 async def retrieve_chunks(
-    *, owner_id: str, project_id: UUID | None, limit: int,
+    *, owner_id: str, project_id: UUID | None, query: str, limit: int,
 ) -> list[dict[str, Any]]:
     """Return a bounded owner-scoped candidate set for hybrid ranking in the engine."""
-    query = """
+    query_text = query
+    sql = """
         SELECT c.chunk_id, c.document_id, c.chunk_index, c.content, c.embedding,
-               d.title, d.source_type, d.metadata, d.project_id, d.created_at
+               d.title, d.source_type, d.metadata, d.project_id, d.created_at,
+               ts_rank(c.search_vector, plainto_tsquery('simple', %s)) AS fts_score
         FROM knowledge_chunks c
         JOIN knowledge_documents d ON d.document_id = c.document_id
         WHERE d.owner_id = %s AND (%s::uuid IS NULL OR d.project_id = %s)
-        ORDER BY d.created_at DESC, c.chunk_index ASC
+        ORDER BY fts_score DESC, d.created_at DESC, c.chunk_index ASC
         LIMIT %s
     """
     async with connection() as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute(query, (owner_id, project_id, project_id, limit))
+            await cursor.execute(sql, (query_text, owner_id, project_id, project_id, limit))
             return [dict(row) for row in await cursor.fetchall()]
 
 
