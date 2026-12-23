@@ -73,7 +73,16 @@ def test_rag_routes_are_registered_and_roles_are_server_authorized() -> None:
     paths = set(app.openapi()["paths"])
     assert "/api/v1/knowledge/documents" in paths
     assert "/api/v1/knowledge/retrieve" in paths
+    assert "/api/v1/knowledge/documents/{document_id}/reembed" in paths
     assert "/api/v1/knowledge/answer-context" in paths
     assert has_permissions(Role.ANALYST, {Permission.KNOWLEDGE_READ, Permission.KNOWLEDGE_WRITE})
     assert has_permissions(Role.VIEWER, {Permission.KNOWLEDGE_READ})
     assert not has_permissions(Role.VIEWER, {Permission.KNOWLEDGE_WRITE})
+
+
+
+def test_embedding_model_identity_is_explicit(monkeypatch) -> None:
+    from zyron_api.rag.engine import embedding_model_name
+
+    monkeypatch.setenv("ZYRON_RAG_EMBEDDING_MODEL", "custom-local-embedder")
+    assert embedding_model_name() == "custom-local-embedder"
