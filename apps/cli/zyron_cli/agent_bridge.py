@@ -7,10 +7,14 @@ import json
 import os
 import shutil
 import signal
+import time
+import uuid
 from collections.abc import Sequence
 from urllib.parse import urlparse
 
 import httpx
+
+from zyron_cli.provider_adapters import build_invocation, normalize_provider_output
 
 _MAX_OUTPUT = 1_048_576
 
@@ -19,7 +23,9 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="zyron-agent-bridge")
     parser.add_argument("--api-url", default=os.getenv("ZYRON_API_URL", "http://127.0.0.1:8000"))
     parser.add_argument("--token", default=os.getenv("ZYRON_AGENT_TOKEN"))
-    parser.add_argument("--command", required=True, help="Explicit local executable, e.g. claude, codex, gemini")
+    parser.add_argument("--provider", choices=("claude-code", "codex", "gemini-cli", "grok", "generic"), default="generic")
+    parser.add_argument("--command", help="Explicit local executable; required for generic and grok adapters")
+    parser.add_argument("--require-sandbox", action="store_true", help="Require bubblewrap isolation; fail closed if unavailable")
     parser.add_argument("--arg", action="append", default=[], help="Fixed argv item; never interpreted by a shell")
     parser.add_argument("--poll-seconds", type=float, default=2.0)
     parser.add_argument("--timeout-seconds", type=int, default=300)
@@ -40,14 +46,19 @@ async def _read_bounded(stream: asyncio.StreamReader, process: asyncio.subproces
 
 async def _run_command(
     executable: str, args: Sequence[str], prompt: str, timeout: int,
+    provider: str = "generic", session_id: str | None = None,
 ) -> dict[str, object]:
-    resolved = shutil.which(executable)
+    try:
+        command, command_args = build_invocation(provider, executable, list(args), session_id)
+    except ValueError:
+        return {"error_code": "INVALID_PROVIDER_CONFIGURATION"}
+    resolved = shutil.which(command)
     if not resolved:
         return {"error_code": "CLI_NOT_FOUND"}
     process: asyncio.subprocess.Process | None = None
     try:
         process = await asyncio.create_subprocess_exec(
-            resolved, *args,
+            resolved, *command_args,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -78,6 +89,8 @@ async def _run_command(
             "stderr": stderr[:4096].decode("utf-8", "replace"),
         }
     text = stdout.decode("utf-8", "replace")
+    if provider != "generic":
+        return normalize_provider_output(provider, text)
     try:
         parsed = json.loads(text)
         return parsed if isinstance(parsed, dict) else {"text": text}
@@ -88,6 +101,10 @@ async def _run_command(
 async def run_bridge(args: argparse.Namespace) -> int:
     if not args.token:
         raise SystemExit("Set --token or ZYRON_AGENT_TOKEN; the token is shown once at registration.")
+    if args.provider in {"generic", "grok"} and not args.command:
+        raise SystemExit("The generic and Grok bridge profiles require an explicit --command.")
+    if args.require_sandbox and not shutil.which("bwrap"):
+        raise SystemExit("--require-sandbox was set but bubblewrap (bwrap) is unavailable; refusing to run.")
     if not 0.5 <= args.poll_seconds <= 30 or not 5 <= args.timeout_seconds <= 900:
         raise SystemExit("Poll interval must be 0.5-30 seconds and timeout 5-900 seconds.")
     parsed_url = urlparse(args.api_url)
@@ -125,9 +142,19 @@ async def run_bridge(args: argparse.Namespace) -> int:
                     f"Objective: {task['objective']}\n"
                     f"Required capabilities: {', '.join(task['required_capabilities'])}\n"
                 )
+                session_id = str(task.get("session_id") or uuid.uuid4())
+                started = time.monotonic()
                 output = await _run_command(
-                    args.command, args.arg, prompt, args.timeout_seconds,
+                    args.command or "", args.arg, prompt, args.timeout_seconds,
+                    provider=args.provider, session_id=session_id,
                 )
+                output.setdefault("session_id", session_id)
+                output["observability"] = {
+                    "provider": args.provider,
+                    "duration_ms": round((time.monotonic() - started) * 1000, 2),
+                    "output_bytes": len(json.dumps(output, ensure_ascii=True).encode("utf-8")),
+                    "usage_available": isinstance(output.get("usage"), dict),
+                }
                 completion = (
                     {"output": output}
                     if "error_code" not in output
