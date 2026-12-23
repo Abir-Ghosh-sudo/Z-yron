@@ -88,7 +88,7 @@ async def dispatch_task(
     await record_audit_event(
         actor_id=principal.user_id, action="agent.task.dispatch",
         resource_type="agent_task", resource_id=str(row["task_id"]),
-        outcome="accepted", details={
+        outcome="allowed", details={
             "connection_id": str(connection_id),
             "scope_snapshot_id": payload.scope_snapshot_id,
         },
