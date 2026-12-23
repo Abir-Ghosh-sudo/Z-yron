@@ -140,7 +140,9 @@ def test_cli_sandbox_profile_is_minimal_and_does_not_mount_host_home():
     assert ["--ro-bind", "/usr", "/usr"] == [
         argv[index:index + 3] for index, value in enumerate(argv[:-2]) if value == "--ro-bind"
     ][0]
-    assert "/home" not in argv
+    from pathlib import Path
+
+    assert not any(value.startswith(str(Path.home())) for value in argv)
     assert "/var/run/docker.sock" not in argv
 
 
