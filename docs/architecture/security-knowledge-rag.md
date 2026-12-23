@@ -44,7 +44,7 @@ HTML scripts/styles are discarded. DOCX is parsed from its document XML. PDF ext
 uses the optional `pypdf` package; install it in both API and worker environments:
 
 ```bash
-uv pip install "pypdf>=5,<7"
+uv pip install -r apps/api/requirements-rag-pdf.txt
 ```
 
 The worker must be running (the standard `python -m zyron_api.worker_main` entry point
