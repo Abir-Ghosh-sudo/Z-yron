@@ -17,7 +17,7 @@ from zyron_api.persistence.rag import (
 )
 from zyron_api.rag.engine import (
     RAGInputError, chunk_text, content_hash, cosine_similarity, embed_texts,
-    lexical_score, normalize_text, validate_metadata,
+    lexical_score, normalize_text, validate_metadata, embedding_model_name,
 )
 
 router = APIRouter(prefix="/api/v1/knowledge", tags=["security-knowledge-rag"])
@@ -79,6 +79,7 @@ async def ingest_document(
             metadata=validate_metadata(payload.metadata),
             chunks=chunks,
             embeddings=vectors,
+            embedding_model=embedding_model_name() if vectors is not None else None,
         )
     except HTTPException:
         raise
@@ -88,7 +89,7 @@ async def ingest_document(
         raise HTTPException(status_code=503, detail="Knowledge store is unavailable") from None
     return {
         "document": document,
-        "embedding_mode": "local_ollama" if vectors is not None else "lexical_fallback",
+        "embedding_mode": "local_ollama" if document.get("embedded_chunk_count", 0) > 0 else "lexical_fallback",
         "chunk_count": len(chunks),
     }
 
@@ -139,11 +140,16 @@ async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str,
                 embedding = json.loads(embedding)
             except ValueError:
                 embedding = None
-        semantic = cosine_similarity(query_vector, embedding) if query_vector and isinstance(embedding, list) else 0.0
+        semantic = (
+            cosine_similarity(query_vector, embedding)
+            if query_vector and isinstance(embedding, list)
+            and row.get("embedding_model") == embedding_model_name()
+            else 0.0
+        )
         lexical = lexical_score(payload.query, row["content"])
         if semantic <= 0 and lexical <= 0:
             continue
-        score = (0.72 * semantic + 0.28 * min(lexical / 4.0, 1.0)) if query_vector and embedding else min(lexical / 4.0, 1.0)
+        score = (0.72 * semantic + 0.28 * min(lexical / 4.0, 1.0)) if semantic > 0 else min(lexical / 4.0, 1.0)
         ranked.append({
             "chunk_id": str(row["chunk_id"]),
             "document_id": str(row["document_id"]),
