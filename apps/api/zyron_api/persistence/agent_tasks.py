@@ -10,12 +10,14 @@ from zyron_api.persistence.db_pool import connection
 _TASK_COLUMNS = """
 task_id, owner_id, agent_connection_id, scope_snapshot_id, objective,
 required_capabilities, status, attempt, max_attempts, lease_until,
-output_json, error_code, created_at, updated_at, completed_at
+output_json, error_code, created_at, updated_at, completed_at,
+session_id, provider_session_id, execution_metadata
 """
 _TASK_RETURNING_COLUMNS = """
 t.task_id, t.owner_id, t.agent_connection_id, t.scope_snapshot_id, t.objective,
 t.required_capabilities, t.status, t.attempt, t.max_attempts, t.lease_until,
-t.output_json, t.error_code, t.created_at, t.updated_at, t.completed_at
+t.output_json, t.error_code, t.created_at, t.updated_at, t.completed_at,
+t.session_id, t.provider_session_id, t.execution_metadata
 """
 
 
@@ -102,11 +104,15 @@ async def claim_agent_task(*, token_hash: str, lease_seconds: int = 960) -> dict
 
 async def complete_agent_task(
     *, token_hash: str, task_id: UUID, output: dict[str, Any] | None, error_code: str | None,
+    provider_session_id: str | None = None,
+    execution_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     query = f"""
         UPDATE agent_tasks AS t
         SET status = CASE WHEN %s IS NULL THEN 'succeeded' ELSE 'failed' END,
             output_json = %s::jsonb, error_code = %s,
+            provider_session_id = COALESCE(%s, provider_session_id),
+            execution_metadata = %s::jsonb,
             lease_until = NULL, updated_at = NOW(), completed_at = NOW()
         FROM agent_connections AS c
         WHERE t.agent_connection_id = c.agent_connection_id
@@ -116,9 +122,12 @@ async def complete_agent_task(
         RETURNING {_TASK_RETURNING_COLUMNS}
     """
     encoded = json.dumps(output, ensure_ascii=True, allow_nan=False) if output is not None else None
+    metadata_json = json.dumps(execution_metadata or {}, ensure_ascii=True, allow_nan=False)
     async with connection() as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute(query, (error_code, encoded, error_code, token_hash, task_id))
+            await cursor.execute(query, (
+                error_code, encoded, error_code, provider_session_id, metadata_json, token_hash, task_id,
+            ))
             row = await cursor.fetchone()
             return dict(row) if row else None
 
