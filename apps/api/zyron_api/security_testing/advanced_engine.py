@@ -8,9 +8,10 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Mapping, Protocol, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from typing import Any, Protocol
 
-from zyron_api.security_testing.models import Finding, SourceFile
+from zyron_api.security_testing.models import SourceFile
 from zyron_api.security_testing.sast import analyze_source_files
 
 
