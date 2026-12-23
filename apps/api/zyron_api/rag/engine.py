@@ -98,7 +98,9 @@ def _local_embedding_url() -> str:
     base = os.getenv("ZYRON_RAG_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
     parsed = urlparse(base)
     if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise RAGInputError("RAG embedding runtime must use loopback HTTP; remote embedding URLs are disabled")
+        raise RAGInputError(
+            "RAG embedding runtime must use loopback HTTP; remote embedding URLs are disabled"
+        )
     return base + "/api/embed"
 
 
