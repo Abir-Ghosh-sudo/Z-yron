@@ -105,37 +105,46 @@ def _local_embedding_url() -> str:
 
 
 async def embed_texts(texts: list[str]) -> list[list[float]] | None:
-    """Return local Ollama embeddings, or None when the optional runtime is unavailable."""
+    """Return local Ollama embeddings in bounded batches, or None if unavailable."""
     if not texts:
         return []
     model = embedding_model_name()
     if not model or len(model) > 120:
         raise RAGInputError("Invalid local embedding model name")
+    validated: list[list[float]] = []
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=2.0)) as client:
-            response = await client.post(
-                _local_embedding_url(),
-                json={"model": model, "input": texts},
-            )
-            response.raise_for_status()
-            payload = response.json()
+            for offset in range(0, len(texts), 32):
+                batch = texts[offset:offset + 32]
+                response = await client.post(
+                    _local_embedding_url(),
+                    json={"model": model, "input": batch},
+                )
+                response.raise_for_status()
+                payload = response.json()
+                vectors = payload.get("embeddings") if isinstance(payload, dict) else None
+                if not isinstance(vectors, list) or len(vectors) != len(batch):
+                    return None
+                batch_vectors: list[list[float]] = []
+                for vector in vectors:
+                    if not isinstance(vector, list) or not 8 <= len(vector) <= 4096:
+                        return None
+                    if any(
+                        not isinstance(value, (int, float)) or not math.isfinite(value)
+                        for value in vector
+                    ):
+                        return None
+                    batch_vectors.append([float(value) for value in vector])
+                if len({len(vector) for vector in batch_vectors}) != 1:
+                    return None
+                if validated and len(batch_vectors[0]) != len(validated[0]):
+                    return None
+                validated.extend(batch_vectors)
     except RAGInputError:
         raise
     except (httpx.HTTPError, OSError, ValueError):
         return None
-
-    vectors = payload.get("embeddings") if isinstance(payload, dict) else None
-    if not isinstance(vectors, list) or len(vectors) != len(texts):
-        return None
-    validated: list[list[float]] = []
-    for vector in vectors:
-        if not isinstance(vector, list) or not 8 <= len(vector) <= 4096:
-            return None
-        if any(not isinstance(value, (int, float)) or not math.isfinite(value) for value in vector):
-            return None
-        validated.append([float(value) for value in vector])
-    dimensions = {len(vector) for vector in validated}
-    return validated if len(dimensions) == 1 else None
+    return validated if len(validated) == len(texts) else None
 
 
 def validate_metadata(metadata: dict[str, object]) -> dict[str, object]:
