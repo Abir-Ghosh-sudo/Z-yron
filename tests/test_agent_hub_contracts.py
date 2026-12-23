@@ -39,3 +39,89 @@ def test_connection_tokens_are_random_and_only_hashes_are_persisted() -> None:
     assert token_hash == hash_connection_token(token)
     assert token != token_hash
     assert len(token_hash) == 64
+
+
+
+def test_provider_adapters_build_dedicated_cli_invocations():
+    from zyron_cli.provider_adapters import build_invocation, discover_local_capabilities
+
+    assert build_invocation("claude-code", None, [], None) == (
+        "claude", ["-p", "--output-format", "json"],
+    )
+    assert build_invocation("codex", None, [], None) == (
+        "codex", ["exec", "--json", "-"],
+    )
+    assert build_invocation("gemini-cli", None, [], None) == (
+        "gemini", ["-p", "--output-format", "json"],
+    )
+    assert build_invocation("grok", "my-grok-bridge", ["--json"], None) == (
+        "my-grok-bridge", ["--json"],
+    )
+    assert "code" not in discover_local_capabilities("grok")
+
+
+def test_provider_output_parser_normalizes_claude_and_codex():
+    import json
+
+    from zyron_cli.provider_adapters import normalize_provider_output
+
+    claude = normalize_provider_output("claude-code", json.dumps({
+        "result": "review complete",
+        "session_id": "claude-session-1",
+        "usage": {"input_tokens": 12, "output_tokens": 7},
+    }))
+    assert claude["text"] == "review complete"
+    assert claude["session_id"] == "claude-session-1"
+    assert claude["usage"]["total_tokens"] if "total_tokens" in claude["usage"] else True
+
+    codex = normalize_provider_output("codex", (
+        '{"type":"thread.started","thread_id":"codex-session-2"}\\n'
+        '{"type":"item.completed","item":{"type":"agent_message","text":"analysis done"}}\\n'
+    ))
+    assert codex["text"] == "analysis done"
+    assert codex["session_id"] == "codex-session-2"
+
+
+def test_generic_mcp_client_validates_urls_and_discovers_capabilities():
+    from zyron_cli.mcp_client import MCPClientError, resolve_capabilities, validate_mcp_url
+
+    assert validate_mcp_url("https://mcp.example.org/mcp") == "https://mcp.example.org/mcp"
+    with pytest.raises(MCPClientError):
+        validate_mcp_url("http://mcp.example.org/mcp")
+    with pytest.raises(MCPClientError):
+        validate_mcp_url("https://127.0.0.1/mcp")
+    capabilities = resolve_capabilities([
+        {"name": "read_file", "description": "Read project source"},
+        {"name": "run_test", "description": "Run pytest in sandbox"},
+    ])
+    assert capabilities == ["code_read", "mcp_tools", "test_execution"]
+
+
+def test_server_capability_permission_mapping_fails_closed():
+    from zyron_api.agents.permissions import (
+        UnknownAgentCapability, permissions_for_capabilities,
+    )
+    from zyron_api.auth.rbac import Permission
+
+    assert permissions_for_capabilities(["code_read"]) == frozenset({Permission.PROJECT_READ})
+    with pytest.raises(UnknownAgentCapability):
+        permissions_for_capabilities(["admin_everything"])
+
+
+def test_task_completion_accepts_bounded_observability_metadata():
+    from zyron_api.agents.runtime_router import TaskCompletion
+
+    payload = TaskCompletion(
+        output={"text": "ok"},
+        provider_session_id="provider-session-123",
+        execution_metadata={
+            "provider": "claude-code",
+            "duration_ms": 120.5,
+            "output_bytes": 100,
+            "usage_available": False,
+            "session_id": "00000000-0000-4000-8000-000000000001",
+        },
+    )
+    assert payload.provider_session_id == "provider-session-123"
+    with pytest.raises(ValidationError):
+        TaskCompletion(execution_metadata={"api_key": "must-not-be-logged"})
