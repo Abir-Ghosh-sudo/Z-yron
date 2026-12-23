@@ -36,7 +36,8 @@ async def create_document(
             if document is None:
                 await cursor.execute(
                     f"SELECT {_DOCUMENT_COLUMNS}, "
-                    "(SELECT COUNT(*) FROM knowledge_chunks c WHERE c.document_id = knowledge_documents.document_id "
+                    "(SELECT COUNT(*) FROM knowledge_chunks c "
+                    "WHERE c.document_id = knowledge_documents.document_id "
                     "AND c.embedding IS NOT NULL) AS embedded_chunk_count "
                     "FROM knowledge_documents WHERE owner_id = %s AND content_hash = %s",
                     (owner_id, content_hash),
@@ -63,10 +64,15 @@ async def create_document(
                 """,
                 rows,
             )
-            return {**dict(document), "duplicate": False, "embedded_chunk_count": len(embeddings or [])}
+            return {
+                **dict(document), "duplicate": False,
+                "embedded_chunk_count": len(embeddings or []),
+            }
 
 
-async def list_documents(*, owner_id: str, project_id: UUID | None, limit: int) -> list[dict[str, Any]]:
+async def list_documents(
+    *, owner_id: str, project_id: UUID | None, limit: int,
+) -> list[dict[str, Any]]:
     query = f"""
         SELECT {_DOCUMENT_COLUMNS}
         FROM knowledge_documents
