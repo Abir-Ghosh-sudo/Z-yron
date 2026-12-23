@@ -37,6 +37,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--arg", action="append", default=[], help="Fixed argv item; never interpreted by a shell")
     parser.add_argument("--poll-seconds", type=float, default=2.0)
     parser.add_argument("--timeout-seconds", type=int, default=300)
+    parser.add_argument("--mcp-url", help="Connect this bridge to an external MCP Streamable HTTP server")
+    parser.add_argument("--mcp-token", default=os.getenv("ZYRON_EXTERNAL_MCP_TOKEN"))
     return parser
 
 
@@ -176,7 +178,96 @@ async def _run_command(
         return {"text": text}
 
 
+async def run_mcp_bridge(args: argparse.Namespace) -> int:
+    """Expose a user-selected external MCP server as a durable Z-yron agent connection."""
+    from zyron_cli.mcp_client import MCPHTTPClient, required_capability_for_tool
+
+    if not args.token:
+        raise SystemExit("Set --token or ZYRON_AGENT_TOKEN; the token is shown once at registration.")
+    if not args.mcp_url:
+        raise SystemExit("--mcp-url is required for MCP bridge mode.")
+    parsed_url = urlparse(args.api_url)
+    if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+        raise SystemExit("API URL must be an absolute HTTP(S) URL.")
+    if parsed_url.scheme != "https" and parsed_url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise SystemExit("Use HTTPS for non-local Agent Hub connections.")
+    external = MCPHTTPClient(args.mcp_url, args.mcp_token)
+    try:
+        discovery = await external.discover()
+        capabilities = discovery["capabilities"]
+        headers = {"X-Agent-Token": args.token}
+        async with httpx.AsyncClient(
+            base_url=args.api_url.rstrip("/"), headers=headers, timeout=30.0,
+        ) as client:
+            heartbeat = await client.post(
+                "/api/v1/agent-hub/heartbeat", json={"capabilities": capabilities},
+            )
+            heartbeat.raise_for_status()
+            while True:
+                try:
+                    response = await client.get("/api/v1/agent-hub/bridge/tasks/next")
+                    response.raise_for_status()
+                    task = response.json().get("task")
+                    if not task:
+                        await asyncio.sleep(args.poll_seconds)
+                        continue
+                    started = time.monotonic()
+                    try:
+                        request = json.loads(task["objective"])
+                    except (json.JSONDecodeError, TypeError):
+                        request = {}
+                    if (
+                        not isinstance(request, dict)
+                        or set(request) != {"tool_name", "arguments"}
+                        or not isinstance(request.get("tool_name"), str)
+                        or not isinstance(request.get("arguments"), dict)
+                    ):
+                        output = {"error_code": "MCP_TASK_REQUIRES_TOOL_NAME_AND_ARGUMENTS"}
+                        provider_session_id = None
+                    else:
+                        tool_name = request["tool_name"]
+                        required = required_capability_for_tool(tool_name)
+                        if required not in capabilities or required not in task["required_capabilities"]:
+                            output = {"error_code": "MCP_TOOL_CAPABILITY_DENIED"}
+                            provider_session_id = None
+                        else:
+                            try:
+                                tool_result = await external.call_tool(
+                                    tool_name, request["arguments"], capabilities,
+                                )
+                                output = {"mcp_result": tool_result}
+                            except (PermissionError, ValueError) as exc:
+                                output = {"error_code": "MCP_TOOL_POLICY_DENIED", "detail": str(exc)[:300]}
+                            except Exception:
+                                output = {"error_code": "MCP_TOOL_EXECUTION_FAILED"}
+                            provider_session_id = None
+                    metadata = {
+                        "provider": "generic-mcp",
+                        "duration_ms": round((time.monotonic() - started) * 1000, 2),
+                        "output_bytes": len(json.dumps(output, ensure_ascii=True, default=str).encode("utf-8")),
+                        "usage_available": False,
+                        "session_id": str(task.get("session_id") or uuid.uuid4()),
+                    }
+                    completion = {
+                        "output": output if "error_code" not in output else None,
+                        "error_code": output.get("error_code"),
+                        "provider_session_id": provider_session_id,
+                        "execution_metadata": metadata,
+                    }
+                    done = await client.post(
+                        f"/api/v1/agent-hub/bridge/tasks/{task['task_id']}/complete",
+                        json=completion,
+                    )
+                    done.raise_for_status()
+                except (httpx.HTTPError, OSError, ValueError, KeyError):
+                    await asyncio.sleep(min(args.poll_seconds * 2, 30))
+    finally:
+        await external.close()
+
+
 async def run_bridge(args: argparse.Namespace) -> int:
+    if args.mcp_url:
+        return await run_mcp_bridge(args)
     if not args.token:
         raise SystemExit("Set --token or ZYRON_AGENT_TOKEN; the token is shown once at registration.")
     if args.provider in {"generic", "grok"} and not args.command:
