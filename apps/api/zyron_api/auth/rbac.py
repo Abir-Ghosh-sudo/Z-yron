@@ -29,6 +29,8 @@ class Permission(StrEnum):
     AGENT_MANAGE = "agent:manage"
     USER_MANAGE = "user:manage"
     AUDIT_READ = "audit:read"
+    KNOWLEDGE_READ = "knowledge:read"
+    KNOWLEDGE_WRITE = "knowledge:write"
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
@@ -39,10 +41,11 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.SCAN_READ, Permission.SCAN_CREATE, Permission.SCAN_CANCEL,
         Permission.FINDING_READ, Permission.FINDING_UPDATE,
         Permission.AGENT_READ, Permission.AGENT_MANAGE,
+        Permission.KNOWLEDGE_READ, Permission.KNOWLEDGE_WRITE,
     }),
     Role.VIEWER: frozenset({
         Permission.PROJECT_READ, Permission.SCOPE_READ, Permission.SCAN_READ,
-        Permission.FINDING_READ, Permission.AGENT_READ,
+        Permission.FINDING_READ, Permission.AGENT_READ, Permission.KNOWLEDGE_READ,
     }),
 }
 
