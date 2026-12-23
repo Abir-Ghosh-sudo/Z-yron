@@ -35,6 +35,7 @@ BEGIN
         BEGIN
             EXECUTE 'CREATE EXTENSION IF NOT EXISTS vector';
             EXECUTE 'ALTER TABLE knowledge_chunks ADD COLUMN IF NOT EXISTS embedding_vector vector(768)';
+            EXECUTE 'UPDATE knowledge_chunks SET embedding_vector = embedding::text::vector WHERE embedding IS NOT NULL AND embedding_model IS NOT NULL AND jsonb_typeof(embedding) = ''array'' AND jsonb_array_length(embedding) = 768';
             EXECUTE 'CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding_hnsw
                      ON knowledge_chunks USING hnsw (embedding_vector vector_cosine_ops)
                      WHERE embedding_vector IS NOT NULL';
