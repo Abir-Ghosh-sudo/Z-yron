@@ -113,6 +113,8 @@ async def embed_texts(texts: list[str]) -> list[list[float]] | None:
             )
             response.raise_for_status()
             payload = response.json()
+    except RAGInputError:
+        raise
     except (httpx.HTTPError, OSError, ValueError):
         return None
 
