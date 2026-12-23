@@ -137,3 +137,23 @@ def test_provider_catalog_distinguishes_native_cli_from_user_managed_grok():
     assert providers["gemini-cli"]["executable"] == "gemini"
     assert providers["grok"]["mode"] == "user_managed_cli_or_mcp_bridge"
     assert providers["generic-mcp"]["mode"] == "streamable_http"
+
+
+
+def test_mcp_tool_capability_mapping_is_conservative():
+    from zyron_cli.mcp_client import required_capability_for_tool
+
+    assert required_capability_for_tool("read_file") == "code_read"
+    assert required_capability_for_tool("apply_patch") == "code_write_proposal"
+    assert required_capability_for_tool("run_test") == "test_execution"
+    assert required_capability_for_tool("unknown_external_action") == "mcp_tools"
+
+
+def test_provider_adapters_use_session_resume_only_when_provider_supports_it():
+    from zyron_cli.provider_adapters import build_invocation
+
+    assert "--resume" in build_invocation("claude-code", None, [], "session-1")[1]
+    assert build_invocation("codex", None, [], "session-2")[1][:3] == [
+        "exec", "resume", "session-2",
+    ]
+    assert "--resume" in build_invocation("gemini-cli", None, [], "session-3")[1]
