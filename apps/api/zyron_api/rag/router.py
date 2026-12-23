@@ -127,7 +127,9 @@ async def remove_document(
     try:
         deleted = await delete_document(owner_id=principal.user_id, document_id=document_id)
     except (psycopg.Error, DatabaseNotConfigured):
-        raise HTTPException(status_code=503, detail="Knowledge store is temporarily unavailable") from None
+        raise HTTPException(
+            status_code=503, detail="Knowledge store is temporarily unavailable"
+        ) from None
     if not deleted:
         raise HTTPException(status_code=404, detail="Document not found")
 
