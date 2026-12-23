@@ -259,3 +259,30 @@ def test_patch_artifacts_accept_only_bounded_single_file_diffs_for_supplied_path
         ],
     }, ["app.py"])
     assert [item["status"] for item in rejected] == ["rejected", "rejected", "rejected"]
+
+
+
+def test_live_agent_context_is_valid_json_within_budget():
+    import json
+
+    from zyron_api.ai_security.router import _bounded_context_text
+
+    encoded = _bounded_context_text({
+        "scope_snapshot_id": "scope_0123456789abcdef01234567",
+        "architecture": "service " * 100,
+        "files": [{"path": f"src/{index}.py"} for index in range(200)],
+        "signals": [{"excerpt": "x" * 300} for _ in range(200)],
+        "limitations": "Source-only assessment.",
+    }, max_chars=500)
+    assert len(encoded) <= 500
+    parsed = json.loads(encoded)
+    assert parsed["scope_snapshot_id"] == "scope_0123456789abcdef01234567"
+
+
+def test_patch_artifacts_reject_windows_style_path_traversal():
+    from zyron_api.ai_security.engine import validate_patch_artifacts
+
+    result = validate_patch_artifacts({
+        "patches": [{"path": r"src\\..\\secrets.env", "unified_diff": "bad"}],
+    }, ["src/app.py"])
+    assert result[0]["status"] == "rejected"
