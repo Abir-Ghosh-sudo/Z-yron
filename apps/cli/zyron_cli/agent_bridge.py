@@ -123,6 +123,8 @@ async def _run_command(
     else:
         invocation = [resolved, *command_args]
     process: asyncio.subprocess.Process | None = None
+    stdout_task: asyncio.Task[bytes] | None = None
+    stderr_task: asyncio.Task[bytes] | None = None
     allowed_environment = {
         "PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR",
         "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
@@ -163,11 +165,22 @@ async def _run_command(
         if process and process.returncode is None:
             _kill_process_group(process)
             await process.wait()
+        await asyncio.gather(
+            *(task for task in (stdout_task, stderr_task) if task is not None),
+            return_exceptions=True,
+        )
         return {"error_code": "CLI_TIMEOUT"}
     except (OSError, ValueError):
         if process and process.returncode is None:
-            process.kill()
+            _kill_process_group(process)
             await process.wait()
+        for task in (stdout_task, stderr_task):
+            if task is not None and not task.done():
+                task.cancel()
+        await asyncio.gather(
+            *(task for task in (stdout_task, stderr_task) if task is not None),
+            return_exceptions=True,
+        )
         return {"error_code": "CLI_START_OR_OUTPUT_ERROR"}
     if return_code != 0:
         return {
