@@ -54,7 +54,7 @@ def test_planner_is_bound_to_immutable_scope_and_has_seven_stage_tasks():
         intelligence=intelligence,
     )
     assert plan.authorized_targets == ("https://owned.example",)
-    assert len(plan.tasks) == 8
+    assert len(plan.tasks) == 7
     assert "No scope expansion" in plan.excluded_actions
     assert plan.scope_snapshot_id == "scope_0123456789abcdef01234567"
 
