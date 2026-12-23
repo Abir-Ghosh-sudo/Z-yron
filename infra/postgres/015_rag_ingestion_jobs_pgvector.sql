@@ -29,14 +29,14 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_ingestion_owner
 
 -- Optional pgvector acceleration. The API remains fully functional without the
 -- extension; only 768-dimensional embeddings are indexed by this HNSW structure.
-DO $$
+DO $migration$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'vector') THEN
-        CREATE EXTENSION IF NOT EXISTS vector;
-        ALTER TABLE knowledge_chunks ADD COLUMN IF NOT EXISTS embedding_vector vector(768);
-        CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding_hnsw
-            ON knowledge_chunks USING hnsw (embedding_vector vector_cosine_ops)
-            WHERE embedding_vector IS NOT NULL;
+        EXECUTE 'CREATE EXTENSION IF NOT EXISTS vector';
+        EXECUTE 'ALTER TABLE knowledge_chunks ADD COLUMN IF NOT EXISTS embedding_vector vector(768)';
+        EXECUTE 'CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding_hnsw
+                 ON knowledge_chunks USING hnsw (embedding_vector vector_cosine_ops)
+                 WHERE embedding_vector IS NOT NULL';
     END IF;
 END
-$$;
+$migration$;
