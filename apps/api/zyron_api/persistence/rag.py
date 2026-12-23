@@ -48,22 +48,53 @@ async def create_document(
                 return {**dict(existing), "duplicate": True}
 
             document_id = document["document_id"]
-            rows = [
-                (
-                    document_id, index, chunk,
-                    json.dumps(embeddings[index]) if embeddings is not None else None,
-                    embedding_model if embeddings is not None else None,
-                )
-                for index, chunk in enumerate(chunks)
-            ]
-            await cursor.executemany(
+            await cursor.execute(
                 """
-                INSERT INTO knowledge_chunks
-                    (document_id, chunk_index, content, embedding, embedding_model)
-                VALUES (%s, %s, %s, %s::jsonb, %s)
-                """,
-                rows,
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'knowledge_chunks'
+                      AND column_name = 'embedding_vector'
+                )
+                """
             )
+            has_vector_index = bool((await cursor.fetchone())["exists"])
+            if has_vector_index:
+                rows = [
+                    (
+                        document_id, index, chunk,
+                        json.dumps(embeddings[index]) if embeddings is not None else None,
+                        embedding_model if embeddings is not None else None,
+                        json.dumps(embeddings[index])
+                        if embeddings is not None and len(embeddings[index]) == 768 else None,
+                    )
+                    for index, chunk in enumerate(chunks)
+                ]
+                await cursor.executemany(
+                    """
+                    INSERT INTO knowledge_chunks
+                        (document_id, chunk_index, content, embedding, embedding_model, embedding_vector)
+                    VALUES (%s, %s, %s, %s::jsonb, %s, %s::vector)
+                    """,
+                    rows,
+                )
+            else:
+                rows = [
+                    (
+                        document_id, index, chunk,
+                        json.dumps(embeddings[index]) if embeddings is not None else None,
+                        embedding_model if embeddings is not None else None,
+                    )
+                    for index, chunk in enumerate(chunks)
+                ]
+                await cursor.executemany(
+                    """
+                    INSERT INTO knowledge_chunks
+                        (document_id, chunk_index, content, embedding, embedding_model)
+                    VALUES (%s, %s, %s, %s::jsonb, %s)
+                    """,
+                    rows,
+                )
             return {
                 **dict(document), "duplicate": False,
                 "embedded_chunk_count": len(embeddings or []),
@@ -97,23 +128,66 @@ async def delete_document(*, owner_id: str, document_id: UUID) -> bool:
 
 async def retrieve_chunks(
     *, owner_id: str, project_id: UUID | None, query: str, limit: int,
+    query_vector: list[float] | None = None,
 ) -> list[dict[str, Any]]:
-    """Return a bounded owner-scoped candidate set for hybrid ranking in the engine."""
-    query_text = query
-    sql = """
-        SELECT c.chunk_id, c.document_id, c.chunk_index, c.content, c.embedding, c.embedding_model,
-               d.title, d.source_type, d.metadata, d.project_id, d.created_at,
-               ts_rank(c.search_vector, plainto_tsquery('simple', %s)) AS fts_score
-        FROM knowledge_chunks c
-        JOIN knowledge_documents d ON d.document_id = c.document_id
-        WHERE d.owner_id = %s AND (%s::uuid IS NULL OR d.project_id = %s)
-        ORDER BY fts_score DESC, d.created_at DESC, c.chunk_index ASC
-        LIMIT %s
-    """
+    """Merge bounded lexical and optional HNSW candidates under owner/project scope."""
     async with connection() as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute(sql, (query_text, owner_id, project_id, project_id, limit))
-            return [dict(row) for row in await cursor.fetchall()]
+            await cursor.execute(
+                """
+                SELECT c.chunk_id, c.document_id, c.chunk_index, c.content,
+                       c.embedding, c.embedding_model, d.title, d.source_type,
+                       d.metadata, d.project_id, d.created_at,
+                       ts_rank(c.search_vector, plainto_tsquery('simple', %s)) AS fts_score
+                FROM knowledge_chunks c
+                JOIN knowledge_documents d ON d.document_id = c.document_id
+                WHERE d.owner_id = %s AND (%s::uuid IS NULL OR d.project_id = %s)
+                ORDER BY fts_score DESC, d.created_at DESC, c.chunk_index ASC
+                LIMIT %s
+                """,
+                (query, owner_id, project_id, project_id, min(limit, 500)),
+            )
+            lexical_rows = await cursor.fetchall()
+            merged = {row["chunk_id"]: dict(row) for row in lexical_rows}
+
+            if query_vector is not None and len(query_vector) == 768:
+                await cursor.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = current_schema()
+                          AND table_name = 'knowledge_chunks'
+                          AND column_name = 'embedding_vector'
+                    )
+                    """
+                )
+                has_vector_index = bool((await cursor.fetchone())["exists"])
+                if has_vector_index:
+                    vector_literal = "[" + ",".join(format(value, ".9g") for value in query_vector) + "]"
+                    await cursor.execute(
+                        """
+                        SELECT c.chunk_id, c.document_id, c.chunk_index, c.content,
+                               c.embedding, c.embedding_model, d.title, d.source_type,
+                               d.metadata, d.project_id, d.created_at,
+                               c.embedding_vector <=> %s::vector AS vector_distance
+                        FROM knowledge_chunks c
+                        JOIN knowledge_documents d ON d.document_id = c.document_id
+                        WHERE d.owner_id = %s
+                          AND (%s::uuid IS NULL OR d.project_id = %s)
+                          AND c.embedding_vector IS NOT NULL
+                          AND c.embedding_model = %s
+                        ORDER BY c.embedding_vector <=> %s::vector
+                        LIMIT %s
+                        """,
+                        (
+                            vector_literal, owner_id, project_id, project_id,
+                            __import__("os").getenv("ZYRON_RAG_EMBEDDING_MODEL", "nomic-embed-text").strip(),
+                            vector_literal, min(limit, 500),
+                        ),
+                    )
+                    for row in await cursor.fetchall():
+                        merged[row["chunk_id"]] = dict(row)
+            return list(merged.values())
 
 
 async def knowledge_stats(*, owner_id: str) -> dict[str, int]:
