@@ -70,6 +70,7 @@ def _sandbox_argv(resolved: str, command_args: Sequence[str], provider: str) -> 
     args = [
         "bwrap", "--die-with-parent", "--unshare-pid", "--unshare-ipc",
         "--unshare-uts", "--new-session", "--ro-bind", "/usr", "/usr",
+        "--dir", "/etc",
     ]
     for path in ("/bin", "/lib", "/lib64", "/etc/ssl", "/etc/resolv.conf", "/etc/hosts"):
         if Path(path).exists():
@@ -186,6 +187,8 @@ async def run_mcp_bridge(args: argparse.Namespace) -> int:
         raise SystemExit("Set --token or ZYRON_AGENT_TOKEN; the token is shown once at registration.")
     if not args.mcp_url:
         raise SystemExit("--mcp-url is required for MCP bridge mode.")
+    if not 0.5 <= args.poll_seconds <= 30:
+        raise SystemExit("Poll interval must be 0.5-30 seconds.")
     parsed_url = urlparse(args.api_url)
     if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
         raise SystemExit("API URL must be an absolute HTTP(S) URL.")
