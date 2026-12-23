@@ -144,6 +144,7 @@ def test_cli_sandbox_profile_is_minimal_and_does_not_mount_host_home():
 
     assert not any(value.startswith(str(Path.home())) for value in argv)
     assert "/var/run/docker.sock" not in argv
+    assert "--dir" in argv and "/etc" in argv
 
 
 @pytest.mark.asyncio
