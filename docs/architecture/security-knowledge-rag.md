@@ -30,12 +30,14 @@ without vectors and retrieval reports `lexical_fallback`.
 - `POST /api/v1/knowledge/documents` — ingest text/Markdown.
 - `GET /api/v1/knowledge/documents` — list owner-visible documents and counts.
 - `DELETE /api/v1/knowledge/documents/{document_id}` — delete a document and its chunks.
+- `POST /api/v1/knowledge/documents/{document_id}/reembed` — rebuild vectors after a model change.
 - `POST /api/v1/knowledge/retrieve` — ranked evidence passages.
 - `POST /api/v1/knowledge/answer-context` — citation-bearing prompt for a connected BYO agent.
 
 Document ingestion never fetches arbitrary URLs, executes files, or parses archives.
-The current API accepts text content only. File upload parsers, background ingestion,
-reranking, and automated CVE feed synchronization are future extensions.
+The current API accepts text content only. Re-embedding is available per document.
+File upload parsers, background ingestion, reranking, and automated CVE feed
+synchronization are future extensions.
 
 ## Retrieval and trust
 
