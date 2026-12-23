@@ -9,6 +9,7 @@ from zyron_api.config import validate_runtime_configuration
 from zyron_api.persistence.db_pool import close_pool, open_pool
 from zyron_api.persistence.outbox_dispatcher import run_outbox_dispatcher
 from zyron_api.scans.executor import execute_scan
+from zyron_api.rag.worker import run_rag_ingestion_worker
 from zyron_api.worker import run_worker
 
 
@@ -20,6 +21,7 @@ async def main() -> None:
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(run_worker(worker_id=worker_id, executor=execute_scan))
             tasks.create_task(run_outbox_dispatcher())
+            tasks.create_task(run_rag_ingestion_worker(worker_id=worker_id))
     finally:
         await close_pool()
 
