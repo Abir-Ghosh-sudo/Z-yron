@@ -43,8 +43,8 @@ zyron-agent-bridge --api-url https://YOUR-ZYRON-API --token "$ZYRON_AGENT_TOKEN"
 
 ## Least-privilege local execution
 
-The bridge supports a fail-closed Linux bubblewrap profile. Use
-`--require-sandbox` to require it. The sandbox:
+The bridge requires a fail-closed Linux bubblewrap profile by default. Only pass
+`--allow-unsandboxed` when an operator explicitly accepts the reduced isolation. The sandbox:
 - starts a new PID, IPC and UTS namespace;
 - mounts system binaries and libraries read-only;
 - mounts only the selected provider's credential directory read-only;
