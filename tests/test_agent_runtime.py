@@ -124,7 +124,7 @@ async def test_mcp_initialize_returns_protocol_version_and_server_info():
 
 
 def test_mcp_route_disables_implicit_response_model_generation():
-    from zyron_api.main import app
+    from zyron_api.agents.mcp_server import router
 
-    route = next(route for route in app.routes if getattr(route, "path", None) == "/mcp")
+    route = next(route for route in router.routes if getattr(route, "path", None) == "/mcp")
     assert route.response_model is None
