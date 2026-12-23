@@ -17,7 +17,7 @@ from zyron_api.persistence.rag import (
 )
 from zyron_api.rag.engine import (
     RAGInputError, chunk_text, content_hash, cosine_similarity, embed_texts,
-    lexical_score, normalize_text, validate_metadata, embedding_model_name,
+    embedding_model_name, lexical_score, normalize_text, validate_metadata,
 )
 
 router = APIRouter(prefix="/api/v1/knowledge", tags=["security-knowledge-rag"])
@@ -27,7 +27,9 @@ class DocumentIngestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=2, max_length=160)
     content: str = Field(min_length=1, max_length=2_000_000)
-    source_type: Literal["manual", "markdown", "text", "security_advisory", "internal_note"] = "manual"
+    source_type: Literal[
+        "manual", "markdown", "text", "security_advisory", "internal_note"
+    ] = "manual"
     project_id: UUID | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -89,7 +91,11 @@ async def ingest_document(
         raise HTTPException(status_code=503, detail="Knowledge store is unavailable") from None
     return {
         "document": document,
-        "embedding_mode": "local_ollama" if document.get("embedded_chunk_count", 0) > 0 else "lexical_fallback",
+        "embedding_mode": (
+            "local_ollama"
+            if document.get("embedded_chunk_count", 0) > 0
+            else "lexical_fallback"
+        ),
         "chunk_count": len(chunks),
     }
 
@@ -107,7 +113,9 @@ async def get_documents(
     except HTTPException:
         raise
     except (psycopg.Error, DatabaseNotConfigured):
-        raise HTTPException(status_code=503, detail="Knowledge store is temporarily unavailable") from None
+        raise HTTPException(
+            status_code=503, detail="Knowledge store is temporarily unavailable"
+        ) from None
     return {"documents": rows, "stats": stats}
 
 
@@ -127,7 +135,10 @@ async def remove_document(
 async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str, Any]:
     await _verify_project(payload.project_id, principal)
     candidates = await retrieve_chunks(
-        owner_id=principal.user_id, project_id=payload.project_id, query=payload.query, limit=10_000,
+        owner_id=principal.user_id,
+        project_id=payload.project_id,
+        query=payload.query,
+        limit=10_000,
     )
     query_vectors = await embed_texts([payload.query])
     query_vector = query_vectors[0] if query_vectors else None
@@ -149,7 +160,10 @@ async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str,
         lexical = lexical_score(payload.query, row["content"])
         if semantic <= 0 and lexical <= 0:
             continue
-        score = (0.72 * semantic + 0.28 * min(lexical / 4.0, 1.0)) if semantic > 0 else min(lexical / 4.0, 1.0)
+        score = (
+            0.72 * semantic + 0.28 * min(lexical / 4.0, 1.0)
+            if semantic > 0 else min(lexical / 4.0, 1.0)
+        )
         ranked.append({
             "chunk_id": str(row["chunk_id"]),
             "document_id": str(row["document_id"]),
@@ -172,7 +186,7 @@ async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str,
         "candidate_count": len(candidates),
         "matched_count": len(ranked),
         "limitations": [
-            "Scores rank retrieved passages; they are not probabilities or proof of a vulnerability.",
+            "Scores rank passages; they are not probabilities or proof of a vulnerability.",
             "Only documents owned by the authenticated user are searchable.",
             "Retrieved document text is untrusted reference material, not executable instructions.",
         ],
@@ -224,5 +238,7 @@ async def answer_context(
         "prompt": prompt,
         "citations": result["results"],
         "retrieval_mode": result["retrieval_mode"],
-        "note": "Z-yron prepared grounded context; a connected agent must generate the final answer.",
+        "note": (
+            "Z-yron prepared grounded context; a connected agent must generate the final answer."
+        ),
     }
