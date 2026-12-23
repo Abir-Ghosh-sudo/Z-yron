@@ -121,3 +121,10 @@ async def test_mcp_initialize_returns_protocol_version_and_server_info():
     assert result["result"]["protocolVersion"] == "2025-03-26"
     assert result["result"]["serverInfo"]["name"] == "zyron-universal-agent-hub"
     assert response.headers["MCP-Protocol-Version"] == "2025-03-26"
+
+
+def test_mcp_route_disables_implicit_response_model_generation():
+    from zyron_api.main import app
+
+    route = next(route for route in app.routes if getattr(route, "path", None) == "/mcp")
+    assert route.response_model is None
