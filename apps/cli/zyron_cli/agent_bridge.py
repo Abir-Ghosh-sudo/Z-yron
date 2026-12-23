@@ -199,8 +199,18 @@ async def run_mcp_bridge(args: argparse.Namespace) -> int:
         async with httpx.AsyncClient(
             base_url=args.api_url.rstrip("/"), headers=headers, timeout=30.0,
         ) as client:
+            server_info = discovery.get("server", {})
             heartbeat = await client.post(
-                "/api/v1/agent-hub/heartbeat", json={"capabilities": capabilities},
+                "/api/v1/agent-hub/heartbeat",
+                json={
+                    "capabilities": capabilities,
+                    "metadata": {
+                        "provider": "generic-mcp",
+                        "runtime": "mcp-streamable-http",
+                        "client_name": "zyron-mcp-bridge",
+                        "version": str(server_info.get("version", discovery["protocol_version"]))[:120],
+                    },
+                },
             )
             heartbeat.raise_for_status()
             while True:
@@ -297,7 +307,15 @@ async def run_bridge(args: argparse.Namespace) -> int:
         try:
             heartbeat = await client.post(
                 "/api/v1/agent-hub/heartbeat",
-                json={"capabilities": discover_local_capabilities(args.provider)},
+                json={
+                    "capabilities": discover_local_capabilities(args.provider),
+                    "metadata": {
+                        "provider": args.provider,
+                        "runtime": "local-cli",
+                        "client_name": "zyron-agent-bridge",
+                        "version": "adapter-profile-v1",
+                    },
+                },
             )
             heartbeat.raise_for_status()
         except httpx.HTTPError as exc:
