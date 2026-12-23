@@ -149,8 +149,6 @@ def test_cli_sandbox_profile_is_minimal_and_does_not_mount_host_home():
 
 @pytest.mark.asyncio
 async def test_cli_bridge_does_not_forward_zyron_connection_token_to_provider(monkeypatch):
-    import json
-    import os
     import sys
 
     from zyron_cli.agent_bridge import _run_command
