@@ -504,6 +504,54 @@ async def run_assessment_pipeline(
     }
 
 
+def validate_patch_artifacts(
+    raw_output: Mapping[str, Any], allowed_paths: Sequence[str],
+) -> list[dict[str, Any]]:
+    """Validate agent-proposed single-file unified diffs without applying them."""
+    allowed = set(allowed_paths)
+    raw_patches = raw_output.get("patches", [])
+    if not isinstance(raw_patches, list):
+        return [{"status": "rejected", "reason": "patches_must_be_an_array"}]
+    validated: list[dict[str, Any]] = []
+    for item in raw_patches[:50]:
+        if not isinstance(item, Mapping):
+            validated.append({"status": "rejected", "reason": "patch_entry_must_be_an_object"})
+            continue
+        path = item.get("path")
+        diff = item.get("unified_diff")
+        rationale = item.get("rationale", "")
+        if (
+            not isinstance(path, str) or not path or path.startswith(("/", "\\"))
+            or "\\\\" in path or any(part in {"", ".", ".."} for part in path.split("/"))
+            or path not in allowed
+        ):
+            validated.append({"status": "rejected", "reason": "path_outside_supplied_source_bundle"})
+            continue
+        if not isinstance(diff, str) or len(diff.encode("utf-8")) > 65_536 or "\\x00" in diff:
+            validated.append({"status": "rejected", "reason": "invalid_or_oversized_diff", "path": path})
+            continue
+        lines = diff.splitlines()
+        if len(lines) < 3 or not lines[0].startswith("--- ") or not lines[1].startswith("+++ "):
+            validated.append({"status": "rejected", "reason": "unified_diff_headers_required", "path": path})
+            continue
+        old_path = lines[0][4:].split("\\t", 1)[0]
+        new_path = lines[1][4:].split("\\t", 1)[0]
+        if old_path != f"a/{path}" or new_path != f"b/{path}" or not any(line.startswith("@@ ") for line in lines[2:]):
+            validated.append({"status": "rejected", "reason": "diff_must_modify_only_the_declared_existing_file", "path": path})
+            continue
+        if any(line.startswith(("--- ", "+++ ")) for line in lines[2:]):
+            validated.append({"status": "rejected", "reason": "multi_file_diff_not_allowed", "path": path})
+            continue
+        validated.append({
+            "status": "accepted_for_human_review",
+            "path": path,
+            "unified_diff": diff,
+            "rationale": rationale[:1000] if isinstance(rationale, str) else "",
+            "auto_applied": False,
+        })
+    return validated
+
+
 def collect_live_agent_consensus(
     hypotheses: Sequence[Hypothesis], stage_outputs: Mapping[str, Mapping[str, Any]],
 ) -> list[Consensus]:
