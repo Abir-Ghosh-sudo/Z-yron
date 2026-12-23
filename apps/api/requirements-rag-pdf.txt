@@ -1,0 +1,2 @@
+# Optional PDF text extraction dependency for the API and background worker.
+pypdf>=5,<7
