@@ -9,14 +9,16 @@ import shutil
 import signal
 import time
 import uuid
-import tempfile
-from pathlib import Path
 from collections.abc import Sequence
 from urllib.parse import urlparse
 
 import httpx
 
-from zyron_cli.provider_adapters import build_invocation, normalize_provider_output
+from zyron_cli.provider_adapters import (
+    build_invocation,
+    discover_local_capabilities,
+    normalize_provider_output,
+)
 
 _MAX_OUTPUT = 1_048_576
 
@@ -169,6 +171,14 @@ async def run_bridge(args: argparse.Namespace) -> int:
     async with httpx.AsyncClient(
         base_url=args.api_url.rstrip("/"), headers=headers, timeout=15.0,
     ) as client:
+        try:
+            heartbeat = await client.post(
+                "/api/v1/agent-hub/heartbeat",
+                json={"capabilities": discover_local_capabilities(args.provider)},
+            )
+            heartbeat.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SystemExit("Agent capability handshake failed; check the connection token and API URL.") from exc
         while not stop.is_set():
             try:
                 response = await client.get("/api/v1/agent-hub/bridge/tasks/next")
@@ -187,24 +197,27 @@ async def run_bridge(args: argparse.Namespace) -> int:
                     f"Required capabilities: {', '.join(task['required_capabilities'])}\n"
                 )
                 session_id = str(task.get("session_id") or uuid.uuid4())
+                provider_session_id = task.get("provider_session_id")
                 started = time.monotonic()
                 output = await _run_command(
                     args.command or "", args.arg, prompt, args.timeout_seconds,
-                    provider=args.provider, session_id=session_id,
+                    provider=args.provider, session_id=provider_session_id,
                     require_sandbox=args.require_sandbox,
                 )
-                output.setdefault("session_id", session_id)
-                output["observability"] = {
+                provider_session_id = output.pop("session_id", provider_session_id)
+                execution_metadata = {
                     "provider": args.provider,
                     "duration_ms": round((time.monotonic() - started) * 1000, 2),
                     "output_bytes": len(json.dumps(output, ensure_ascii=True).encode("utf-8")),
                     "usage_available": isinstance(output.get("usage"), dict),
+                    "session_id": session_id,
                 }
-                completion = (
-                    {"output": output}
-                    if "error_code" not in output
-                    else {"error_code": output["error_code"]}
-                )
+                completion = {
+                    "output": output if "error_code" not in output else None,
+                    "error_code": output.get("error_code"),
+                    "provider_session_id": provider_session_id,
+                    "execution_metadata": execution_metadata,
+                }
                 done = await client.post(
                     f"/api/v1/agent-hub/bridge/tasks/{task['task_id']}/complete",
                     json=completion,
