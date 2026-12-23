@@ -222,6 +222,7 @@ async def _probe_provider(provider: str, executable: str | None, require_sandbox
         )
     except TimeoutError as exc:
         _kill_process_group(process)
+        await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
         raise SystemExit("Provider version handshake timed out.") from exc
     if code != 0:
         detail = stderr.decode("utf-8", "replace")[:300]
@@ -305,10 +306,14 @@ async def run_mcp_bridge(args: argparse.Namespace) -> int:
                             except Exception:
                                 output = {"error_code": "MCP_TOOL_EXECUTION_FAILED"}
                             provider_session_id = None
+                    encoded_output = json.dumps(output, ensure_ascii=True, default=str)
+                    if len(encoded_output.encode("utf-8")) > _MAX_OUTPUT:
+                        output = {"error_code": "MCP_RESULT_TOO_LARGE"}
+                        encoded_output = json.dumps(output)
                     metadata = {
                         "provider": "generic-mcp",
                         "duration_ms": round((time.monotonic() - started) * 1000, 2),
-                        "output_bytes": len(json.dumps(output, ensure_ascii=True, default=str).encode("utf-8")),
+                        "output_bytes": len(encoded_output.encode("utf-8")),
                         "usage_available": False,
                         "session_id": str(task.get("session_id") or uuid.uuid4()),
                     }
