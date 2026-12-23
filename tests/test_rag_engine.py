@@ -15,7 +15,10 @@ def test_chunk_text_is_bounded_and_overlapping() -> None:
     chunks = chunk_text(source)
     assert len(chunks) > 1
     assert all(0 < len(chunk) <= 1200 for chunk in chunks)
-    assert any(set(chunks[index].split()) & set(chunks[index + 1].split()) for index in range(len(chunks) - 1))
+    assert any(
+        set(chunks[index].split()) & set(chunks[index + 1].split())
+        for index in range(len(chunks) - 1)
+    )
 
 
 def test_chunk_text_rejects_empty_and_oversized_content() -> None:
