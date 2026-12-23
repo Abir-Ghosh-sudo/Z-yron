@@ -75,8 +75,8 @@ def test_provider_output_parser_normalizes_claude_and_codex():
     assert claude["usage"] == {"input_tokens": 12, "output_tokens": 7}
 
     codex = normalize_provider_output("codex", (
-        '{"type":"thread.started","thread_id":"codex-session-2"}\\n'
-        '{"type":"item.completed","item":{"type":"agent_message","text":"analysis done"}}\\n'
+        '{"type":"thread.started","thread_id":"codex-session-2"}\n'
+        '{"type":"item.completed","item":{"type":"agent_message","text":"analysis done"}}\n'
     ))
     assert codex["text"] == "analysis done"
     assert codex["session_id"] == "codex-session-2"
