@@ -11,7 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from zyron_api.auth.dependencies import Principal, require_permissions
-from zyron_api.auth.rbac import Permission
+from zyron_api.auth.rbac import Permission, has_permissions
+from zyron_api.agents.permissions import UnknownAgentCapability, permissions_for_capabilities
 from zyron_api.orchestration.engine import OrchestrationEngine
 from zyron_api.orchestration.models import AgentTask, WorkflowPlan
 from zyron_api.persistence.audit import record_audit_event
@@ -72,6 +73,17 @@ async def execute_workflow(
         raise HTTPException(status_code=404, detail="Authorized scope snapshot not found")
     if snapshot.authorization.valid_until <= datetime.now(UTC):
         raise HTTPException(status_code=403, detail="Authorization for this scope snapshot has expired")
+
+    try:
+        required = frozenset(
+            permission
+            for item in payload.tasks
+            for permission in permissions_for_capabilities(item.required_capabilities)
+        )
+    except UnknownAgentCapability as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if not has_permissions(principal.role, required):
+        raise HTTPException(status_code=403, detail="Owner role lacks permissions required by workflow capabilities")
 
     tasks = tuple(
         AgentTask(
