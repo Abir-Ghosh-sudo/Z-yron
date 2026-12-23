@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.projects import get_project
+from zyron_api.persistence.postgres import DatabaseNotConfigured
 from zyron_api.persistence.rag import (
     create_document, delete_document, knowledge_stats, list_documents, retrieve_chunks,
 )
@@ -81,7 +82,7 @@ async def ingest_document(
         )
     except HTTPException:
         raise
-    except (RAGInputError, psycopg.Error) as exc:
+    except (RAGInputError, psycopg.Error, DatabaseNotConfigured) as exc:
         raise _http_error(exc) from None
     except RuntimeError:
         raise HTTPException(status_code=503, detail="Knowledge store is unavailable") from None
@@ -104,7 +105,7 @@ async def get_documents(
         stats = await knowledge_stats(owner_id=principal.user_id)
     except HTTPException:
         raise
-    except psycopg.Error:
+    except (psycopg.Error, DatabaseNotConfigured):
         raise HTTPException(status_code=503, detail="Knowledge store is temporarily unavailable") from None
     return {"documents": rows, "stats": stats}
 
@@ -116,7 +117,7 @@ async def remove_document(
 ) -> None:
     try:
         deleted = await delete_document(owner_id=principal.user_id, document_id=document_id)
-    except psycopg.Error:
+    except (psycopg.Error, DatabaseNotConfigured):
         raise HTTPException(status_code=503, detail="Knowledge store is temporarily unavailable") from None
     if not deleted:
         raise HTTPException(status_code=404, detail="Document not found")
@@ -181,7 +182,7 @@ async def retrieve(
         return await _retrieve(payload, principal)
     except HTTPException:
         raise
-    except (RAGInputError, psycopg.Error) as exc:
+    except (RAGInputError, psycopg.Error, DatabaseNotConfigured) as exc:
         raise _http_error(exc) from None
 
 
@@ -195,7 +196,7 @@ async def answer_context(
         result = await _retrieve(payload, principal)
     except HTTPException:
         raise
-    except (RAGInputError, psycopg.Error) as exc:
+    except (RAGInputError, psycopg.Error, DatabaseNotConfigured) as exc:
         raise _http_error(exc) from None
 
     references = [
