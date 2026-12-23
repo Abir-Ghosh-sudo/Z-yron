@@ -33,3 +33,39 @@ def test_evidence_verifier_rejects_mismatched_adapter_and_bounds() -> None:
     invalid = AdapterResult("trusted-adapter", 99, "inconclusive", {"x": 1}, 2.0)
     assert not verify_evidence(invalid, expected_adapter="trusted-adapter",
                                expected_technique_id=99)[0]
+
+
+class _IdentityProbe:
+    async def fetch(self, identity: str, resource: str):
+        if identity == "owner":
+            return {"authorized": True, "body": {"id": 7, "name": "fixture"}}
+        return {"authorized": False, "body": {"id": 7, "name": "fixture"}}
+
+
+@pytest.mark.asyncio
+async def test_identity_probe_flags_same_protected_body_for_unauthorized_identity() -> None:
+    from zyron_api.security_testing.advanced_engine import compare_identity_access
+
+    result = await compare_identity_access(
+        context=ValidationContext("project", "scope", True, True, 5),
+        probe=_IdentityProbe(), owner_identity="owner",
+        other_identity="other", resource="/api/profile/7",
+    )
+    assert result.outcome == "potential_cross_identity_exposure"
+    assert result.technique_id == 16
+
+
+@pytest.mark.asyncio
+async def test_identity_probe_does_not_flag_two_authorized_identities() -> None:
+    from zyron_api.security_testing.advanced_engine import compare_identity_access
+
+    class AuthorizedProbe:
+        async def fetch(self, identity: str, resource: str):
+            return {"authorized": True, "body": {"id": 7}}
+
+    result = await compare_identity_access(
+        context=ValidationContext("project", "scope", True, True, 5),
+        probe=AuthorizedProbe(), owner_identity="owner",
+        other_identity="member", resource="/api/profile/7",
+    )
+    assert result.outcome == "no_differential_exposure_observed"
