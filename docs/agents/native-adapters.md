@@ -19,7 +19,8 @@ Profiles use fixed argv vectors and never invoke a shell:
 - Codex: `codex exec --json -`
 - Gemini CLI: `gemini -p --output-format json`
 
-The bridge normalizes JSON and JSONL results, extracts provider session identifiers
+The bridge probes installed native CLI versions during the authenticated handshake,
+normalizes provider-specific JSON/JSONL results, extracts provider session identifiers
 when present, and captures usage counters only when the provider returns them.
 
 ### Grok
