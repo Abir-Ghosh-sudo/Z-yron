@@ -126,3 +126,53 @@ def test_source_bundle_rejects_duplicate_paths():
             SourceFile(path="same.py", content="a = 1"),
             SourceFile(path="same.py", content="b = 2"),
         ])
+
+
+def test_live_agent_consensus_requires_valid_evidence_linked_independent_opinions():
+    from zyron_api.ai_security.engine import collect_live_agent_consensus
+
+    hypothesis = Hypothesis(
+        "b" * 32, "injection", "Potential injection", "high", .8,
+        ("signal-1", "signal-2"), "correlated source evidence",
+    )
+    accepted = collect_live_agent_consensus([hypothesis], {
+        "vulnerability_analyst": {
+            "opinions": [{
+                "fingerprint": hypothesis.fingerprint,
+                "verdict": "supported",
+                "confidence": .8,
+                "evidence_ids": ["signal-1"],
+            }],
+        },
+        "evidence_validator": {
+            "opinions": [{
+                "fingerprint": hypothesis.fingerprint,
+                "verdict": "supported",
+                "confidence": .9,
+                "evidence_ids": ["signal-1", "signal-2"],
+            }],
+        },
+    })
+    assert accepted[0].verdict == "supported_potential"
+    assert set(accepted[0].supporting_agents) == {"vulnerability_analyst", "evidence_validator"}
+
+    rejected = collect_live_agent_consensus([hypothesis], {
+        "vulnerability_analyst": {
+            "opinions": [{
+                "fingerprint": hypothesis.fingerprint,
+                "verdict": "supported",
+                "confidence": .99,
+                "evidence_ids": ["made-up-evidence"],
+            }],
+        },
+        "evidence_validator": {
+            "opinions": [{
+                "fingerprint": hypothesis.fingerprint,
+                "verdict": "supported",
+                "confidence": .99,
+                "evidence_ids": ["signal-1"],
+            }],
+        },
+    })
+    assert rejected[0].verdict == "inconclusive"
+    assert rejected[0].supporting_agents == ("evidence_validator",)
