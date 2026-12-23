@@ -30,7 +30,9 @@ without vectors and retrieval reports `lexical_fallback`.
 
 ## API
 
-- `POST /api/v1/knowledge/documents` — ingest text/Markdown.
+- `POST /api/v1/knowledge/documents` — ingest text/Markdown synchronously.
+- `POST /api/v1/knowledge/documents/upload?filename=...` — stream raw file bytes into the background queue.
+- `GET /api/v1/knowledge/jobs/{job_id}` — read the authenticated owner's ingestion job status.
 - `GET /api/v1/knowledge/documents` — list owner-visible documents and counts.
 - `DELETE /api/v1/knowledge/documents/{document_id}` — delete a document and its chunks.
 - `POST /api/v1/knowledge/documents/{document_id}/reembed` — rebuild vectors after a model change.
