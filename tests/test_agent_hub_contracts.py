@@ -72,7 +72,7 @@ def test_provider_output_parser_normalizes_claude_and_codex():
     }))
     assert claude["text"] == "review complete"
     assert claude["session_id"] == "claude-session-1"
-    assert claude["usage"]["total_tokens"] if "total_tokens" in claude["usage"] else True
+    assert claude["usage"] == {"input_tokens": 12, "output_tokens": 7}
 
     codex = normalize_provider_output("codex", (
         '{"type":"thread.started","thread_id":"codex-session-2"}\\n'
@@ -89,7 +89,7 @@ def test_generic_mcp_client_validates_urls_and_discovers_capabilities():
     with pytest.raises(MCPClientError):
         validate_mcp_url("http://mcp.example.org/mcp")
     with pytest.raises(MCPClientError):
-        validate_mcp_url("https://127.0.0.1/mcp")
+        validate_mcp_url("https://10.0.0.1/mcp")
     capabilities = resolve_capabilities([
         {"name": "read_file", "description": "Read project source"},
         {"name": "run_test", "description": "Run pytest in sandbox"},
@@ -125,3 +125,15 @@ def test_task_completion_accepts_bounded_observability_metadata():
     assert payload.provider_session_id == "provider-session-123"
     with pytest.raises(ValidationError):
         TaskCompletion(execution_metadata={"api_key": "must-not-be-logged"})
+
+
+
+def test_provider_catalog_distinguishes_native_cli_from_user_managed_grok():
+    from zyron_api.agents.adapters import list_provider_adapters
+
+    providers = {item["provider"]: item for item in list_provider_adapters()}
+    assert providers["claude-code"]["mode"] == "native_local_cli"
+    assert providers["codex"]["executable"] == "codex"
+    assert providers["gemini-cli"]["executable"] == "gemini"
+    assert providers["grok"]["mode"] == "user_managed_cli_or_mcp_bridge"
+    assert providers["generic-mcp"]["mode"] == "streamable_http"
