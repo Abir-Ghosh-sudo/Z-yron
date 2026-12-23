@@ -112,7 +112,7 @@ app.add_middleware(
     allow_origins=cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Agent-Token", "X-Request-ID"],
+    allow_headers=["Authorization", "Content-Type", "X-Agent-Token", "X-Request-ID", "MCP-Protocol-Version", "Accept"],
 )
 
 
