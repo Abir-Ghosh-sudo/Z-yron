@@ -144,9 +144,14 @@ class MCPHTTPClient:
             raise MCPClientError("MCP tools/list response is invalid or too large")
         return [item for item in tools if isinstance(item, dict)]
 
-    async def call_tool(self, name: str, arguments: dict[str, object]) -> dict[str, object]:
+    async def call_tool(
+        self, name: str, arguments: dict[str, object], capabilities: list[str],
+    ) -> dict[str, object]:
         if not name or len(name) > 128:
             raise ValueError("Invalid MCP tool name")
+        required = required_capability_for_tool(name)
+        if required not in set(capabilities):
+            raise PermissionError("Discovered MCP capabilities do not authorize this tool")
         result = await self._rpc("tools/call", {"name": name, "arguments": arguments})
         return result
 
@@ -167,3 +172,18 @@ def resolve_capabilities(tools: list[dict[str, object]]) -> list[str]:
     if any(term in names for term in ("http_request", "browser", "fetch_url")):
         capabilities.add("http_observation")
     return sorted(capabilities)
+
+
+
+def required_capability_for_tool(name: str) -> str:
+    """Conservative local mapping; unknown tools require only the MCP base capability."""
+    normalized = name.lower()
+    if any(term in normalized for term in ("read_file", "get_file", "list_files", "search_code")):
+        return "code_read"
+    if any(term in normalized for term in ("write_file", "apply_patch", "edit_file")):
+        return "code_write_proposal"
+    if any(term in normalized for term in ("run_test", "pytest", "test_command")):
+        return "test_execution"
+    if any(term in normalized for term in ("http_request", "browser", "fetch_url")):
+        return "http_observation"
+    return "mcp_tools"
