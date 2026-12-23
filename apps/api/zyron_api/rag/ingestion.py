@@ -71,7 +71,11 @@ def _extract_docx(data: bytes) -> str:
             infos = archive.infolist()
             if sum(item.file_size for item in infos) > MAX_DOCX_UNCOMPRESSED:
                 raise RAGInputError("DOCX archive expands beyond the safe size limit")
-            if any(PurePosixPath(item.filename).is_absolute() or ".." in PurePosixPath(item.filename).parts for item in infos):
+            if any(
+                PurePosixPath(item.filename).is_absolute()
+                or ".." in PurePosixPath(item.filename).parts
+                for item in infos
+            ):
                 raise RAGInputError("DOCX archive contains an unsafe path")
             try:
                 xml = archive.read("word/document.xml")
