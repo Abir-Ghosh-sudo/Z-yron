@@ -13,7 +13,8 @@ from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.projects import get_project
 from zyron_api.persistence.postgres import DatabaseNotConfigured
 from zyron_api.persistence.rag import (
-    create_document, delete_document, knowledge_stats, list_documents, retrieve_chunks,
+    create_document, delete_document, get_document_chunks, knowledge_stats,
+    list_documents, replace_document_embeddings, retrieve_chunks,
 )
 from zyron_api.rag.engine import (
     RAGInputError, chunk_text, content_hash, cosine_similarity, embed_texts,
@@ -132,6 +133,45 @@ async def remove_document(
         ) from None
     if not deleted:
         raise HTTPException(status_code=404, detail="Document not found")
+
+
+@router.post("/documents/{document_id}/reembed")
+async def reembed_document(
+    document_id: UUID,
+    principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE)),
+) -> dict[str, Any]:
+    """Rebuild vectors using the currently configured local embedding model."""
+    try:
+        chunks = await get_document_chunks(
+            owner_id=principal.user_id, document_id=document_id,
+        )
+        if not chunks:
+            raise HTTPException(status_code=404, detail="Document not found")
+        vectors = await embed_texts([row["content"] for row in chunks])
+        if vectors is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Local embedding runtime is unavailable or returned invalid vectors",
+            )
+        updated = await replace_document_embeddings(
+            owner_id=principal.user_id,
+            document_id=document_id,
+            embeddings=vectors,
+            embedding_model=embedding_model_name(),
+        )
+    except HTTPException:
+        raise
+    except (psycopg.Error, DatabaseNotConfigured):
+        raise HTTPException(
+            status_code=503, detail="Knowledge store is temporarily unavailable"
+        ) from None
+    if updated != len(chunks):
+        raise HTTPException(status_code=409, detail="Document changed during re-embedding")
+    return {
+        "document_id": str(document_id),
+        "embedded_chunks": updated,
+        "embedding_model": embedding_model_name(),
+    }
 
 
 async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str, Any]:
