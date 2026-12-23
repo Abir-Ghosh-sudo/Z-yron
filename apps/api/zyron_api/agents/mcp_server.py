@@ -73,7 +73,7 @@ _TOOLS = [
                             "approval_confirmed": {"type": "boolean"}
                         },
                         "required": ["task_id", "connection_id", "objective", "approval_confirmed"],
-                        "additionalProperties": false
+                        "additionalProperties": False
                     }
                 }
             },
