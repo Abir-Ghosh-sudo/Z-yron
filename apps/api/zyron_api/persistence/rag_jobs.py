@@ -46,6 +46,17 @@ async def claim_ingestion_job(*, worker_id: str) -> dict[str, Any] | None:
         async with conn.cursor() as cursor:
             await cursor.execute(
                 """
+                UPDATE knowledge_ingestion_jobs
+                SET status = 'failed', file_bytes = NULL, locked_by = NULL,
+                    locked_at = NULL, error_code = 'WORKER_LEASE_EXHAUSTED',
+                    updated_at = NOW()
+                WHERE status = 'processing'
+                  AND locked_at < NOW() - INTERVAL '5 minutes'
+                  AND attempts >= max_attempts
+                """
+            )
+            await cursor.execute(
+                """
                 WITH candidate AS (
                     SELECT job_id
                     FROM knowledge_ingestion_jobs
