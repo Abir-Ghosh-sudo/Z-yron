@@ -74,7 +74,7 @@ async def compare_identity_access(
     other_allowed = bool(other.get("authorized"))
     # An unauthorized principal receiving the same protected body is a strong signal,
     # but this remains a potential finding until the application policy is independently known.
-    leaked = owner_allowed and other_allowed and _fingerprint(owner.get("body")) == _fingerprint(other.get("body"))
+    leaked = owner_allowed and not other_allowed and _fingerprint(owner.get("body")) == _fingerprint(other.get("body"))
     return AdapterResult(
         adapter="controlled-identity-differential", technique_id=16,
         outcome="potential_cross_identity_exposure" if leaked else "no_differential_exposure_observed",
@@ -161,6 +161,8 @@ async def run_validation_pipeline(
             result = await adapter.validate(context, target)
             valid, reason = verify_evidence(result, expected_adapter=adapter.name,
                                             expected_technique_id=result.technique_id)
+            if result.technique_id not in adapter.technique_ids:
+                valid, reason = False, "adapter_technique_not_declared"
             dynamic.append({"adapter": result.adapter, "technique_id": result.technique_id,
                             "outcome": result.outcome, "confidence": result.confidence,
                             "evidence": dict(result.evidence), "verified": valid,
