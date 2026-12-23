@@ -303,10 +303,9 @@ def create_assessment_plan(
         if isinstance(item, str) and item.strip() and len(item) <= 500
     ))
     tasks = (
-        AssessmentTask("architecture", "planner", "Map components, entry points and trust boundaries.", ("files", "routes", "dependencies")),
-        AssessmentTask("code-review", "code_audit", "Review source indicators and data-flow hints.", ("signals", "data_flow")),
-        AssessmentTask("dependency-review", "supply_chain", "Review supplied dependency manifests and package identifiers.", ("dependencies",)),
-        AssessmentTask("vulnerability-reasoning", "vulnerability_analyst", "Correlate weak signals into testable hypotheses.", ("signals", "trust_boundaries")),
+        AssessmentTask("planning", "planner", "Build a project architecture map and scope-bound assessment plan.", ("scope", "project_metadata")),
+        AssessmentTask("code-intelligence", "code_intelligence", "Map source files, dependencies, routes, trust boundaries and data-flow hints.", ("files", "routes", "dependencies", "trust_boundaries", "data_flow")),
+        AssessmentTask("vulnerability-reasoning", "vulnerability_analyst", "Correlate weak signals into testable vulnerability hypotheses.", ("signals", "trust_boundaries")),
         AssessmentTask("evidence-verification", "evidence_validator", "Independently re-check each hypothesis against source evidence.", ("hypotheses",)),
         AssessmentTask("remediation", "remediation", "Prepare minimal, reviewable remediation guidance.", ("verified_findings",)),
         AssessmentTask("regression", "regression", "Re-run static checks and optional approved test suite after a proposed fix.", ("before", "after")),
