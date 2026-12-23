@@ -236,8 +236,8 @@ def test_patch_artifacts_accept_only_bounded_single_file_diffs_for_supplied_path
         "patches": [{
             "path": "app.py",
             "unified_diff": (
-                "--- a/app.py\\n+++ b/app.py\\n@@ -1 +1 @@\\n"
-                "-query = build_sql(user_input)\\n+query = cursor.execute(SQL, (user_input,))\\n"
+                "--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n"
+                "-query = build_sql(user_input)\n+query = cursor.execute(SQL, (user_input,))\n"
             ),
             "rationale": "Use a parameterized query.",
         }],
@@ -251,11 +251,11 @@ def test_patch_artifacts_accept_only_bounded_single_file_diffs_for_supplied_path
             {
                 "path": "app.py",
                 "unified_diff": (
-                    "--- a/other.py\\n+++ b/other.py\\n@@ -1 +1 @@\\n"
-                    "-old\\n+new\\n"
+                    "--- a/other.py\n+++ b/other.py\n@@ -1 +1 @@\n"
+                    "-old\n+new\n"
                 ),
             },
-            {"path": "app.py", "unified_diff": "--- a/app.py\\n+++ b/app.py\\n@@ -1 +1 @@\\n" + "x" * 70_000},
+            {"path": "app.py", "unified_diff": "--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n" + "x" * 70_000},
         ],
     }, ["app.py"])
     assert [item["status"] for item in rejected] == ["rejected", "rejected", "rejected"]
