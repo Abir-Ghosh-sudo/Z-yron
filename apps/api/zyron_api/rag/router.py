@@ -244,14 +244,15 @@ async def reembed_document(
 
 async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str, Any]:
     await _verify_project(payload.project_id, principal)
+    query_vectors = await embed_texts([payload.query])
+    query_vector = query_vectors[0] if query_vectors else None
     candidates = await retrieve_chunks(
         owner_id=principal.user_id,
         project_id=payload.project_id,
         query=payload.query,
-        limit=10_000,
+        query_vector=query_vector,
+        limit=500,
     )
-    query_vectors = await embed_texts([payload.query])
-    query_vector = query_vectors[0] if query_vectors else None
     ranked: list[dict[str, Any]] = []
     semantic_candidate_count = 0
     for row in candidates:
