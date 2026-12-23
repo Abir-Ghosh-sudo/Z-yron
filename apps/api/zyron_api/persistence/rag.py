@@ -132,3 +132,47 @@ async def knowledge_stats(*, owner_id: str) -> dict[str, int]:
             )
             row = await cursor.fetchone()
             return {key: int(value) for key, value in row.items()}
+
+
+
+async def get_document_chunks(
+    *, owner_id: str, document_id: UUID,
+) -> list[dict[str, Any]]:
+    """Return source chunks only when the parent document belongs to this owner."""
+    query = """
+        SELECT c.chunk_id, c.content
+        FROM knowledge_chunks c
+        JOIN knowledge_documents d ON d.document_id = c.document_id
+        WHERE d.document_id = %s AND d.owner_id = %s
+        ORDER BY c.chunk_index ASC
+    """
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (document_id, owner_id))
+            return [dict(row) for row in await cursor.fetchall()]
+
+
+async def replace_document_embeddings(
+    *, owner_id: str, document_id: UUID, embeddings: list[list[float]],
+    embedding_model: str,
+) -> int:
+    """Replace vectors atomically after all local embeddings have been validated."""
+    chunks = await get_document_chunks(owner_id=owner_id, document_id=document_id)
+    if not chunks or len(chunks) != len(embeddings):
+        return 0
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.executemany(
+                """
+                UPDATE knowledge_chunks c
+                SET embedding = %s::jsonb, embedding_model = %s
+                FROM knowledge_documents d
+                WHERE c.document_id = d.document_id
+                  AND d.owner_id = %s AND d.document_id = %s AND c.chunk_id = %s
+                """,
+                [
+                    (json.dumps(vector), embedding_model, owner_id, document_id, chunk["chunk_id"])
+                    for chunk, vector in zip(chunks, embeddings, strict=True)
+                ],
+            )
+            return len(chunks)
