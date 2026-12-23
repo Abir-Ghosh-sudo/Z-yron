@@ -77,16 +77,21 @@ def _sandbox_argv(resolved: str, command_args: Sequence[str], provider: str) -> 
             args.extend(["--ro-bind", path, path])
     args.extend(["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"])
     args.extend(["--tmpfs", "/home", "--dir", "/home/agent"])
-    config_name = {
-        "claude-code": ".claude",
-        "codex": ".codex",
-        "gemini-cli": ".gemini",
+    credential_files = {
+        "claude-code": (".claude", (".credentials.json", "settings.json")),
+        "codex": (".codex", ("auth.json", "config.toml")),
+        "gemini-cli": (".gemini", ("oauth_creds.json", "settings.json", "google_accounts.json")),
     }.get(provider)
-    if config_name:
-        source = Path.home() / config_name
-        if source.is_dir() and not source.is_symlink():
-            target = f"/home/agent/{config_name}"
-            args.extend(["--dir", target, "--ro-bind", str(source.resolve()), target])
+    if credential_files:
+        directory, filenames = credential_files
+        source_dir = Path.home() / directory
+        target_dir = f"/home/agent/{directory}"
+        args.extend(["--tmpfs", target_dir])
+        for filename in filenames:
+            source = source_dir / filename
+            if source.is_file() and not source.is_symlink():
+                target = f"{target_dir}/{filename}"
+                args.extend(["--ro-bind", str(source.resolve()), target])
     args.extend([
         "--setenv", "HOME", "/home/agent",
         "--setenv", "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
