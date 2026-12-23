@@ -67,7 +67,7 @@ def test_rag_routes_are_registered_and_roles_are_server_authorized() -> None:
     from zyron_api.auth.rbac import Permission, Role, has_permissions
     from zyron_api.main import app
 
-    paths = {route.path for route in app.routes}
+    paths = set(app.openapi()["paths"])
     assert "/api/v1/knowledge/documents" in paths
     assert "/api/v1/knowledge/retrieve" in paths
     assert "/api/v1/knowledge/answer-context" in paths
