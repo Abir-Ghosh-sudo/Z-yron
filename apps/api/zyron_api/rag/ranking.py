@@ -44,7 +44,7 @@ def rank_candidates(
             and row.get("embedding_model") == embedding_model
         )
         semantic = cosine_similarity(query_vector, embedding) if valid_embedding else 0.0
-        if valid_embedding:
+        if semantic > 0:
             semantic_candidate_count += 1
 
         lexical = lexical_score(query, str(row.get("content") or ""))
