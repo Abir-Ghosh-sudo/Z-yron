@@ -24,6 +24,8 @@ def security_coverage_payload() -> dict[str, Any]:
             "static_rule_count": count,
             "static_analysis": "available" if count else "missing",
             "dynamic_validation": "not_implemented",
+            "offline_schema_review": "available" if technique.id in {16, 21, 22, 32, 33, 40} else "not_implemented",
+            "runtime_identity_probe": "adapter_interface_available" if technique.id in {16, 17, 18, 19, 20, 39} else "not_implemented",
             "confirmed_exploitability": False,
             "supported_runtime_modes": [],
         })
@@ -32,12 +34,18 @@ def security_coverage_payload() -> dict[str, Any]:
         "techniques_with_static_rules": sum(1 for item in items if item["static_rule_count"]),
         "techniques_without_static_rules": [item["id"] for item in items if not item["static_rule_count"]],
         "dynamic_validation_available": False,
+        "offline_schema_review_available": True,
+        "runtime_identity_probe_available": True,
+        "polyglot_ast_parser": "optional_tree_sitter_language_pack",
         "findings_are_confirmed": False,
         "techniques": items,
         "limitations": [
             "Static rules identify source-code indicators and may produce false positives or miss context-dependent flaws.",
             "No exploit payloads are executed by source analysis.",
-            "No active DAST validation is currently wired to the 40-technique catalogue.",
+            "OpenAPI, GraphQL, OAuth configuration and JWT metadata review are offline checks, not active DAST.",
+            "Session cookie review and provisioned-identity comparisons are validation primitives; no credentials or test identities are created automatically.",
+            "JavaScript/TypeScript, Java and Go AST parsing requires the optional Tree-sitter language pack; without it parser_unavailable is reported.",
+            "DNS/TLS inspection is a separate single-authorized-host check; subdomain enumeration and cloud account posture are not implemented.",
             "A technique is not dynamically implemented merely because a static rule exists.",
         ],
     }

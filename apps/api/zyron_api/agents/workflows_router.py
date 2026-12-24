@@ -187,22 +187,27 @@ async def execute_workflow(
         details={"task_count": len(tasks), "scope_snapshot_id": payload.scope_snapshot_id},
     )
     state = await OrchestrationEngine(executors).run(plan)
+    succeeded_count = sum(result.status.value == "succeeded" for result in state.results.values())
+    failed_count = sum(result.status.value == "failed" for result in state.results.values())
+    blocked_count = sum(result.status.value == "blocked" for result in state.results.values())
+    workflow_status = ("completed" if failed_count == 0 and blocked_count == 0
+                       else "partial" if succeeded_count else "failed")
     await record_audit_event(
         actor_id=principal.user_id,
         action="agent.workflow.complete",
         resource_type="agent_workflow",
         resource_id=workflow_id,
-        outcome="completed",
+        outcome=workflow_status,
         details={
-            "succeeded": sum(result.status.value == "succeeded" for result in state.results.values()),
-            "failed": sum(result.status.value == "failed" for result in state.results.values()),
-            "blocked": sum(result.status.value == "blocked" for result in state.results.values()),
+            "succeeded": succeeded_count,
+            "failed": failed_count,
+            "blocked": blocked_count,
         },
     )
     return {
         "workflow_id": workflow_id,
         "scope_snapshot_id": payload.scope_snapshot_id,
-        "status": "completed",
+        "status": workflow_status,
         "results": {
             key: {
                 "agent_connection_id": result.agent_id,

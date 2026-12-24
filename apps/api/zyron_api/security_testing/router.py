@@ -1,6 +1,7 @@
 """Owner-isolated source analysis API; performs no remote target testing."""
 from __future__ import annotations
 from datetime import UTC, datetime
+from pydantic import BaseModel, ConfigDict, Field
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from zyron_api.auth.dependencies import Principal, require_permissions
@@ -12,6 +13,10 @@ from zyron_api.security_testing.catalog import catalogue_payload
 from zyron_api.security_testing.coverage import security_coverage_payload
 from zyron_api.security_testing.models import SourceAnalysisRequest, SourceAnalysisResponse
 from zyron_api.security_testing.sast import analyze_source_files
+from zyron_api.security_testing.validators import (
+    review_graphql_document, review_openapi_document, validate_oauth_configuration,
+)
+from zyron_api.security_testing.polyglot_ast import parse_polyglot_ast
 
 router = APIRouter(prefix="/api/v1", tags=["security-analysis"])
 
@@ -84,4 +89,69 @@ async def analyze_project_source_advanced(
     return {"project_id": str(project_id), "files_analyzed": len(payload.files),
             "findings_count": len(findings), "findings": findings,
             "execution": "static-multilanguage-source-only",
-            "note": "Findings are potential source indicators; no runtime exploit validation was performed."}
+            "ast_parses": [parse_polyglot_ast(item.path, item.content) for item in payload.files
+                           if item.path.lower().endswith((".js", ".jsx", ".mjs", ".ts", ".tsx", ".java", ".go"))],
+            "note": "Findings are potential source indicators; optional Tree-sitter parser results are reported separately; no runtime exploit validation was performed."}
+
+
+class SchemaReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    openapi_document: str | None = Field(default=None, max_length=2_000_000)
+    graphql_document: str | None = Field(default=None, max_length=2_000_000)
+    oauth_configuration: dict[str, object] | None = None
+
+
+@router.post("/projects/{project_id}/security-validation/schema-review")
+async def review_project_security_schemas(
+    project_id: UUID,
+    payload: SchemaReviewRequest,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
+) -> dict[str, object]:
+    """Review supplied API/auth schemas offline; never contacts declared API servers."""
+    if not any((payload.openapi_document, payload.graphql_document, payload.oauth_configuration)):
+        raise HTTPException(status_code=422, detail="At least one schema or OAuth configuration is required")
+    try:
+        project = await get_project(project_id=project_id, owner_id=principal.user_id)
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Project persistence is not configured") from None
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project["authorization_status"] != "attested":
+        raise HTTPException(status_code=403, detail="Project authorization must be attested before analysis")
+    expiry = project.get("authorization_valid_until")
+    if expiry is None or expiry <= datetime.now(UTC):
+        raise HTTPException(status_code=403, detail="Project authorization is missing or expired")
+
+    results: dict[str, object] = {}
+    try:
+        if payload.openapi_document is not None:
+            results["openapi"] = review_openapi_document(payload.openapi_document)
+        if payload.graphql_document is not None:
+            results["graphql"] = review_graphql_document(payload.graphql_document)
+        if payload.oauth_configuration is not None:
+            results["oauth"] = {
+                "findings": validate_oauth_configuration(payload.oauth_configuration),
+                "execution": "offline-configuration-review",
+            }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    await record_audit_event(
+        actor_id=principal.user_id,
+        action="project.security_schema_review",
+        resource_type="project",
+        resource_id=str(project_id),
+        outcome="completed",
+        details={"reviewed": sorted(results), "network_requests": 0},
+    )
+    return {
+        "project_id": str(project_id),
+        "results": results,
+        "execution": "offline-schema-and-configuration-review",
+        "network_requests": 0,
+        "limitations": [
+            "Schema review does not prove runtime authorization or exploitability.",
+            "IDOR and privilege-boundary validation requires two or more provisioned test identities and an explicit expected access policy.",
+            "OAuth issuer metadata and token signatures are not fetched or verified by this endpoint.",
+        ],
+    }
