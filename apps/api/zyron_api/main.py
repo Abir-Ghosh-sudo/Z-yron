@@ -26,6 +26,7 @@ from zyron_api.persistence.db_pool import close_pool, open_pool
 from zyron_api.persistence.postgres import DatabaseNotConfigured, check_database
 from zyron_api.projects.router import router as projects_router
 from zyron_api.rag.router import router as rag_router
+from zyron_api.vuln_intel.router import router as vuln_intel_router
 from zyron_api.providers.health import router as provider_health_router
 from zyron_api.scans.evidence_router import router as scan_evidence_router
 from zyron_api.scans.advanced_router import router as advanced_assessment_router
@@ -150,6 +151,7 @@ app.include_router(security_testing_router)
 app.include_router(ai_security_router)
 app.include_router(findings_router)
 app.include_router(rag_router)
+app.include_router(vuln_intel_router)
 
 
 @app.get("/health", tags=["system"])
