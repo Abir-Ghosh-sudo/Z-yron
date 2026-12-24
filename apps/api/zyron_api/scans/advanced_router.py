@@ -29,6 +29,7 @@ from zyron_api.security_testing.advanced_validators import (
     Observation,
     ValidationInputError,
     independently_verify,
+    TECHNIQUES as ADAPTER_TECHNIQUE_IDS,
 )
 from zyron_api.security_testing.catalog import TECHNIQUE_BY_ID
 
@@ -120,7 +121,7 @@ async def submit_advanced_observation(
 
     technique = TECHNIQUE_BY_ID.get(payload.technique_id)
     adapter = next(
-        (name for name, item in ADAPTERS.items() if item.technique_id == payload.technique_id),
+        (name for name, item in ADAPTERS.items() if ADAPTER_TECHNIQUE_IDS[item.technique] == payload.technique_id),
         None,
     )
     if technique is None or adapter is None:
