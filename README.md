@@ -40,7 +40,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Compose starts PostgreSQL and Redis, runs the checksum-verified SQL migrations, starts the API, and starts a dedicated RAG ingestion worker by default. Uploaded knowledge documents are parsed and indexed asynchronously; the API returns a job ID that can be polled at `/api/v1/knowledge/jobs/{job_id}`. Use a URL-safe database password (for example, a randomly generated hexadecimal value) so the Compose-generated connection URI is parsed correctly. The separate scan/outbox worker remains opt-in: start it with `docker compose --profile worker up --build` when you are ready to process authorized scan jobs.
+Compose starts PostgreSQL and Redis, runs the checksum-verified SQL migrations, starts the API, and starts both the RAG ingestion worker and scan/outbox worker by default. Uploaded knowledge documents are parsed and indexed asynchronously; the API returns a job ID that can be polled at `/api/v1/knowledge/jobs/{job_id}`. Authorized scan jobs are processed by the default worker. The isolated sandbox worker is deliberately opt-in and requires its dedicated mTLS certificates; enable it with `docker compose --profile sandbox up --build` only after configuring `ZYRON_SANDBOX_TLS_DIR`. Use a URL-safe database password (for example, a randomly generated hexadecimal value) so the Compose-generated connection URI is parsed correctly.
 
 The API liveness endpoint is `http://localhost:8000/health`; dependency readiness is reported by `http://localhost:8000/ready`. Docker Compose waits for healthy PostgreSQL and Redis services before starting the API. The web application is scaffolded under `apps/web`.
 
