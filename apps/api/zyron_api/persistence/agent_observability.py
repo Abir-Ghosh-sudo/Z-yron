@@ -17,6 +17,7 @@ async def append_owner_task_event(
         raise ValueError("Task event exceeds its size limit")
     async with connection() as conn:
         async with conn.cursor() as cursor:
+            await cursor.execute("DELETE FROM agent_task_events WHERE created_at < NOW() - INTERVAL '90 days'")
             await cursor.execute(
                 """
                 INSERT INTO agent_task_events
@@ -41,6 +42,7 @@ async def append_agent_task_event(
         raise ValueError("Task event exceeds its size limit")
     async with connection() as conn:
         async with conn.cursor() as cursor:
+            await cursor.execute("DELETE FROM agent_task_events WHERE created_at < NOW() - INTERVAL '90 days'")
             await cursor.execute(
                 """
                 INSERT INTO agent_task_events
