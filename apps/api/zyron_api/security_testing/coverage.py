@@ -50,6 +50,7 @@ def security_coverage_payload() -> dict[str, Any]:
             "Session cookie review and provisioned-identity comparisons are validation primitives; no credentials or test identities are created automatically.",
             "JavaScript/TypeScript, Java and Go AST parsing requires the optional Tree-sitter language pack; without it parser_unavailable is reported.",
             "DNS/TLS inspection is a separate single-authorized-host check; subdomain enumeration and cloud account posture are not implemented.",
-            "Only CORS response-header indicators and information-disclosure header indicators have a passive runtime adapter; this is not full DAST.\n            "A technique is not dynamically implemented merely because a static rule exists.",
+            "Only CORS response-header indicators and information-disclosure header indicators have a passive runtime adapter; this is not full DAST.",
+            "A technique is not dynamically implemented merely because a static rule exists.",
         ],
     }
