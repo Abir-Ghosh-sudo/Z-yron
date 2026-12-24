@@ -10,7 +10,6 @@ from zyron_api.persistence.cwe_catalog import get_cwe_catalog_state, search_cwe_
 from zyron_api.vuln_intel.cwe_sync import sync_cwe_catalog
 from zyron_api.vuln_intel.freshness import feed_health
 from zyron_api.vuln_intel.curated import get_curated_remediation
-from zyron_api.vuln_intel.curated import get_curated_remediation
 from zyron_api.vuln_intel.osv import query_osv_batch
 from zyron_api.vuln_intel.sync import sync_cisa_kev, sync_nvd
 from zyron_api.vuln_intel.versioning import package_is_affected
@@ -73,4 +72,8 @@ async def finding_context(payload: FindingContextRequest, _principal: Principal 
     if payload.package and payload.version:
         for record in records:
             record["version_match"] = any(package_is_affected(ecosystem=str(item.get("ecosystem","")), package_name=payload.package or "", installed_version=payload.version or "", affected_packages=[item]) for item in record.get("affected", []))
-    return {"advisories": records, "count": len(records), "note": "Retrieved advisories are contextual evidence, not independently verified findings."}
+    curated = get_curated_remediation(payload.cwes)
+    weakness_definitions = []
+    for cwe_id in payload.cwes[:20]:
+        weakness_definitions.extend(await search_cwe_weaknesses(cwe_id=cwe_id, limit=1))
+    return {"advisories": records, "cwe_definitions": weakness_definitions, "curated_remediation": curated, "count": len(records), "note": "Retrieved advisories and CWE guidance are contextual evidence only, not independently verified findings."}
