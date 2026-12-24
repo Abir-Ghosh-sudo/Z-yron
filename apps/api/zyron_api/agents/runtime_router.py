@@ -27,6 +27,7 @@ from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.findings import record_pipeline_finding
 from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
 from zyron_api.persistence.scans import get_scan
+from zyron_api.persistence.vuln_intel import retrieve_finding_knowledge
 from zyron_api.policy.scope import ScopeError, enforce_scope
 
 router = APIRouter(prefix="/api/v1/agent-hub", tags=["agent-execution"])
@@ -134,11 +135,23 @@ async def _ingest_agent_finding_proposals(
         try:
             proposal = AgentFindingProposal.model_validate(raw)
             enforce_scope(proposal.target, snapshot)
+            cwes = re.findall(r"CWE-[0-9]{1,6}", proposal.category.upper() + " " + proposal.title.upper())
+            knowledge = await retrieve_finding_knowledge(
+                query=f"{proposal.title} {proposal.category}", cwes=cwes, limit=3,
+            )
+            evidence = dict(proposal.evidence)
+            if knowledge:
+                evidence["related_advisories"] = [
+                    {"id": item["canonical_id"], "source": item["source"],
+                     "title": item["title"], "severity": item["severity"],
+                     "references": item["reference_urls"][:5]}
+                    for item in knowledge
+                ]
             inserted = await record_pipeline_finding(
                 scan_id=scan_id, agent_id=str(task["agent_connection_id"]),
                 category=proposal.category, severity=proposal.severity,
                 confidence=0.5, status="potential", title=proposal.title,
-                target=proposal.target, evidence=proposal.evidence,
+                target=proposal.target, evidence=evidence,
                 remediation=proposal.remediation,
             )
             accepted += int(inserted)
