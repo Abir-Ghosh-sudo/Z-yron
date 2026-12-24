@@ -37,6 +37,11 @@ from zyron_api.security_testing.catalog import TECHNIQUE_BY_ID
 router = APIRouter(prefix="/api/v1/scans", tags=["advanced-assessment"])
 
 
+def _new_workflow_id(scan_id: UUID, technique_id: int) -> str:
+    """Allocate an execution identity before any workflow task can run."""
+    return f"{scan_id}:{technique_id}:{uuid4().hex}"
+
+
 class ObservationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     adapter: str = Field(min_length=2, max_length=100)
@@ -211,7 +216,7 @@ async def submit_advanced_observation(
         "agent:rag-remediation": remediation_executor,
     })
     workflow = await engine.run(WorkflowPlan(
-        workflow_id=f"{scan_id}:{payload.technique_id}:{uuid4().hex}",
+        workflow_id=_new_workflow_id(scan_id, payload.technique_id),
         owner_id=principal.user_id, scope_snapshot_id=scope_id,
         tasks=tasks, max_concurrency=1, allow_partial_results=False,
     ))
