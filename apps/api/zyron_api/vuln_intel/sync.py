@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 from datetime import UTC, datetime, timedelta
 from zyron_api.persistence.vuln_intel import list_feed_state, record_feed_result, upsert_advisories
 from zyron_api.vuln_intel.schemas import AdvisoryRecord
