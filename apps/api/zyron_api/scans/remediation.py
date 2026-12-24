@@ -59,3 +59,47 @@ _GUIDANCE: dict[int, Remediation] = {
 def remediation_for(technique_id: int) -> Remediation | None:
     """Return deterministic baseline guidance; callers may enrich it with cited RAG."""
     return _GUIDANCE.get(technique_id)
+
+
+
+async def remediation_with_rag(*, owner_id: str, technique_id: int) -> dict[str, object] | None:
+    """Enrich deterministic remediation with owner-scoped, ranked RAG citations.
+
+    RAG passages are returned as references only; they are untrusted context and never
+    executed or allowed to override the deterministic remediation baseline.
+    """
+    from zyron_api.rag.engine import embed_texts, embedding_model_name
+    from zyron_api.rag.ranking import rank_candidates
+    from zyron_api.persistence.rag import retrieve_chunks
+
+    base = remediation_for(technique_id)
+    if base is None:
+        return None
+    references: list[dict[str, object]] = []
+    try:
+        vectors = await embed_texts([base.references_query])
+        candidates = await retrieve_chunks(
+            owner_id=owner_id, project_id=None, query=base.references_query,
+            limit=12, query_vector=vectors[0] if vectors else None,
+        )
+        ranked, _ = rank_candidates(
+            candidates, query=base.references_query,
+            query_vector=vectors[0] if vectors else None,
+            embedding_model=embedding_model_name(),
+        )
+        references = [
+            {"chunk_id": item["chunk_id"], "title": item["title"],
+             "score": item["score"], "excerpt": item["excerpt"][:800]}
+            for item in ranked[:3]
+        ]
+    except Exception:
+        # Knowledge retrieval is an enrichment layer. The safe deterministic
+        # recommendation remains available when the RAG store is offline.
+        references = []
+    return {
+        "title": base.title,
+        "recommendation": base.recommendation,
+        "verification": base.verification,
+        "knowledge_references": references,
+        "rag_mode": "hybrid_retrieval" if references else "deterministic_fallback",
+    }
