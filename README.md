@@ -58,7 +58,7 @@ uv run pytest
 
 ## Vulnerability intelligence
 
-The API includes a source-provenanced vulnerability knowledge base with NVD CVE and CISA KEV scheduled ingestion, OSV package queries, CWE mappings, affected-version matching, remediation graph edges and feed freshness reporting. See the [vulnerability intelligence guide](docs/architecture/vulnerability-intelligence.md) for API routes, operational setup and known matching limitations. Apply the forward-only SQL migrations before starting API and worker processes.
+The API includes a source-provenanced vulnerability knowledge base with NVD CVE and CISA KEV scheduled ingestion, OSV package queries, weekly MITRE CWE catalog refresh, affected-version matching, remediation graph edges and feed freshness reporting. See the [vulnerability intelligence guide](docs/architecture/vulnerability-intelligence.md) for API routes, operational setup and known matching limitations. Apply the forward-only SQL migrations before starting API and worker processes.
 
 ## Model providers
 
