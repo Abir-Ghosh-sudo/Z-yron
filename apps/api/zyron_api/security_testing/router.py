@@ -20,6 +20,10 @@ from zyron_api.security_testing.validators import (
 from zyron_api.security_testing.identity_checks import review_session_cookie
 from zyron_api.security_testing.network_checks import inspect_authorized_transport
 from zyron_api.security_testing.polyglot_ast import parse_polyglot_ast
+from zyron_api.security_testing.runtime_validators import (
+    analyze_graphql_query_complexity, review_oidc_discovery,
+    validate_oauth_callback, verify_jwt_with_jwks,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["security-analysis"])
 
@@ -97,6 +101,18 @@ async def analyze_project_source_advanced(
             "note": "Findings are potential source indicators; optional Tree-sitter parser results are reported separately; no runtime exploit validation was performed."}
 
 
+class OAuthCallbackFixture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_state: str = Field(min_length=16, max_length=512)
+    returned_state: str | None = Field(default=None, max_length=512)
+    expected_issuer: str | None = Field(default=None, max_length=2048)
+    returned_issuer: str | None = Field(default=None, max_length=2048)
+    expected_nonce: str | None = Field(default=None, max_length=512)
+    returned_nonce: str | None = Field(default=None, max_length=512)
+    authorization_code: str | None = Field(default=None, max_length=4096)
+    error: str | None = Field(default=None, max_length=256)
+
+
 class SchemaReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     openapi_document: str | None = Field(default=None, max_length=2_000_000)
@@ -104,6 +120,13 @@ class SchemaReviewRequest(BaseModel):
     oauth_configuration: dict[str, object] | None = None
     session_cookie_header: str | None = Field(default=None, max_length=8192)
     jwt_sample_token: str | None = Field(default=None, max_length=16384)
+    jwt_jwks_document: str | None = Field(default=None, max_length=512000)
+    expected_jwt_issuer: str | None = Field(default=None, max_length=2048)
+    expected_jwt_audience: str | None = Field(default=None, max_length=512)
+    oidc_discovery_document: str | None = Field(default=None, max_length=512000)
+    expected_oidc_issuer: str | None = Field(default=None, max_length=2048)
+    graphql_query: str | None = Field(default=None, max_length=256000)
+    oauth_callback: OAuthCallbackFixture | None = None
 
 
 @router.post("/projects/{project_id}/security-validation/schema-review")
@@ -114,7 +137,8 @@ async def review_project_security_schemas(
 ) -> dict[str, object]:
     """Review supplied API/auth schemas offline; never contacts declared API servers."""
     if not any((payload.openapi_document, payload.graphql_document, payload.oauth_configuration,
-                payload.session_cookie_header, payload.jwt_sample_token)):
+                payload.session_cookie_header, payload.jwt_sample_token, payload.jwt_jwks_document,
+                payload.oidc_discovery_document, payload.graphql_query, payload.oauth_callback)):
         raise HTTPException(status_code=422, detail="At least one schema or OAuth configuration is required")
     try:
         project = await get_project(project_id=project_id, owner_id=principal.user_id)
@@ -143,7 +167,25 @@ async def review_project_security_schemas(
             results["session"] = {"findings": review_session_cookie(payload.session_cookie_header),
                                   "execution": "offline-cookie-attribute-review"}
         if payload.jwt_sample_token is not None:
-            results["jwt"] = decode_jwt_unverified(payload.jwt_sample_token)
+            if payload.jwt_jwks_document is not None:
+                if not payload.expected_jwt_issuer or not payload.expected_jwt_audience:
+                    raise ValueError("Expected JWT issuer and audience are required with JWKS verification")
+                results["jwt"] = verify_jwt_with_jwks(
+                    payload.jwt_sample_token, payload.jwt_jwks_document,
+                    issuer=payload.expected_jwt_issuer, audience=payload.expected_jwt_audience)
+            else:
+                results["jwt"] = decode_jwt_unverified(payload.jwt_sample_token)
+        elif payload.jwt_jwks_document is not None:
+            raise ValueError("A JWT sample token is required for JWKS verification")
+        if payload.oidc_discovery_document is not None:
+            if not payload.expected_oidc_issuer:
+                raise ValueError("Expected OIDC issuer is required for discovery review")
+            results["oidc_discovery"] = review_oidc_discovery(
+                payload.oidc_discovery_document, expected_issuer=payload.expected_oidc_issuer)
+        if payload.graphql_query is not None:
+            results["graphql_query_complexity"] = analyze_graphql_query_complexity(payload.graphql_query)
+        if payload.oauth_callback is not None:
+            results["oauth_callback"] = validate_oauth_callback(**payload.oauth_callback.model_dump())
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
@@ -163,7 +205,9 @@ async def review_project_security_schemas(
         "limitations": [
             "Schema review does not prove runtime authorization or exploitability.",
             "IDOR and privilege-boundary validation requires two or more provisioned test identities and an explicit expected access policy.",
-            "OAuth issuer metadata and JWT signatures are not fetched or verified by this endpoint; JWT metadata is untrusted and must never be used for authentication.",
+            "JWKS signature verification uses the caller-supplied trusted key set; token-controlled jku/x5u URLs are never fetched. ID-token nonce validation and live code exchange remain separate.",
+            "OIDC discovery review consumes a supplied fixture and makes no discovery request.",
+            "GraphQL query complexity is a conservative static shape estimate; fragments are marked inconclusive.",
             "Do not submit live production session cookies or bearer tokens; use synthetic test samples.",
         ],
     }
