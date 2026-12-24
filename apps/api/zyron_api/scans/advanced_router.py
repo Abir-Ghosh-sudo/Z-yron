@@ -206,7 +206,6 @@ async def submit_advanced_observation(
     if any(result.status != TaskStatus.SUCCEEDED for result in workflow.results.values()):
         raise HTTPException(status_code=502, detail="Advanced validation workflow failed")
 
-    verifier_output = workflow.results["independent-verification"].output
     remediation = workflow.results["rag-remediation"].output
     # Client-supplied adapter labels are not authenticated collector identities.
     # Preserve the second observation as lineage, but never auto-confirm it here.
