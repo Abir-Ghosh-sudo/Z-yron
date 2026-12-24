@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.vuln_intel import graph_for_advisory, list_advisories, list_feed_state, retrieve_finding_knowledge, record_feed_result, upsert_advisories
+from zyron_api.persistence.cwe_catalog import get_cwe_catalog_state, search_cwe_weaknesses
+from zyron_api.vuln_intel.cwe_sync import sync_cwe_catalog
 from zyron_api.vuln_intel.freshness import feed_health
 from zyron_api.vuln_intel.curated import get_curated_remediation
 from zyron_api.vuln_intel.curated import get_curated_remediation
@@ -35,7 +37,17 @@ async def advisory_graph(advisory_id: str, _principal: Principal = Depends(requi
     return await graph_for_advisory(advisory_id)
 @router.get("/freshness")
 async def freshness(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
-    return feed_health(await list_feed_state())
+    return {"feeds": feed_health(await list_feed_state()), "cwe_catalog": await get_cwe_catalog_state()}
+
+@router.get("/weaknesses")
+async def weaknesses(query: str | None = None, cwe_id: str | None = None, limit: int = 50, _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
+    if limit < 1 or limit > 100: raise HTTPException(422, "limit must be 1..100")
+    return {"weaknesses": await search_cwe_weaknesses(query=query, cwe_id=cwe_id, limit=limit)}
+
+@router.post("/sync/cwe")
+async def trigger_cwe_sync(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
+    try: return await sync_cwe_catalog()
+    except Exception: raise HTTPException(503, "MITRE CWE catalog synchronization failed") from None
 @router.post("/sync/nvd")
 async def trigger_nvd_sync(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
     try: return await sync_nvd(max_pages=2)
