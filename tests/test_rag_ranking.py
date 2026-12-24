@@ -94,3 +94,19 @@ def test_cited_prompt_rejects_unreasonable_context_budgets() -> None:
         build_cited_prompt("query", [], max_context_chars=100)
     with pytest.raises(ValueError):
         build_cited_prompt("query", [], max_context_chars=16_001)
+
+
+def test_zero_norm_embeddings_do_not_disable_lexical_fallback():
+    rows = [
+        _row("zero-vector", "SQL injection prevention", embedding=[0.0, 0.0], model="v1"),
+        _row("lexical", "SQL injection parameterized statements", fts=0.2),
+    ]
+    ranked, semantic_count = rank_candidates(
+        rows,
+        query="SQL injection parameterized statements",
+        query_vector=[0.0, 0.0],
+        embedding_model="v1",
+    )
+    assert semantic_count == 0
+    assert all(item["semantic_score"] == 0 for item in ranked)
+    assert ranked[0]["chunk_id"] == "lexical"
