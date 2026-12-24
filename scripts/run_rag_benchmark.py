@@ -39,7 +39,7 @@ for case in DATASET["queries"]:
     top = ranked[:5]
     # RRF scores are ranking signals, not probabilities. Drop weak tail matches
     # relative to the best candidate so citations stay focused on evidence.
-    cutoff = top[0]["score"] * 0.70 if top else 0.0
+    cutoff = top[0]["score"] * 0.90 if top else 0.0
     retrieved = [item["chunk_id"] for item in top if item["score"] >= cutoff]
     retrievals[case["id"]] = retrieved
     citations[case["id"]] = retrieved
