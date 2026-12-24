@@ -11,6 +11,7 @@ from zyron_api.persistence.outbox_dispatcher import run_outbox_dispatcher
 from zyron_api.scans.executor import execute_scan
 from zyron_api.worker import run_worker
 from zyron_api.vuln_intel.sync import run_vulnerability_intelligence_worker
+from zyron_api.vuln_intel.cwe_sync import run_cwe_catalog_worker
 
 
 async def main() -> None:
@@ -22,6 +23,7 @@ async def main() -> None:
             tasks.create_task(run_worker(worker_id=worker_id, executor=execute_scan))
             tasks.create_task(run_outbox_dispatcher())
             tasks.create_task(run_vulnerability_intelligence_worker())
+            tasks.create_task(run_cwe_catalog_worker())
     finally:
         await close_pool()
 
