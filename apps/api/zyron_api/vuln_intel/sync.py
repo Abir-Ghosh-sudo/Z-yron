@@ -1,27 +1,38 @@
 """Bounded scheduled ingestion for NVD CVEs and CISA KEV."""
 from __future__ import annotations
-import asyncio, hashlib, json, logging
+import asyncio
+import hashlib
+import json
+import logging
 from datetime import UTC, datetime, timedelta
 from zyron_api.persistence.vuln_intel import list_feed_state, record_feed_result, upsert_advisories
 from zyron_api.vuln_intel.schemas import AdvisoryRecord
 from zyron_api.vuln_intel.sources import fetch_cisa_kev, fetch_nvd_page, normalize_nvd
 logger = logging.getLogger(__name__)
 async def sync_nvd(*, max_pages: int = 10) -> dict[str, int]:
-    if not 1 <= max_pages <= 20: raise ValueError("max_pages must be between 1 and 20")
+    if not 1 <= max_pages <= 20:
+        raise ValueError("max_pages must be between 1 and 20")
     state = {row["source"]: row for row in await list_feed_state()}.get("nvd", {})
     cursor = state.get("last_modified_cursor") or datetime.now(UTC) - timedelta(days=30)
-    start = 0; seen = 0; saved = 0; newest = cursor; total_results = 0
+    start = 0
+    seen = 0
+    saved = 0
+    newest = cursor
+    total_results = 0
     try:
         for _ in range(max_pages):
             payload = await fetch_nvd_page(start_index=start, results_per_page=2000, modified_since=cursor)
-            items = payload["vulnerabilities"]; seen += len(items)
+            items = payload["vulnerabilities"]
+            seen += len(items)
             records = [record for item in items if isinstance(item, dict) and (record := normalize_nvd(item)) is not None]
             saved += await upsert_advisories(records)
             for record in records:
-                if record.modified_at and record.modified_at > newest: newest = record.modified_at
+                if record.modified_at and record.modified_at > newest:
+                    newest = record.modified_at
             start += len(items)
             total_results = int(payload.get("totalResults", start))
-            if not items or start >= total_results: break
+            if not items or start >= total_results:
+                break
             await asyncio.sleep(0.7 if os.getenv("NVD_API_KEY", "").strip() else 6.1)
         if start < total_results:
             raise RuntimeError("NVD_PAGE_BUDGET_EXCEEDED")
@@ -32,19 +43,29 @@ async def sync_nvd(*, max_pages: int = 10) -> dict[str, int]:
         await record_feed_result(source="nvd", seen=seen, upserted=saved, error_code="NVD_SYNC_FAILED")
         raise
 async def sync_cisa_kev() -> dict[str, int]:
-    payload = await fetch_cisa_kev(); items = payload["vulnerabilities"]; records = []
+    payload = await fetch_cisa_kev()
+    items = payload["vulnerabilities"]
+    records = []
     for item in items[:20000]:
-        if not isinstance(item, dict) or not isinstance(item.get("cveID"), str): continue
-        cve = item["cveID"].upper(); raw = json.dumps(item, sort_keys=True, separators=(",", ":"))
+        if not isinstance(item, dict) or not isinstance(item.get("cveID"), str):
+            continue
+        cve = item["cveID"].upper()
+        raw = json.dumps(item, sort_keys=True, separators=(",", ":"))
         reference = f"https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext={cve}"
         records.append(AdvisoryRecord(advisory_id=cve, source="cisa_kev", aliases=[], title=f"{cve}: {str(item.get('vulnerabilityName') or 'Known exploited vulnerability')[:450]}", summary=str(item.get("shortDescription") or "")[:12000], details=f"Known Exploited Vulnerabilities catalog entry. Vendor: {item.get('vendorProject','unknown')}; product: {item.get('product','unknown')}; required action: {item.get('requiredAction','')}", severity="high", cwes=[], affected=[{"ecosystem":"cpe","name":f"{item.get('vendorProject','unknown')}:{item.get('product','unknown')}","ranges":[],"versions":[],"fixed_versions":[]}], references=[reference], raw_digest=hashlib.sha256(raw.encode()).hexdigest()))
-    saved = await upsert_advisories(records); await record_feed_result(source="cisa_kev", seen=len(items), upserted=saved)
+    saved = await upsert_advisories(records)
+    await record_feed_result(source="cisa_kev", seen=len(items), upserted=saved)
     return {"records_seen": len(items), "records_upserted": saved}
 async def run_vulnerability_intelligence_worker(*, interval_seconds: int = 21600) -> None:
-    if not 300 <= interval_seconds <= 86400: raise ValueError("interval_seconds must be between 300 and 86400")
+    if not 300 <= interval_seconds <= 86400:
+        raise ValueError("interval_seconds must be between 300 and 86400")
     while True:
-        try: await sync_nvd()
-        except Exception: logger.warning("NVD sync will retry on next interval")
-        try: await sync_cisa_kev()
-        except Exception: logger.exception("CISA KEV sync will retry on next interval")
+        try:
+            await sync_nvd()
+        except Exception:
+            logger.warning("NVD sync will retry on next interval")
+        try:
+            await sync_cisa_kev()
+        except Exception:
+            logger.exception("CISA KEV sync will retry on next interval")
         await asyncio.sleep(interval_seconds)
