@@ -67,6 +67,12 @@ def package_is_affected(*, ecosystem: str, package_name: str, installed_version:
     for package in affected_packages:
         if str(package.get("ecosystem", "")).casefold() != eco or str(package.get("name", "")).casefold() != name:
             continue
+        versions = package.get("versions", [])
+        if isinstance(versions, list) and any(
+            isinstance(candidate, str) and candidate.casefold() == installed_version.strip().casefold()
+            for candidate in versions
+        ):
+            return True
         ranges = package.get("ranges", [])
         if not isinstance(ranges, list):
             continue
