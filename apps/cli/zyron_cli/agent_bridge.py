@@ -248,7 +248,7 @@ async def _probe_provider(provider: str, executable: str | None, require_sandbox
                     ),
                 }
             },
-            start_new_session=True,
+            **_process_group_options(),
         )
         assert process.stdout is not None and process.stderr is not None
         out_task = asyncio.create_task(_read_bounded(process.stdout, process))
