@@ -58,6 +58,7 @@ TECHNIQUES: tuple[Technique, ...] = (
     Technique(38, "Business Logic Vulnerability", "Application Logic", ("sast", "api", "manual"), "planned"),
     Technique(39, "Privilege Escalation", "Access Control", ("sast", "api", "staging"), "planned"),
     Technique(40, "Information Disclosure", "Other", ("sast", "dast", "passive"), "implemented"),
+    Technique(41, "DNS Rebinding", "Infrastructure", ("passive", "staging"), "planned"),
 )
 
 TECHNIQUE_BY_ID = {item.id: item for item in TECHNIQUES}
