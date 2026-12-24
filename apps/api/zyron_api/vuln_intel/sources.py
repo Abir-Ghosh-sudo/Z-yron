@@ -85,13 +85,25 @@ def normalize_nvd(item: dict[str, Any]) -> AdvisoryRecord | None:
     metrics = cve.get("metrics", {})
     for key in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
         entries = metrics.get(key, []) if isinstance(metrics, dict) else []
-        if entries:
-            metric = entries[0] if isinstance(entries, list) and entries and isinstance(entries[0], dict) else {}
-            cvss_data = metric.get("cvssData", {})
-            score = cvss_data.get("baseScore") if isinstance(cvss_data, dict) else None
-            if isinstance(score, (int, float)):
-                break
-            score = None
+        if not isinstance(entries, list):
+            continue
+        candidates = []
+        for index, metric in enumerate(entries):
+            if not isinstance(metric, dict):
+                continue
+            cvss_data = metric.get("cvssData")
+            candidate = cvss_data.get("baseScore") if isinstance(cvss_data, dict) else None
+            if isinstance(candidate, bool) or not isinstance(candidate, (int, float)):
+                continue
+            if not 0 <= candidate <= 10:
+                continue
+            source = str(metric.get("source", "")).casefold()
+            metric_type = str(metric.get("type", "")).casefold()
+            priority = (0 if source == "nvd@nist.gov" else 1, 0 if metric_type == "primary" else 1, index)
+            candidates.append((priority, float(candidate)))
+        if candidates:
+            score = min(candidates, key=lambda item: item[0])[1]
+            break
     severity = "unknown"
     if score is not None:
         severity = "critical" if score >= 9 else "high" if score >= 7 else "medium" if score >= 4 else "low" if score > 0 else "none"
