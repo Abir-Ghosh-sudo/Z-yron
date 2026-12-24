@@ -4,11 +4,11 @@ from zyron_api.security_testing.catalog import TECHNIQUES, catalogue_payload
 from zyron_api.security_testing.models import SourceAnalysisRequest
 from zyron_api.security_testing.sast import analyze_source_files
 
-def test_catalogue_has_exactly_40_unique_techniques() -> None:
-    assert len(TECHNIQUES) == 40
-    assert [item.id for item in TECHNIQUES] == list(range(1, 41))
-    assert len({item.name for item in TECHNIQUES}) == 40
-    assert len(catalogue_payload()) == 40
+def test_catalogue_has_41_unique_techniques() -> None:
+    assert len(TECHNIQUES) == 41
+    assert [item.id for item in TECHNIQUES] == list(range(1, 42))
+    assert len({item.name for item in TECHNIQUES}) == 41
+    assert len(catalogue_payload()) == 41
 
 def test_catalogue_does_not_claim_full_dynamic_coverage() -> None:
     items = {item["id"]: item for item in catalogue_payload()}
@@ -73,9 +73,9 @@ def test_coverage_report_does_not_claim_dynamic_validation() -> None:
     from zyron_api.security_testing.coverage import security_coverage_payload
 
     report = security_coverage_payload()
-    assert report["technique_count"] == 40
+    assert report["technique_count"] == 41
     assert report["techniques_with_static_rules"] == 40
-    assert report["techniques_without_static_rules"] == []
-    assert report["dynamic_validation_available"] is False
+    assert report["techniques_without_static_rules"] == [41]
+    assert report["dynamic_validation_available"] is True\n    assert report["full_dast_available"] is False\n    assert report["operational_passive_technique_ids"] == [23, 40]
     assert all(item["dynamic_validation"] == "not_implemented"
                for item in report["techniques"])
