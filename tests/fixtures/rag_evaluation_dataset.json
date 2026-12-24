@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "Small deterministic security-knowledge retrieval benchmark. Chunk IDs are stable fixture identifiers, not production database IDs.",
+  "queries": [
+    {"id": "sqli-parameterization", "query": "How do prepared statements prevent SQL injection?", "relevant_chunk_ids": ["sqli-prepared-statements", "sqli-parameter-binding"]},
+    {"id": "xss-output-encoding", "query": "How should applications prevent reflected and stored XSS?", "relevant_chunk_ids": ["xss-contextual-encoding", "xss-csp-defense"]},
+    {"id": "ssrf-egress", "query": "What controls reduce SSRF against internal services?", "relevant_chunk_ids": ["ssrf-egress-filtering", "ssrf-address-validation"]},
+    {"id": "csrf-tokens", "query": "How do CSRF tokens and SameSite cookies protect state changes?", "relevant_chunk_ids": ["csrf-token-validation", "csrf-samesite-cookies"]},
+    {"id": "idor-authorization", "query": "How should an API prevent IDOR and enforce object ownership?", "relevant_chunk_ids": ["idor-object-authorization", "idor-tenant-boundaries"]},
+    {"id": "jwt-validation", "query": "Which JWT validation checks are required?", "relevant_chunk_ids": ["jwt-algorithm-allowlist", "jwt-issuer-audience-expiry"]},
+    {"id": "xxe-parser", "query": "How can XML parsers be hardened against XXE?", "relevant_chunk_ids": ["xxe-disable-entities", "xxe-restrict-dtd"]},
+    {"id": "path-traversal", "query": "How can file access prevent directory traversal?", "relevant_chunk_ids": ["path-canonicalization", "path-allowlisted-storage"]},
+    {"id": "cors-origins", "query": "What is a safe CORS policy for credentialed browser requests?", "relevant_chunk_ids": ["cors-explicit-origins", "cors-credentials-policy"]},
+    {"id": "rate-limiting", "query": "How should authentication endpoints be rate limited?", "relevant_chunk_ids": ["rate-limit-account-and-ip", "rate-limit-backoff"]},
+    {"id": "secrets-storage", "query": "How should application secrets be stored and rotated?", "relevant_chunk_ids": ["secrets-manager-storage", "secrets-rotation-audit"]},
+    {"id": "ssrf-dns-rebinding", "query": "Why must SSRF defenses validate DNS results and redirects?", "relevant_chunk_ids": ["ssrf-dns-rebinding", "ssrf-redirect-revalidation"]}
+  ]
+}
