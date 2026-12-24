@@ -40,7 +40,7 @@ TECHNIQUES: tuple[Technique, ...] = (
     Technique(20, "Session Fixation", "Authentication Security", ("sast", "dast"), "planned"),
     Technique(21, "JWT Attacks", "Authentication Security", ("sast", "api"), "implemented"),
     Technique(22, "OAuth Misconfiguration", "Authentication Security", ("sast", "api"), "planned"),
-    Technique(23, "CORS Misconfiguration", "Script & Browser Security", ("sast", "dast"), "implemented"),
+    Technique(23, "CORS Misconfiguration", "Script & Browser Security", ("sast", "dast", "passive"), "implemented"),
     Technique(24, "Clickjacking", "Script & Browser Security", ("sast", "dast"), "planned"),
     Technique(25, "Open Redirect", "Other", ("sast", "dast"), "implemented"),
     Technique(26, "Host Header Injection", "HTTP Security", ("sast", "dast"), "planned"),
