@@ -78,6 +78,9 @@ jobs:
       - name: Verify migration checksums
         run: uv run --frozen python -m zyron_api.persistence.migrations --check
 
+      - name: Run deterministic RAG retrieval regression benchmark
+        run: uv run --frozen python scripts/run_rag_benchmark.py
+
       - name: Run test suite
         run: uv run --frozen pytest -q
 
