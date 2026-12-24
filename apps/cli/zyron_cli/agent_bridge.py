@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import json
 import os
+import random
 import shutil
 import signal
 import time
@@ -409,6 +410,31 @@ async def run_mcp_bridge(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _emit_task_event(
+    client: httpx.AsyncClient, task_id: str, event_type: str,
+    message: str, metadata: dict[str, object] | None = None,
+) -> None:
+    """Send bounded lifecycle telemetry; never include prompts, stdout, or secrets."""
+    try:
+        response = await client.post(
+            f"/api/v1/agent-hub/bridge/tasks/{task_id}/events",
+            json={"event_type": event_type, "message": message[:240], "metadata": metadata or {}},
+        )
+        response.raise_for_status()
+    except httpx.HTTPError:
+        # Task execution must not fail merely because telemetry is temporarily unavailable.
+        return
+
+
+def _failure_event(output: dict[str, object]) -> tuple[str, str]:
+    code = str(output.get("error_code", "PROVIDER_ERROR"))
+    if code in {"CLI_TIMEOUT", "CLI_START_OR_OUTPUT_ERROR", "CLI_EXIT_NONZERO"}:
+        return "provider_unavailable", code
+    if code in {"CLI_OUTPUT_TOO_LARGE", "INVALID_PROVIDER_CONFIGURATION"}:
+        return "output_rejected", code
+    return "provider_unavailable", code
+
+
 async def run_bridge(args: argparse.Namespace) -> int:
     if args.mcp_url:
         return await run_mcp_bridge(args)
@@ -462,14 +488,22 @@ async def run_bridge(args: argparse.Namespace) -> int:
             _maintain_heartbeat(client, heartbeat_payload, stop),
         )
         try:
+            backoff_attempt = 0
             while not stop.is_set():
                 try:
                     response = await client.get("/api/v1/agent-hub/bridge/tasks/next")
                     response.raise_for_status()
                     task = response.json().get("task")
                     if not task:
+                        backoff_attempt = 0
                         await asyncio.sleep(args.poll_seconds)
                         continue
+                    backoff_attempt = 0
+                    task_id = str(task["task_id"])
+                    await _emit_task_event(
+                        client, task_id, "started", "Local provider execution started",
+                        {"provider": args.provider, "attempt": int(task.get("attempt", 0))},
+                    )
                     prompt = (
                         "You are a user-managed specialist agent connected to Z-yron. "
                         "Work only within the supplied authorized scope. Do not expand targets, "
@@ -497,6 +531,13 @@ async def run_bridge(args: argparse.Namespace) -> int:
                     }
                     if isinstance(output.get("usage"), dict):
                         execution_metadata["usage"] = output["usage"]
+                    if "error_code" in output:
+                        event_type, safe_code = _failure_event(output)
+                        await _emit_task_event(
+                            client, task_id, event_type, "Provider execution did not complete",
+                            {"provider": args.provider, "error_code": safe_code,
+                             "duration_ms": execution_metadata["duration_ms"]},
+                        )
                     completion = {
                         "output": output if "error_code" not in output else None,
                         "error_code": output.get("error_code"),
@@ -509,7 +550,9 @@ async def run_bridge(args: argparse.Namespace) -> int:
                     )
                     done.raise_for_status()
                 except (httpx.HTTPError, OSError, ValueError, KeyError):
-                    await asyncio.sleep(min(args.poll_seconds * 2, 30))
+                    backoff_attempt = min(backoff_attempt + 1, 5)
+                    delay = min(args.poll_seconds * (2 ** backoff_attempt), 30)
+                    await asyncio.sleep(delay * random.uniform(0.8, 1.2))
         finally:
             stop.set()
             heartbeat_task.cancel()
