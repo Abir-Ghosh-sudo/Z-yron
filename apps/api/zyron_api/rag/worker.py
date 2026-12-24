@@ -48,6 +48,11 @@ async def process_ingestion_job(*, worker_id: str) -> bool:
 
     heartbeat_task = asyncio.create_task(maintain_lease())
     try:
+        # Give the heartbeat a chance to detect a reclaimed lease before parsing.
+        await asyncio.sleep(0)
+        if lease_lost.is_set():
+            logger.warning("RAG ingestion lease unavailable at worker start: %s", job_id)
+            return True
         raw = job.get("file_bytes")
         if isinstance(raw, memoryview):
             raw = raw.tobytes()
