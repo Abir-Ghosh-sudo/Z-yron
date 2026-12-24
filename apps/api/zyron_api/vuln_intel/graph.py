@@ -12,8 +12,15 @@ def advisory_graph(records: list[dict[str, Any]]) -> dict[str, list[dict[str, st
         advisory = str(record.get("advisory_id", ""))
         if not advisory: continue
         aid = "advisory:" + advisory; node(aid, "advisory", advisory)
-        for cwe in record.get("cwes", [])[:100]:
-            cid = "cwe:" + str(cwe); node(cid, "weakness", str(cwe)); edge(aid, "classified_as", cid, advisory)
+        cwe_ids = [str(cwe) for cwe in record.get("cwes", [])[:100]]
+        for cwe in cwe_ids:
+            cid = "cwe:" + cwe
+            node(cid, "weakness", cwe)
+            edge(aid, "classified_as", cid, advisory)
+        for remediation in get_curated_remediation(cwe_ids):
+            rid = f"remediation:{remediation['cwe_id']}:curated-v1"
+            node(rid, "remediation", remediation["title"])
+            edge(f"cwe:{remediation['cwe_id']}", "mitigated_by", rid, advisory)
         for package in record.get("affected", [])[:200]:
             ecosystem, name = str(package.get("ecosystem", "unknown")), str(package.get("name", "unknown"))
             pid = f"package:{ecosystem.casefold()}:{name.casefold()}"; node(pid, "package", f"{ecosystem}/{name}"); edge(aid, "affects", pid, advisory)
