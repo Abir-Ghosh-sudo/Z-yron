@@ -14,11 +14,11 @@ The first production-wired executor is deliberately narrow and passive:
 - Persists structured evidence and potential findings for missing HTTP security headers.
 - Never treats a finding as confirmed solely from a missing header.
 
-The worker is opt-in in Docker Compose: `docker compose --profile worker up --build`. The default stack starts the API and dependencies without initiating outbound assessment traffic.
+The scan worker and transactional outbox dispatcher are part of the default Docker Compose stack. `docker compose up --build` starts them after migrations and PostgreSQL/Redis health checks. The sandbox worker remains opt-in because it requires a dedicated worker host and mTLS certificates.
 
 ## Current coverage boundary
 
-This executor implements passive HTTP response-header checks only. The 40-technique catalogue is not equivalent to 40 operational scanners. Active DAST, API authorization tests, browser checks, source repository ingestion, container sandboxing and external scanner adapters remain separate work and must not be represented as implemented until they have their own safety review and end-to-end tests.
+The currently executable scanner is passive HTTP response metadata. Scope-aware planning now selects that adapter only for explicitly authorized passive mode, records unsupported technique coverage, and creates a dependent local evidence-review agent task. The local review computes conservative confidence, leaves findings as potential without independent verification, and attaches deterministic remediation enriched with owner-scoped RAG citations when available. The 41-technique catalogue is not equivalent to 41 operational scanners. Active DAST, browser crawling, identity-backed authorization testing, parser differential testing, cache behavior testing, DNS/provider verification and stateful workflow checks still require dedicated collectors and controlled staging end-to-end tests.
 
 ## Lifecycle
 
