@@ -67,9 +67,15 @@ class TaskEventInput(BaseModel):
         for key in ("duration_ms", "output_bytes", "attempt", "retry_in_seconds", "exit_code"):
             if key in value and (not isinstance(value[key], int) or isinstance(value[key], bool) or value[key] < 0):
                 raise ValueError(f"{key} must be a non-negative integer")
-        for key in ("provider", "error_code", "auth_status"):
-            if key in value and (not isinstance(value[key], str) or len(value[key]) > 80):
-                raise ValueError(f"{key} must be a short string")
+        if "provider" in value and value["provider"] not in {"claude-code", "codex", "gemini-cli", "grok", "generic", "generic-mcp"}:
+            raise ValueError("Unsupported provider identifier")
+        if "error_code" in value and (
+            not isinstance(value["error_code"], str)
+            or not re.fullmatch(r"[A-Z0-9_]{1,80}", value["error_code"])
+        ):
+            raise ValueError("error_code must be a safe identifier")
+        if "auth_status" in value and value["auth_status"] not in {"authenticated", "unauthenticated", "unparseable", "not_supported"}:
+            raise ValueError("Unsupported authentication status")
         return value
 
 
@@ -90,7 +96,12 @@ class AgentFindingProposal(BaseModel):
         def inspect(item: object) -> None:
             if isinstance(item, dict):
                 for key, child in item.items():
-                    if str(key).lower() in forbidden:
+                    normalized_key = str(key).lower().replace("_", "").replace("-", "")
+                    if normalized_key in {
+                        "authorization", "cookie", "setcookie", "accesstoken",
+                        "refreshtoken", "idtoken", "privatekey", "rawbody",
+                        "password", "secret", "apikey", "credential",
+                    }:
                         raise ValueError("Evidence contains a credential or raw-body field")
                     inspect(child)
             elif isinstance(item, list):
@@ -296,7 +307,16 @@ async def write_task_event(
     try:
         row = await append_agent_task_event(
             task_id=task_id, token_hash=_agent_token(x_agent_token),
-            event_type=payload.event_type, message=payload.message,
+            event_type=payload.event_type,
+            message={
+                "started": "Agent execution started",
+                "heartbeat": "Agent heartbeat",
+                "progress": "Agent progress update",
+                "retry_scheduled": "Agent retry scheduled",
+                "provider_auth_failed": "Provider authentication failed",
+                "provider_unavailable": "Provider unavailable",
+                "output_rejected": "Agent output rejected",
+            }[payload.event_type],
             metadata=payload.metadata,
         )
     except DatabaseNotConfigured:
