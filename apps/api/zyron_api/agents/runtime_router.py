@@ -8,6 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Literal
 
 from zyron_api.agents.service import hash_connection_token
 from zyron_api.auth.dependencies import Principal, require_permissions
@@ -24,6 +25,9 @@ from zyron_api.persistence.agent_observability import (
 from zyron_api.persistence.agents import list_agent_connections
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
+from zyron_api.persistence.scans import get_scan
+from zyron_api.persistence.findings import record_pipeline_finding
+from zyron_api.policy.scope import ScopeError, enforce_scope
 
 router = APIRouter(prefix="/api/v1/agent-hub", tags=["agent-execution"])
 
@@ -67,6 +71,71 @@ class TaskEventInput(BaseModel):
             if key in value and (not isinstance(value[key], str) or len(value[key]) > 80):
                 raise ValueError(f"{key} must be a short string")
         return value
+
+
+class AgentFindingProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    category: str = Field(min_length=2, max_length=100)
+    severity: Literal["info", "low", "medium", "high", "critical"]
+    title: str = Field(min_length=4, max_length=500)
+    target: str = Field(min_length=8, max_length=2048)
+    evidence: dict[str, object]
+    remediation: str = Field(min_length=4, max_length=4000)
+
+    @field_validator("evidence")
+    @classmethod
+    def validate_evidence(cls, value: dict[str, object]) -> dict[str, object]:
+        forbidden = {"authorization", "cookie", "set-cookie", "access_token", "refresh_token",
+                     "id_token", "private_key", "raw_body", "password", "secret", "api_key"}
+        def inspect(item: object) -> None:
+            if isinstance(item, dict):
+                for key, child in item.items():
+                    if str(key).lower() in forbidden:
+                        raise ValueError("Evidence contains a credential or raw-body field")
+                    inspect(child)
+            elif isinstance(item, list):
+                for child in item:
+                    inspect(child)
+        inspect(value)
+        encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        if len(encoded.encode("utf-8")) > 64_000:
+            raise ValueError("Finding evidence exceeds 64 KB")
+        return value
+
+
+async def _ingest_agent_finding_proposals(
+    *, task: dict[str, object], output: dict[str, object] | None,
+) -> tuple[int, int]:
+    """Persist agent claims as potential only; never trust an agent's verification claim."""
+    proposals = output.get("findings") if isinstance(output, dict) else None
+    if not isinstance(proposals, list) or not proposals:
+        return 0, 0
+    if len(proposals) > 50 or not task.get("scan_id"):
+        return 0, len(proposals) if isinstance(proposals, list) else 0
+    owner_id = str(task["owner_id"])
+    scan_id = UUID(str(task["scan_id"]))
+    scan = await get_scan(scan_id=scan_id, requested_by=owner_id)
+    if scan is None or str(scan["scope_snapshot_id"]) != str(task["scope_snapshot_id"]):
+        return 0, len(proposals)
+    snapshot = await get_scope_snapshot(str(task["scope_snapshot_id"]), owner_id=owner_id)
+    if snapshot is None or snapshot.authorization.valid_until <= datetime.now(UTC):
+        return 0, len(proposals)
+    accepted = rejected = 0
+    for raw in proposals:
+        try:
+            proposal = AgentFindingProposal.model_validate(raw)
+            enforce_scope(proposal.target, snapshot)
+            inserted = await record_pipeline_finding(
+                scan_id=scan_id, agent_id=str(task["agent_connection_id"]),
+                category=proposal.category, severity=proposal.severity,
+                confidence=0.5, status="potential", title=proposal.title,
+                target=proposal.target, evidence=proposal.evidence,
+                remediation=proposal.remediation,
+            )
+            accepted += int(inserted)
+        except (ValueError, ScopeError):
+            rejected += 1
+    return accepted, rejected
 
 
 class TaskCompletion(BaseModel):
@@ -196,12 +265,24 @@ async def complete_task(
         raise HTTPException(status_code=503, detail="Agent Hub persistence is unavailable") from None
     if row is None:
         raise HTTPException(status_code=409, detail="Task lease expired, revoked, or task is not running")
+    accepted_findings = rejected_findings = 0
+    if row.get("status") == "succeeded" and payload.output is not None:
+        try:
+            accepted_findings, rejected_findings = await _ingest_agent_finding_proposals(
+                task=row, output=payload.output,
+            )
+        except DatabaseNotConfigured:
+            raise HTTPException(status_code=503, detail="Finding persistence is unavailable") from None
     await append_owner_task_event(
         task_id=task_id, owner_id=str(row["owner_id"]), actor_type="agent",
-        event_type="completed" if row.get("status") == "succeeded" else "failed",
+        event_type="output_rejected" if rejected_findings else (
+            "completed" if row.get("status") == "succeeded" else "failed"
+        ),
         message="Agent task finished" if row.get("status") == "succeeded" else "Agent task failed",
         metadata={"provider": payload.execution_metadata.get("provider", "unknown"),
-                  "output_bytes": payload.execution_metadata.get("output_bytes", 0)},
+                  "output_bytes": payload.execution_metadata.get("output_bytes", 0),
+                  "findings_created": accepted_findings,
+                  "findings_rejected": rejected_findings},
     )
     return _task(row)
 
