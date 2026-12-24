@@ -47,6 +47,9 @@ def normalize_nvd(item: dict[str, Any]) -> AdvisoryRecord | None:
                 criteria = str(match.get("criteria", ""))
                 parts = criteria.split(":")
                 if len(parts) < 6 or parts[2] != "a": continue
+                # Excluding lower bounds cannot be represented as inclusive events.
+                if match.get("versionStartExcluding"):
+                    continue
                 name = f"{parts[3]}:{parts[4]}"
                 key = ("cpe", name)
                 record = affected.setdefault(key, {"ecosystem": "cpe", "name": name, "ranges": [], "versions": [], "fixed_versions": []})
