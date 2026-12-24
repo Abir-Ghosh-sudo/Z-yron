@@ -1,10 +1,11 @@
 """Persistence for source-provenanced global vulnerability intelligence."""
 from __future__ import annotations
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 from zyron_api.persistence.db_pool import connection
 from zyron_api.vuln_intel.schemas import AdvisoryRecord
+from zyron_api.vuln_intel.versioning import package_is_affected
 
 async def upsert_advisories(records: list[AdvisoryRecord]) -> int:
     if len(records) > 5000: raise ValueError("A persistence batch is limited to 5000 advisories")
@@ -21,7 +22,7 @@ async def upsert_advisories(records: list[AdvisoryRecord]) -> int:
                     ON CONFLICT (source,canonical_id) DO UPDATE SET
                     aliases=EXCLUDED.aliases,title=EXCLUDED.title,summary=EXCLUDED.summary,details=EXCLUDED.details,
                     severity=EXCLUDED.severity,cvss_score=EXCLUDED.cvss_score,cwes=EXCLUDED.cwes,affected=EXCLUDED.affected,
-                    references=EXCLUDED.reference_urls,published_at=EXCLUDED.published_at,modified_at=EXCLUDED.modified_at,
+                    reference_urls=EXCLUDED.reference_urls,published_at=EXCLUDED.published_at,modified_at=EXCLUDED.modified_at,
                     source_modified_at=EXCLUDED.source_modified_at,withdrawn=EXCLUDED.withdrawn,raw_digest=EXCLUDED.raw_digest,
                     source_payload=EXCLUDED.source_payload,ingested_at=NOW()
                     WHERE vulnerability_advisories.raw_digest <> EXCLUDED.raw_digest
@@ -88,7 +89,7 @@ async def graph_for_advisory(advisory_id: str) -> dict[str, list[dict[str, str]]
     return {"nodes": list(nodes.values()), "edges": edges}
 
 async def retrieve_finding_knowledge(*, query: str, cwes: list[str], package: str | None = None, version: str | None = None, limit: int = 10) -> list[dict[str, Any]]:
-    """Retrieve advisory context; version filtering is performed by caller against ranges."""
+    """Retrieve advisory context and apply exact package/version range matching."""
     terms = [item for item in cwes if item.startswith("CWE-")][:20]
     async with connection() as conn:
         async with conn.cursor() as cursor:
@@ -101,7 +102,11 @@ async def retrieve_finding_knowledge(*, query: str, cwes: list[str], package: st
             )
             rows = [dict(row) for row in await cursor.fetchall()]
     if package:
-        rows = [row for row in rows if any(str(item.get("name","")).casefold() == package.casefold() for item in row["affected"])]
-    if version:
-        rows = [row for row in rows if any(any(str(v) == version for v in item.get("versions", [])) or bool(item.get("ranges")) for item in row["affected"])]
+        rows = [row for row in rows if any(str(item.get("name", "")).casefold() == package.casefold() for item in row["affected"])]
+    if package and version:
+        rows = [row for row in rows if any(
+            package_is_affected(ecosystem=str(item.get("ecosystem", "")), package_name=package,
+                installed_version=version, affected_packages=[item]) or version in item.get("versions", [])
+            for item in row["affected"]
+        )]
     return rows
