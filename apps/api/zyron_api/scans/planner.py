@@ -66,7 +66,7 @@ SCANNER_CAPABILITIES: tuple[ScannerCapability, ...] = (
         scanner_id="passive_http_metadata",
         display_name="Passive HTTP metadata and security-header scanner",
         modes=frozenset({"passive"}),
-        techniques=frozenset({23, 25, 34, 35, 40}),
+        techniques=frozenset({40}),
         safe_by_default=True,
     ),
 )
@@ -94,7 +94,8 @@ def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
             ))
             planned_techniques.update(techniques)
 
-    requested = {technique.id for technique in TECHNIQUES}
+    requested = {technique.id for technique in TECHNIQUES
+                 if set(technique.modes) & set(modes)}
     unsupported = tuple(sorted(requested - planned_techniques))
     for target in snapshot.targets:
         for mode in sorted(modes - {"passive"}):
