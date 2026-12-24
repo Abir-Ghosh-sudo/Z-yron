@@ -37,7 +37,7 @@ def test_passive_scope_plans_real_scanner_and_dependent_agent_review():
     assert reviewer.tool_id == "local_evidence_review"
     assert reviewer.depends_on == (scanner.task_id,)
     assert plan.coverage["planned_tasks"] == 2
-    assert 14 in plan.unsupported_techniques
+    assert {4, 36, 41}.issubset(set(plan.unsupported_techniques))
 
 
 def test_unimplemented_mode_is_reported_not_silently_scanned():
