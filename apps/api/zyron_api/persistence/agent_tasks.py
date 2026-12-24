@@ -8,13 +8,13 @@ from uuid import UUID
 from zyron_api.persistence.db_pool import connection
 
 _TASK_COLUMNS = """
-task_id, owner_id, agent_connection_id, scope_snapshot_id, objective,
+task_id, owner_id, agent_connection_id, scope_snapshot_id, scan_id, objective,
 required_capabilities, status, attempt, max_attempts, lease_until,
 output_json, error_code, created_at, updated_at, completed_at,
 session_id, provider_session_id, execution_metadata
 """
 _TASK_RETURNING_COLUMNS = """
-t.task_id, t.owner_id, t.agent_connection_id, t.scope_snapshot_id, t.objective,
+t.task_id, t.owner_id, t.agent_connection_id, t.scope_snapshot_id, t.scan_id, t.objective,
 t.required_capabilities, t.status, t.attempt, t.max_attempts, t.lease_until,
 t.output_json, t.error_code, t.created_at, t.updated_at, t.completed_at,
 t.session_id, t.provider_session_id, t.execution_metadata
@@ -24,18 +24,26 @@ t.session_id, t.provider_session_id, t.execution_metadata
 async def create_agent_task(
     *, owner_id: str, connection_id: UUID, scope_snapshot_id: str,
     objective: str, required_capabilities: list[str], max_attempts: int = 2,
+    scan_id: UUID | None = None,
 ) -> dict[str, Any] | None:
     query = f"""
         INSERT INTO agent_tasks (
-            owner_id, agent_connection_id, scope_snapshot_id, objective,
+            owner_id, agent_connection_id, scope_snapshot_id, scan_id, objective,
             required_capabilities, max_attempts
         )
-        SELECT %s, c.agent_connection_id, %s, %s, %s::jsonb, %s
+        SELECT %s, c.agent_connection_id, %s, %s::uuid, %s, %s::jsonb, %s
         FROM agent_connections AS c
         WHERE c.agent_connection_id = %s AND c.owner_id = %s AND c.status = 'active'
           AND NOT EXISTS (
               SELECT 1 FROM jsonb_array_elements_text(%s::jsonb) AS required(capability)
               WHERE NOT (c.capabilities ? required.capability)
+          )
+          AND (
+              %s::uuid IS NULL OR EXISTS (
+                  SELECT 1 FROM scans AS s
+                  WHERE s.scan_id = %s::uuid AND s.requested_by = %s
+                    AND s.scope_snapshot_id = %s
+              )
           )
         RETURNING {_TASK_COLUMNS}
     """
@@ -43,8 +51,8 @@ async def create_agent_task(
     async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (
-                owner_id, scope_snapshot_id, objective, encoded, max_attempts,
-                connection_id, owner_id, encoded,
+                owner_id, scope_snapshot_id, scan_id, objective, encoded, max_attempts,
+                connection_id, owner_id, encoded, scan_id, scan_id, owner_id, scope_snapshot_id,
             ))
             row = await cursor.fetchone()
             return dict(row) if row else None
