@@ -16,12 +16,12 @@ async def upsert_advisories(records: list[AdvisoryRecord]) -> int:
                 source_key = f"{record.source}:{record.advisory_id}"
                 await cursor.execute(
                     """INSERT INTO vulnerability_advisories
-                    (advisory_key,canonical_id,source,aliases,title,summary,details,severity,cvss_score,cwes,affected,references,published_at,modified_at,source_modified_at,withdrawn,raw_digest,source_payload)
+                    (advisory_key,canonical_id,source,aliases,title,summary,details,severity,cvss_score,cwes,affected,reference_urls,published_at,modified_at,source_modified_at,withdrawn,raw_digest,source_payload)
                     VALUES (%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s,%s::jsonb)
                     ON CONFLICT (source,canonical_id) DO UPDATE SET
                     aliases=EXCLUDED.aliases,title=EXCLUDED.title,summary=EXCLUDED.summary,details=EXCLUDED.details,
                     severity=EXCLUDED.severity,cvss_score=EXCLUDED.cvss_score,cwes=EXCLUDED.cwes,affected=EXCLUDED.affected,
-                    references=EXCLUDED.references,published_at=EXCLUDED.published_at,modified_at=EXCLUDED.modified_at,
+                    references=EXCLUDED.reference_urls,published_at=EXCLUDED.published_at,modified_at=EXCLUDED.modified_at,
                     source_modified_at=EXCLUDED.source_modified_at,withdrawn=EXCLUDED.withdrawn,raw_digest=EXCLUDED.raw_digest,
                     source_payload=EXCLUDED.source_payload,ingested_at=NOW()
                     WHERE vulnerability_advisories.raw_digest <> EXCLUDED.raw_digest
@@ -47,7 +47,7 @@ async def list_advisories(*, query: str | None = None, cwe: str | None = None, l
     async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(
-                """SELECT advisory_key,canonical_id,source,aliases,title,summary,severity,cvss_score,cwes,affected,references,published_at,modified_at,withdrawn,ingested_at
+                """SELECT advisory_key,canonical_id,source,aliases,title,summary,severity,cvss_score,cwes,affected,reference_urls,published_at,modified_at,withdrawn,ingested_at
                 FROM vulnerability_advisories WHERE (%s::text IS NULL OR canonical_id ILIKE %s OR title ILIKE %s OR aliases @> to_jsonb(ARRAY[upper(%s)]::text[]))
                 AND (%s::text IS NULL OR cwes @> to_jsonb(ARRAY[upper(%s)]::text[]))
                 ORDER BY COALESCE(modified_at,published_at,ingested_at) DESC LIMIT %s""",
@@ -93,7 +93,7 @@ async def retrieve_finding_knowledge(*, query: str, cwes: list[str], package: st
     async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(
-                """SELECT advisory_key,canonical_id,source,title,summary,severity,cvss_score,cwes,affected,references,modified_at
+                """SELECT advisory_key,canonical_id,source,title,summary,severity,cvss_score,cwes,affected,reference_urls,modified_at
                 FROM vulnerability_advisories WHERE withdrawn=FALSE AND
                 (cwes ?| %s OR to_tsvector('simple',canonical_id || ' ' || title || ' ' || summary || ' ' || details) @@ plainto_tsquery('simple',%s))
                 ORDER BY CASE WHEN cwes ?| %s THEN 0 ELSE 1 END,cvss_score DESC NULLS LAST,modified_at DESC NULLS LAST LIMIT %s""",
