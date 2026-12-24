@@ -5,7 +5,7 @@ import time
 import pytest
 
 from zyron_api.security_testing.advanced_validators import (
-    ADAPTERS, AuthorizedContext, Observation, ValidationInputError,
+    ADAPTERS, TECHNIQUES, AuthorizedContext, Observation, ValidationInputError,
     independently_verify,
 )
 
@@ -23,7 +23,7 @@ def observation(adapter: str, facts: dict[str, object], provenance: str) -> Obse
 
 def test_all_eleven_advanced_adapters_are_registered():
     assert len(ADAPTERS) == 11
-    assert {item.technique_id for item in ADAPTERS.values()} == {
+    assert {TECHNIQUES[item.technique] for item in ADAPTERS.values()} == {
         14, 21, 22, 34, 35, 36, 37, 38, 39, 40, 41
     }
 
