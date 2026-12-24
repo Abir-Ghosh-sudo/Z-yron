@@ -1,7 +1,8 @@
 """Scheduled MITRE CWE catalog synchronization."""
 from __future__ import annotations
-import asyncio, hashlib, json, logging
-from typing import Any
+import asyncio
+import logging
+from datetime import UTC, datetime, timedelta
 import httpx
 from zyron_api.persistence.cwe_catalog import get_cwe_catalog_state, upsert_cwe_weaknesses, update_cwe_catalog_state
 from zyron_api.vuln_intel.cwe_catalog import parse_cwe_catalog
@@ -30,7 +31,7 @@ async def run_cwe_catalog_worker(*, interval_seconds: int = 604800) -> None:
     if not 3600 <= interval_seconds <= 2592000: raise ValueError("CWE sync interval must be between one hour and 30 days")
     while True:
         state=await get_cwe_catalog_state()
-        if state is None or state.get("last_success") is None or (state["last_success"] < __import__("datetime").datetime.now(__import__("datetime").UTC) - __import__("datetime").timedelta(seconds=interval_seconds)):
+        if state is None or state.get("last_success") is None or (state["last_success"] < datetime.now(UTC) - timedelta(seconds=interval_seconds)):
             try: await sync_cwe_catalog()
             except Exception: logger.warning("CWE catalog sync will retry on next interval")
         await asyncio.sleep(min(interval_seconds,3600))
