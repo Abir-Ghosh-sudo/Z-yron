@@ -37,20 +37,31 @@ async def process_ingestion_job(*, worker_id: str) -> bool:
                     job_id=job_id, worker_id=worker_id,
                 )
             except Exception:
+                # A worker that cannot prove lease ownership must stop. Continuing
+                # after a database/network error risks duplicate concurrent ingestion.
                 logger.exception("Could not renew RAG ingestion lease: %s", job_id)
-                continue
+                lease_lost.set()
+                return
             if not renewed:
                 lease_lost.set()
                 return
 
     heartbeat_task = asyncio.create_task(maintain_lease())
     try:
+        # Give the heartbeat a chance to detect a reclaimed lease before parsing.
+        await asyncio.sleep(0)
+        if lease_lost.is_set():
+            logger.warning("RAG ingestion lease unavailable at worker start: %s", job_id)
+            return True
         raw = job.get("file_bytes")
         if isinstance(raw, memoryview):
             raw = raw.tobytes()
         if not isinstance(raw, bytes) or not raw:
             raise RAGInputError("INGESTION_PAYLOAD_MISSING")
         source_type, extracted = extract_document(job["filename"], raw)
+        if lease_lost.is_set():
+            logger.warning("RAG ingestion lease lost during extraction: %s", job_id)
+            return True
         chunks = chunk_text(extracted)
         vectors = await embed_texts(chunks)
         if lease_lost.is_set():

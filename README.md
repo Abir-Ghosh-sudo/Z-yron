@@ -40,7 +40,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Compose starts PostgreSQL and Redis, runs the checksum-verified SQL migrations, and starts the API only after migrations succeed. Use a URL-safe database password (for example, a randomly generated hexadecimal value) so the Compose-generated connection URI is parsed correctly.
+Compose starts PostgreSQL and Redis, runs the checksum-verified SQL migrations, starts the API, and starts a dedicated RAG ingestion worker by default. Uploaded knowledge documents are parsed and indexed asynchronously; the API returns a job ID that can be polled at `/api/v1/knowledge/jobs/{job_id}`. Use a URL-safe database password (for example, a randomly generated hexadecimal value) so the Compose-generated connection URI is parsed correctly. The separate scan/outbox worker remains opt-in: start it with `docker compose --profile worker up --build` when you are ready to process authorized scan jobs.
 
 The API liveness endpoint is `http://localhost:8000/health`; dependency readiness is reported by `http://localhost:8000/ready`. Docker Compose waits for healthy PostgreSQL and Redis services before starting the API. The web application is scaffolded under `apps/web`.
 

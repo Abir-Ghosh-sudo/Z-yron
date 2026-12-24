@@ -164,3 +164,85 @@ def test_postgres_ingestion_job_claim_and_status_roundtrip() -> None:
         assert failed is not None and failed["status"] == "failed"
 
     asyncio.run(scenario())
+
+
+def test_background_worker_stops_when_lease_is_lost_before_parsing(monkeypatch) -> None:
+    from zyron_api.rag import worker
+
+    async def claim(*, worker_id):
+        return {
+            "job_id": uuid4(), "owner_id": "owner-1", "project_id": None,
+            "filename": "notes.txt", "file_bytes": b"private knowledge",
+            "attempts": 1, "max_attempts": 3,
+        }
+
+    async def renew(*, job_id, worker_id):
+        return False
+
+    async def fail(**kwargs):
+        raise AssertionError("a worker without a lease must not mutate the job")
+
+    async def create(**kwargs):
+        raise AssertionError("a worker without a lease must not create a document")
+
+    async def immediate_yield(_seconds):
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+        loop.call_soon(future.set_result, None)
+        await future
+
+    monkeypatch.setattr(worker, "claim_ingestion_job", claim)
+    monkeypatch.setattr(worker, "renew_ingestion_job_lease", renew)
+    monkeypatch.setattr(worker, "fail_ingestion_job", fail)
+    monkeypatch.setattr(worker, "create_document", create)
+    monkeypatch.setattr(worker.asyncio, "sleep", immediate_yield)
+
+    assert asyncio.run(worker.process_ingestion_job(worker_id="stale-worker")) is True
+
+
+def test_reembedding_rejects_non_finite_and_inconsistent_vectors_before_db_access() -> None:
+    from zyron_api.persistence.rag import replace_document_embeddings
+
+    async def scenario() -> None:
+        with pytest.raises(ValueError, match="finite"):
+            await replace_document_embeddings(
+                owner_id="owner-1", document_id=uuid4(),
+                embeddings=[[float("nan")] * 8], embedding_model="local-test",
+            )
+        with pytest.raises(ValueError, match="same dimensions"):
+            await replace_document_embeddings(
+                owner_id="owner-1", document_id=uuid4(),
+                embeddings=[[0.1] * 8, [0.2] * 9], embedding_model="local-test",
+            )
+
+    asyncio.run(scenario())
+
+
+def test_dedicated_rag_worker_entrypoint_closes_database_pool(monkeypatch) -> None:
+    from zyron_api import rag_worker_main
+
+    events: list[str] = []
+
+    def validate() -> None:
+        events.append("validate")
+
+    async def open_database() -> None:
+        events.append("open")
+
+    async def close_database() -> None:
+        events.append("close")
+
+    async def stop_worker(*, worker_id: str) -> None:
+        events.append(f"worker:{worker_id}")
+        raise RuntimeError("test stop")
+
+    monkeypatch.setattr(rag_worker_main, "validate_runtime_configuration", validate)
+    monkeypatch.setattr(rag_worker_main, "open_pool", open_database)
+    monkeypatch.setattr(rag_worker_main, "close_pool", close_database)
+    monkeypatch.setattr(rag_worker_main, "run_rag_ingestion_worker", stop_worker)
+    monkeypatch.setattr(rag_worker_main.socket, "gethostname", lambda: "test-host")
+
+    with pytest.raises(RuntimeError, match="test stop"):
+        asyncio.run(rag_worker_main.main())
+
+    assert events == ["validate", "open", "worker:test-host-rag", "close"]

@@ -231,12 +231,46 @@ async def replace_document_embeddings(
     *, owner_id: str, document_id: UUID, embeddings: list[list[float]],
     embedding_model: str,
 ) -> int:
-    """Replace vectors atomically after all local embeddings have been validated."""
-    chunks = await get_document_chunks(owner_id=owner_id, document_id=document_id)
-    if not chunks or len(chunks) != len(embeddings):
-        return 0
+    """Replace vectors atomically while holding one owner-scoped transaction."""
+    import math
+
+    if not embedding_model or len(embedding_model) > 120:
+        raise ValueError("embedding_model must be a bounded non-empty identifier")
+    if not embeddings or any(
+        not isinstance(vector, list)
+        or not 8 <= len(vector) <= 4096
+        or any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            for value in vector
+        )
+        for vector in embeddings
+    ):
+        raise ValueError("embeddings must contain finite, bounded numeric vectors")
+    dimensions = {len(vector) for vector in embeddings}
+    if len(dimensions) != 1:
+        raise ValueError("all embedding vectors must have the same dimensions")
+
     async with connection() as conn:
         async with conn.cursor() as cursor:
+            # Read and write under the same transaction so a concurrent delete or
+            # ownership change cannot leave a partially re-embedded document.
+            await cursor.execute(
+                """
+                SELECT c.chunk_id
+                FROM knowledge_chunks c
+                JOIN knowledge_documents d ON d.document_id = c.document_id
+                WHERE d.document_id = %s AND d.owner_id = %s
+                ORDER BY c.chunk_index ASC
+                FOR UPDATE OF c, d
+                """,
+                (document_id, owner_id),
+            )
+            chunks = await cursor.fetchall()
+            if not chunks or len(chunks) != len(embeddings):
+                return 0
+
             await cursor.execute(
                 """
                 SELECT EXISTS (
@@ -254,15 +288,14 @@ async def replace_document_embeddings(
                     UPDATE knowledge_chunks c
                     SET embedding = %s::jsonb, embedding_model = %s,
                         embedding_vector = %s::vector
-                    FROM knowledge_documents d
-                    WHERE c.document_id = d.document_id
-                      AND d.owner_id = %s AND d.document_id = %s AND c.chunk_id = %s
+                    WHERE c.chunk_id = %s
                     """,
                     [
                         (
-                            json.dumps(vector), embedding_model,
-                            json.dumps(vector) if len(vector) == 768 else None,
-                            owner_id, document_id, chunk["chunk_id"],
+                            json.dumps(vector, allow_nan=False),
+                            embedding_model,
+                            json.dumps(vector, allow_nan=False) if len(vector) == 768 else None,
+                            chunk["chunk_id"],
                         )
                         for chunk, vector in zip(chunks, embeddings, strict=True)
                     ],
@@ -270,15 +303,31 @@ async def replace_document_embeddings(
             else:
                 await cursor.executemany(
                     """
-                    UPDATE knowledge_chunks c
+                    UPDATE knowledge_chunks
                     SET embedding = %s::jsonb, embedding_model = %s
-                    FROM knowledge_documents d
-                    WHERE c.document_id = d.document_id
-                      AND d.owner_id = %s AND d.document_id = %s AND c.chunk_id = %s
+                    WHERE chunk_id = %s
                     """,
                     [
-                        (json.dumps(vector), embedding_model, owner_id, document_id, chunk["chunk_id"])
+                        (
+                            json.dumps(vector, allow_nan=False),
+                            embedding_model,
+                            chunk["chunk_id"],
+                        )
                         for chunk, vector in zip(chunks, embeddings, strict=True)
                     ],
                 )
-            return len(chunks)
+
+            await cursor.execute(
+                """
+                SELECT COUNT(*) AS updated_count
+                FROM knowledge_chunks c
+                JOIN knowledge_documents d ON d.document_id = c.document_id
+                WHERE d.document_id = %s AND d.owner_id = %s
+                  AND c.embedding_model = %s AND c.embedding IS NOT NULL
+                """,
+                (document_id, owner_id, embedding_model),
+            )
+            updated_count = int((await cursor.fetchone())["updated_count"])
+            if updated_count != len(chunks):
+                raise RuntimeError("RAG re-embedding did not update every source chunk")
+            return updated_count
