@@ -1,0 +1,58 @@
+"""Authenticated vulnerability intelligence and finding-context API."""
+from __future__ import annotations
+from typing import Any
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from zyron_api.auth.dependencies import Principal, require_permissions
+from zyron_api.auth.rbac import Permission
+from zyron_api.persistence.vuln_intel import graph_for_advisory, list_advisories, list_feed_state, retrieve_finding_knowledge
+from zyron_api.vuln_intel.freshness import feed_health
+from zyron_api.vuln_intel.osv import query_osv_batch
+from zyron_api.vuln_intel.sync import sync_cisa_kev, sync_nvd
+from zyron_api.vuln_intel.versioning import package_is_affected
+router = APIRouter(prefix="/api/v1/vulnerability-intelligence", tags=["vulnerability-intelligence"])
+class PackageQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ecosystem: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=300)
+    version: str = Field(min_length=1, max_length=128)
+class FindingContextRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=3, max_length=500)
+    description: str = Field(default="", max_length=4000)
+    cwes: list[str] = Field(default_factory=list, max_length=20)
+    package: str | None = Field(default=None, max_length=300)
+    version: str | None = Field(default=None, max_length=128)
+@router.get("/advisories")
+async def advisories(query: str | None = None, cwe: str | None = None, limit: int = 50, _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
+    if limit < 1 or limit > 100: raise HTTPException(422, "limit must be 1..100")
+    return {"advisories": await list_advisories(query=query, cwe=cwe, limit=limit)}
+@router.get("/advisories/{advisory_id}/graph")
+async def advisory_graph(advisory_id: str, _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
+    if len(advisory_id) > 160: raise HTTPException(422, "Invalid advisory identifier")
+    return await graph_for_advisory(advisory_id)
+@router.get("/freshness")
+async def freshness(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
+    return feed_health(await list_feed_state())
+@router.post("/sync/nvd")
+async def trigger_nvd_sync(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
+    try: return await sync_nvd(max_pages=2)
+    except Exception: raise HTTPException(503, "NVD synchronization failed; inspect feed health") from None
+@router.post("/sync/cisa-kev")
+async def trigger_kev_sync(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
+    try: return await sync_cisa_kev()
+    except Exception: raise HTTPException(503, "CISA KEV synchronization failed; inspect feed health") from None
+@router.post("/packages/query")
+async def query_packages(payload: list[PackageQuery], _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
+    if not payload or len(payload) > 100: raise HTTPException(422, "Submit 1..100 packages")
+    try: results = await query_osv_batch([item.model_dump() for item in payload])
+    except Exception: raise HTTPException(503, "OSV query service is unavailable") from None
+    return {"results": [{"package": item.model_dump(), "advisories": [record.model_dump(mode="json") for record in records]} for item, records in zip(payload, results, strict=True)]}
+@router.post("/finding-context")
+async def finding_context(payload: FindingContextRequest, _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
+    query = " ".join([payload.title, payload.description, *payload.cwes])
+    records = await retrieve_finding_knowledge(query=query, cwes=payload.cwes, package=payload.package, version=payload.version, limit=20)
+    if payload.package and payload.version:
+        for record in records:
+            record["version_match"] = any(package_is_affected(ecosystem=str(item.get("ecosystem","")), package_name=payload.package or "", installed_version=payload.version or "", affected_packages=[item]) for item in record.get("affected", []))
+    return {"advisories": records, "count": len(records), "note": "Retrieved advisories are contextual evidence, not independently verified findings."}
