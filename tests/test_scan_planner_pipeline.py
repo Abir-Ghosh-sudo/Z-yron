@@ -109,3 +109,11 @@ def test_scan_task_repository_is_idempotent_and_owner_scoped():
     source = (root / "apps/api/zyron_api/persistence/scan_tasks.py").read_text()
     assert "ON CONFLICT (scan_id, idempotency_key) DO NOTHING" in source
     assert "s.requested_by = %s" in source
+
+
+
+def test_remediation_catalog_covers_all_requested_advanced_techniques():
+    from zyron_api.scans.remediation import remediation_for
+
+    expected = {14, 21, 22, 34, 35, 36, 37, 38, 39, 40, 41}
+    assert all(remediation_for(technique_id) is not None for technique_id in expected)
