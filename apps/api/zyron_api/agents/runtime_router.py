@@ -28,6 +28,8 @@ from zyron_api.persistence.findings import record_pipeline_finding
 from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
 from zyron_api.persistence.scans import get_scan
 from zyron_api.persistence.vuln_intel import retrieve_finding_knowledge
+from zyron_api.persistence.cwe_catalog import search_cwe_weaknesses
+from zyron_api.vuln_intel.curated import get_curated_remediation
 from zyron_api.policy.scope import ScopeError, enforce_scope
 
 router = APIRouter(prefix="/api/v1/agent-hub", tags=["agent-execution"])
@@ -140,14 +142,27 @@ async def _ingest_agent_finding_proposals(
                 query=f"{proposal.title} {proposal.category}", cwes=cwes, limit=3,
             )
             evidence = dict(proposal.evidence)
-            if knowledge:
+            weaknesses = []
+            for cwe_id in cwes[:5]:
+                weaknesses.extend(await search_cwe_weaknesses(cwe_id=cwe_id, limit=1))
+            if knowledge or weaknesses or cwes:
                 related = [
                     {"id": item["canonical_id"], "source": item["source"],
                      "title": item["title"], "severity": item["severity"],
                      "references": item["reference_urls"][:5]}
                     for item in knowledge
                 ]
-                candidate_evidence = {**evidence, "related_advisories": related}
+                knowledge_context = {
+                    "cwe_definitions": [
+                        {"id": item["cwe_id"], "name": item["name"],
+                         "description": item["description"][:2000],
+                         "source": item["source_url"]}
+                        for item in weaknesses
+                    ],
+                    "curated_remediation": get_curated_remediation(cwes)[:5],
+                }
+                candidate_evidence = {**evidence, "related_advisories": related,
+                                      "knowledge_context": knowledge_context}
                 if len(json.dumps(candidate_evidence, ensure_ascii=True).encode("utf-8")) <= 64_000:
                     evidence = candidate_evidence
             inserted = await record_pipeline_finding(
