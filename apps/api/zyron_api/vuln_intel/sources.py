@@ -53,10 +53,6 @@ def normalize_nvd(item: dict[str, Any]) -> AdvisoryRecord | None:
                 name = f"{parts[3]}:{parts[4]}"
                 key = ("cpe", name)
                 record = affected.setdefault(key, {"ecosystem": "cpe", "name": name, "ranges": [], "versions": [], "fixed_versions": []})
-                # Exclusive lower bounds cannot be represented as inclusive OSV events.
-                # Skip these ranges rather than create a boundary false positive.
-                if match.get("versionStartExcluding"):
-                    continue
                 start = match.get("versionStartIncluding")
                 events = []
                 if start: events.append({"introduced": str(start)})
