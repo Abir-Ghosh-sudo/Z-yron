@@ -9,7 +9,7 @@ from typing import Any
 from zyron_api.rag.engine import cosine_similarity, lexical_score
 
 _MAX_CONTEXT_CHARS = 16_000
-_CONTROL = re.compile(r"[\\x00-\\x1f\\x7f]")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def rank_candidates(
