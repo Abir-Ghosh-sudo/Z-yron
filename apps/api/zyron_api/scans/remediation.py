@@ -1,0 +1,61 @@
+"""Deterministic, evidence-linked remediation guidance with optional RAG context."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class Remediation:
+    title: str
+    recommendation: str
+    verification: str
+    references_query: str
+
+
+_GUIDANCE: dict[int, Remediation] = {
+    21: Remediation("Harden JWT validation",
+        "Allow-list signing algorithms; verify signature, issuer, audience, expiry and trusted key source. Reject unsigned or algorithm-confused tokens.",
+        "Add negative tests for invalid signatures, issuer/audience mismatch, expired tokens and disallowed algorithms.",
+        "JWT validation algorithm confusion issuer audience JWKS security guidance"),
+    22: Remediation("Harden OAuth/OIDC transaction validation",
+        "Require PKCE S256, bind state to the initiating browser session, validate nonce and issuer, and use exact registered redirect URI matching.",
+        "Replay invalid state/nonce and redirect mismatch fixtures; verify the callback rejects each case.",
+        "OAuth 2.1 PKCE S256 state nonce redirect URI OIDC security best current practice"),
+    39: Remediation("Enforce server-side authorization",
+        "Apply deny-by-default authorization to every resource operation and compare the authenticated principal's role with the resource policy.",
+        "Run paired low-privilege and authorized control identities against the same synthetic resource.",
+        "OWASP authorization privilege escalation object level authorization"),
+    14: Remediation("Normalize HTTP message framing",
+        "Use one well-maintained HTTP parser across proxy and origin; reject ambiguous message framing and close connections on parse errors.",
+        "Run parser differential regression fixtures in an isolated staging topology.",
+        "HTTP request smuggling parser differential RFC 9112"),
+    34: Remediation("Make cache keys cover response variation",
+        "Ensure every response-affecting request input is represented in the cache key or is rejected; avoid shared caching of personalized responses.",
+        "Compare cache keys and response fingerprints using isolated synthetic accounts and cache fixtures.",
+        "web cache poisoning cache key unkeyed input remediation"),
+    35: Remediation("Prevent caching of personalized routes",
+        "Mark authenticated and personalized responses private or no-store; ensure static-suffix routing does not change cache policy.",
+        "Verify cache behavior using synthetic identities and a clean staging cache.",
+        "web cache deception personalized content cache control remediation"),
+    36: Remediation("Remove dangling DNS and provider bindings",
+        "Remove unused DNS records or reclaim the referenced provider resource; maintain an inventory of owned DNS names.",
+        "Re-check DNS and provider ownership using authorized account evidence; a dangling CNAME alone is not proof.",
+        "subdomain takeover dangling DNS provider ownership remediation"),
+    37: Remediation("Make state transitions atomic and idempotent",
+        "Enforce invariants in the database transaction, use unique idempotency keys, and lock or serialize conflicting state transitions.",
+        "Repeat concurrent synthetic operations and assert exactly one committed effect.",
+        "race condition atomic transaction idempotency database remediation"),
+    38: Remediation("Enforce business workflow invariants",
+        "Validate every state transition server-side against the actor, current state and allowed transition graph; do not trust client-supplied prices or status.",
+        "Replay invalid workflow transitions with synthetic identities and assert no state change.",
+        "business logic security workflow state transition validation"),
+    40: Remediation("Minimize information disclosure",
+        "Remove unnecessary server/version headers and ensure diagnostics, stack traces, secrets and internal metadata are not returned to clients.",
+        "Scan synthetic error responses and metadata endpoints for canary values; never use real secrets as test markers.",
+        "OWASP information disclosure error handling security"),
+}
+
+
+def remediation_for(technique_id: int) -> Remediation | None:
+    """Return deterministic baseline guidance; callers may enrich it with cited RAG."""
+    return _GUIDANCE.get(technique_id)
