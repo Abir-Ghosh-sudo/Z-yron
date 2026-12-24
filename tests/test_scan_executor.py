@@ -45,6 +45,11 @@ async def test_executor_loads_owned_scope_and_records_bounded_header_evidence(mo
     monkeypatch.setattr(executor, "_head", head)
     monkeypatch.setattr(executor, "record_scan_evidence", record)
     monkeypatch.setattr(executor, "record_security_header_findings", findings)
+    monkeypatch.setattr(executor, "persist_planned_task", AsyncMock())
+    monkeypatch.setattr(executor, "finish_planned_task", AsyncMock())
+    monkeypatch.setattr(executor, "record_normalized_evidence", AsyncMock())
+    monkeypatch.setattr(executor, "record_pipeline_finding", AsyncMock())
+    monkeypatch.setattr(executor, "remediation_with_rag", AsyncMock(return_value=None))
 
     await executor.execute_scan({
         "scan_id": scan_id,
@@ -54,9 +59,9 @@ async def test_executor_loads_owned_scope_and_records_bounded_header_evidence(mo
 
     get_scope.assert_awaited_once_with("scope_test", owner_id="user-1")
     head.assert_awaited_once_with("https://example.com")
-    record.assert_awaited_once()
+    assert record.await_count >= 3
     findings.assert_awaited_once()
-    evidence = record.await_args.kwargs
+    evidence = next(call.kwargs for call in record.await_args_list if call.kwargs["check_id"] == executor.CHECK_ID)
     assert evidence["scan_id"] == scan_id
     assert evidence["outcome"] == "observed"
     assert evidence["details"]["http_status"] == 200
@@ -87,7 +92,7 @@ async def test_executor_refuses_non_passive_categories(monkeypatch):
     head = AsyncMock()
     monkeypatch.setattr(executor, "_head", head)
 
-    with pytest.raises(ValueError, match="passive"):
+    with pytest.raises(RuntimeError, match="NO_SUPPORTED_SCANNER_FOR_SCOPE"):
         await executor.execute_scan({
             "scan_id": uuid4(),
             "requested_by": "user-1",
@@ -178,6 +183,11 @@ async def test_executor_persists_passive_assessment_without_following_redirects(
         [],
     )))
     monkeypatch.setattr(executor, "record_security_header_findings", AsyncMock())
+    monkeypatch.setattr(executor, "persist_planned_task", AsyncMock())
+    monkeypatch.setattr(executor, "finish_planned_task", AsyncMock())
+    monkeypatch.setattr(executor, "record_normalized_evidence", AsyncMock())
+    monkeypatch.setattr(executor, "record_pipeline_finding", AsyncMock())
+    monkeypatch.setattr(executor, "remediation_with_rag", AsyncMock(return_value={"recommendation": "test"}))
     record = AsyncMock()
     monkeypatch.setattr(executor, "record_scan_evidence", record)
 
@@ -185,7 +195,7 @@ async def test_executor_persists_passive_assessment_without_following_redirects(
         "scan_id": uuid4(), "requested_by": "user-1", "scope_snapshot_id": "scope_test"
     })
 
-    details = record.await_args.kwargs["details"]
+    details = next(call.kwargs["details"] for call in record.await_args_list if call.kwargs["check_id"] == executor.CHECK_ID)
     assert details["redirect_followed"] is False
     assert "server" in details["passive_assessment_issues"]
     assert "csp-unsafe-inline" in details["passive_assessment_issues"]
