@@ -31,6 +31,7 @@ router = APIRouter(prefix="/api/v1/agent-hub", tags=["agent-execution"])
 class TaskDispatch(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     scope_snapshot_id: str = Field(min_length=8, max_length=100)
+    scan_id: UUID | None = None
     objective: str = Field(min_length=1, max_length=4000)
     required_capabilities: list[str] = Field(default_factory=list, max_length=32)
     max_attempts: int = Field(default=2, ge=1, le=5)
@@ -128,6 +129,7 @@ async def dispatch_task(
             scope_snapshot_id=payload.scope_snapshot_id, objective=payload.objective,
             required_capabilities=payload.required_capabilities,
             max_attempts=payload.max_attempts,
+            scan_id=payload.scan_id,
         )
     except DatabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Agent Hub persistence is unavailable") from None
