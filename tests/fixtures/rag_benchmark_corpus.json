@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "description": "Synthetic, deterministic retrieval benchmark corpus. No live advisory claims.",
+  "chunks": [
+    {
+      "id": "sqli-prepared-statements",
+      "text": "Prepared statements prevent SQL injection because query structure remains fixed while SQL parameter values are bound as data. Use placeholders for every untrusted value."
+    },
+    {
+      "id": "sqli-parameter-binding",
+      "text": "SQL injection prevention depends on prepared statements and parameter binding. Bind SQL query values separately instead of concatenating input into SQL text."
+    },
+    {
+      "id": "xss-contextual-encoding",
+      "text": "Applications prevent reflected and stored XSS with context-aware output encoding for HTML, attributes, URLs and script contexts. Treat untrusted values as text."
+    },
+    {
+      "id": "xss-csp-defense",
+      "text": "Reflected and stored XSS prevention combines safe DOM sinks, HTML sanitization where required, and a restrictive Content Security Policy as defense in depth."
+    },
+    {
+      "id": "ssrf-egress-filtering",
+      "text": "SSRF against internal services is reduced with destination allow-lists and network egress filtering outside the application process."
+    },
+    {
+      "id": "ssrf-address-validation",
+      "text": "Validate every resolved address for SSRF, including IPv4 and IPv6 internal services, and reject loopback, private, link-local and metadata destinations."
+    },
+    {
+      "id": "csrf-token-validation",
+      "text": "CSRF tokens protect state changes when they are unpredictable, session-bound and validated on every browser state-changing request."
+    },
+    {
+      "id": "csrf-samesite-cookies",
+      "text": "SameSite cookies reduce cross-site request forgery exposure, but CSRF tokens and Origin validation remain important for state changes."
+    },
+    {
+      "id": "idor-object-authorization",
+      "text": "An API prevents IDOR by checking object ownership and authorization for every requested object, not by trusting an identifier supplied by the client."
+    },
+    {
+      "id": "idor-tenant-boundaries",
+      "text": "IDOR defenses require tenant boundaries to be enforced in database queries and service methods for each object read, update, delete and export."
+    },
+    {
+      "id": "jwt-algorithm-allowlist",
+      "text": "JWT validation requires an explicit algorithm allowlist and cryptographic signature verification. Never accept an algorithm selected only by the token."
+    },
+    {
+      "id": "jwt-issuer-audience-expiry",
+      "text": "Validate JWT issuer, audience, expiry, not-before and key identity. Reject expired tokens and tokens issued for a different service."
+    },
+    {
+      "id": "xxe-disable-entities",
+      "text": "Harden XML parsers against XXE by disabling external general entities, parameter entities and DTD processing."
+    },
+    {
+      "id": "xxe-restrict-dtd",
+      "text": "XML parser XXE hardening disables DTD declarations and XInclude and prevents local file or remote network resolution during parsing."
+    },
+    {
+      "id": "path-canonicalization",
+      "text": "Prevent directory traversal by canonicalizing file access paths and verifying the resolved path remains beneath the permitted root directory."
+    },
+    {
+      "id": "path-allowlisted-storage",
+      "text": "File access should use allow-listed server-side names and fixed storage roots rather than joining user-controlled directory traversal fragments."
+    },
+    {
+      "id": "cors-explicit-origins",
+      "text": "A safe CORS policy for credentialed browser requests uses explicit trusted origins and never reflects arbitrary Origin values."
+    },
+    {
+      "id": "cors-credentials-policy",
+      "text": "Credentialed browser requests require a deliberate CORS policy, explicit allowed origins and tightly controlled methods and headers."
+    },
+    {
+      "id": "rate-limit-account-and-ip",
+      "text": "Rate limit authentication endpoints using account and IP signals, bounded concurrency and abuse-resistant counters."
+    },
+    {
+      "id": "rate-limit-backoff",
+      "text": "Authentication endpoint rate limiting should return safe retry guidance and use progressive backoff without revealing account existence."
+    },
+    {
+      "id": "secrets-manager-storage",
+      "text": "Application secrets should be stored in a managed secret store or protected runtime injection mechanism, never embedded in source code."
+    },
+    {
+      "id": "secrets-rotation-audit",
+      "text": "Rotate application secrets on exposure and on a defined lifecycle, revoke old credentials, and audit access to secret material."
+    },
+    {
+      "id": "ssrf-dns-rebinding",
+      "text": "SSRF defenses validate DNS results at connection time to resist DNS rebinding and reject internal or reserved destination addresses."
+    },
+    {
+      "id": "ssrf-redirect-revalidation",
+      "text": "SSRF defenses must revalidate every redirect target and resolved address; do not trust a safe initial URL to keep redirects safe."
+    }
+  ]
+}
