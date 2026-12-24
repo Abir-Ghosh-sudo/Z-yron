@@ -50,7 +50,7 @@ async def record_advanced_validation(
                     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                     %s::jsonb, %s
                 )
-                ON CONFLICT (combined_fingerprint) DO NOTHING
+                ON CONFLICT (scan_id, combined_fingerprint) DO NOTHING
                 """,
                 (
                     scan_id, owner_id[:200], scope_snapshot_id, target_origin[:2048],
