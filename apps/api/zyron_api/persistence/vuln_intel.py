@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 from zyron_api.persistence.db_pool import connection
 from zyron_api.vuln_intel.schemas import AdvisoryRecord
+from zyron_api.vuln_intel.curated import get_curated_remediation
 from zyron_api.vuln_intel.versioning import package_is_affected
 
 async def upsert_advisories(records: list[AdvisoryRecord]) -> int:
@@ -36,6 +37,8 @@ async def upsert_advisories(records: list[AdvisoryRecord]) -> int:
                 await cursor.execute("DELETE FROM vulnerability_knowledge_edges WHERE advisory_key=%s", (source_key,))
                 for cwe in record.cwes:
                     await cursor.execute("INSERT INTO vulnerability_knowledge_edges(source_node,relation,target_node,advisory_key) VALUES(%s,'classified_as',%s,%s) ON CONFLICT DO NOTHING", (f"advisory:{record.advisory_id}", f"cwe:{cwe}", source_key))
+                for remediation in get_curated_remediation(record.cwes):
+                    await cursor.execute("INSERT INTO vulnerability_knowledge_edges(source_node,relation,target_node,advisory_key) VALUES(%s,'mitigated_by',%s,%s) ON CONFLICT DO NOTHING", (f"cwe:{remediation['cwe_id']}", f"remediation:{remediation['cwe_id']}:curated-v1", source_key))
                 for package in record.affected:
                     node = f"package:{package.ecosystem.casefold()}:{package.name.casefold()}"
                     await cursor.execute("INSERT INTO vulnerability_knowledge_edges(source_node,relation,target_node,advisory_key) VALUES(%s,'affects',%s,%s) ON CONFLICT DO NOTHING", (f"advisory:{record.advisory_id}", node, source_key))
@@ -84,6 +87,10 @@ async def graph_for_advisory(advisory_id: str) -> dict[str, list[dict[str, str]]
     for row in rows:
         for node_id in (row["source_node"], row["target_node"]):
             kind, _, label = node_id.partition(":")
+            if kind == "remediation":
+                cwe_id = label.split(":", 1)[0]
+                matches = get_curated_remediation([cwe_id])
+                label = matches[0]["title"] if matches else label
             nodes[node_id] = {"id": node_id, "type": kind, "label": label}
         edges.append({"source": row["source_node"], "relation": row["relation"], "target": row["target_node"], "evidence": row["advisory_key"]})
     return {"nodes": list(nodes.values()), "edges": edges}
