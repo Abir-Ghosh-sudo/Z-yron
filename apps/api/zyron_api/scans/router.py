@@ -10,13 +10,15 @@ from pydantic import BaseModel, ConfigDict
 
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
-from zyron_api.persistence.postgres import DatabaseNotConfigured
+from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
 from zyron_api.persistence.scans import (
     cancel_queued_scan,
     create_scan,
     get_scan,
     list_scans,
 )
+from zyron_api.persistence.scan_tasks import list_scan_tasks
+from zyron_api.scans.planner import build_scan_plan
 
 router = APIRouter(prefix="/api/v1/scans", tags=["assessment-lifecycle"])
 
@@ -36,6 +38,60 @@ class ScanRecord(BaseModel):
 class CreateScanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope_snapshot_id: str
+
+
+@router.get("/plan/{scope_snapshot_id}")
+async def preview_assessment_plan(
+    scope_snapshot_id: str,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
+) -> dict[str, object]:
+    """Preview scanner selection and unsupported coverage for an owned immutable scope."""
+    try:
+        snapshot = await get_scope_snapshot(scope_snapshot_id, owner_id=principal.user_id)
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Scope persistence is not configured") from None
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Authorized scope not found")
+    if snapshot.authorization.valid_until <= datetime.now().astimezone():
+        raise HTTPException(status_code=403, detail="Scope authorization has expired")
+    plan = build_scan_plan(snapshot)
+    return {
+        "scope_snapshot_id": plan.scope_snapshot_id,
+        "targets": list(plan.targets),
+        "authorized_modes": list(plan.authorized_modes),
+        "coverage": plan.coverage,
+        "unsupported_techniques": list(plan.unsupported_techniques),
+        "tasks": [
+            {
+                "task_id": task.task_id,
+                "kind": task.kind,
+                "target_origin": task.target_origin,
+                "technique_ids": list(task.technique_ids),
+                "tool_id": task.tool_id,
+                "status": task.status,
+                "reason": task.reason,
+            }
+            for task in plan.tasks
+        ],
+        "limitations": [
+            "Only the passive HTTP metadata scanner is currently executable by the scan worker.",
+            "A planned task is not a claim that a technique has been tested or confirmed.",
+            "Active DAST, browser, identity, DNS-provider and stateful workflow adapters are not yet registered.",
+        ],
+    }
+
+
+@router.get("/{scan_id}/tasks")
+async def read_scan_tasks(
+    scan_id: UUID,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_READ)),
+) -> list[dict[str, object]]:
+    """Return the owner-scoped scanner/agent task execution ledger."""
+    try:
+        rows = await list_scan_tasks(scan_id=scan_id, requested_by=principal.user_id)
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Scanner task persistence is not configured") from None
+    return rows
 
 
 @router.post("", response_model=ScanRecord, status_code=status.HTTP_201_CREATED)
