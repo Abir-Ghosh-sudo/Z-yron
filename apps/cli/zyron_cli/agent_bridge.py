@@ -8,6 +8,7 @@ import os
 import random
 import shutil
 import signal
+import subprocess
 import time
 import uuid
 from collections.abc import Sequence
@@ -44,8 +45,19 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _process_group_options(*, windows: bool | None = None) -> dict[str, int | bool]:
+    """Use a process group on POSIX and a new process group on Windows."""
+    is_windows = os.name == "nt" if windows is None else windows
+    if is_windows:
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+    return {"start_new_session": True}
+
+
 def _kill_process_group(process: asyncio.subprocess.Process) -> None:
     if process.returncode is not None:
+        return
+    if os.name == "nt":
+        process.kill()
         return
     try:
         os.killpg(process.pid, signal.SIGKILL)
@@ -151,7 +163,7 @@ async def _run_command(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=child_env,
-            start_new_session=True,
+            **_process_group_options(),
         )
         assert process.stdin and process.stdout and process.stderr
         process.stdin.write(prompt.encode("utf-8"))
