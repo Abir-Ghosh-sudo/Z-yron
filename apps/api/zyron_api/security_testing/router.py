@@ -31,7 +31,7 @@ router = APIRouter(prefix="/api/v1", tags=["security-analysis"])
 async def get_security_techniques(
     principal: Principal = Depends(require_permissions(Permission.PROJECT_READ)),
 ) -> dict[str, object]:
-    return {"count": 40, "techniques": catalogue_payload(),
+    return {"count": 41, "techniques": catalogue_payload(),
             "note": "Catalogue status describes source-rule availability, not full DAST/API coverage."}
 
 @router.get("/security-techniques/coverage")
