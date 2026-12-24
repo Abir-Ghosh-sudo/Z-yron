@@ -1,0 +1,117 @@
+"""Scope-aware planning and capability-based scanner selection.
+
+The planner never infers authorization from a URL or scanner availability. It only
+selects adapters whose mode is explicitly present in the immutable scope snapshot.
+Unsupported techniques are surfaced in coverage instead of silently marked complete.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from zyron_api.policy.scope import ScopeSnapshot
+from zyron_api.security_testing.catalog import TECHNIQUES
+
+TaskKind = Literal["scanner", "agent"]
+TaskStatus = Literal["planned", "unsupported", "approval_required"]
+
+
+@dataclass(frozen=True, slots=True)
+class ScannerCapability:
+    scanner_id: str
+    display_name: str
+    modes: frozenset[str]
+    techniques: frozenset[int]
+    safe_by_default: bool
+    requires_staging: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedTask:
+    task_id: str
+    kind: TaskKind
+    target_origin: str
+    technique_ids: tuple[int, ...]
+    tool_id: str
+    status: TaskStatus
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class ScanPlan:
+    scope_snapshot_id: str
+    targets: tuple[str, ...]
+    tasks: tuple[PlannedTask, ...]
+    unsupported_techniques: tuple[int, ...]
+    authorized_modes: tuple[str, ...]
+
+    @property
+    def coverage(self) -> dict[str, int]:
+        return {
+            "planned_tasks": sum(task.status == "planned" for task in self.tasks),
+            "unsupported_tasks": sum(task.status == "unsupported" for task in self.tasks),
+            "approval_required_tasks": sum(task.status == "approval_required" for task in self.tasks),
+            "techniques_requested": len(self.unsupported_techniques) + len({
+                technique for task in self.tasks for technique in task.technique_ids
+            }),
+            "techniques_unsupported": len(self.unsupported_techniques),
+        }
+
+
+# This registry contains only scanners that are actually wired into the current worker.
+# Passive HTTP is the existing pinned-DNS, no-redirect HEAD adapter. No placeholder
+# external scanner is advertised as executable.
+SCANNER_CAPABILITIES: tuple[ScannerCapability, ...] = (
+    ScannerCapability(
+        scanner_id="passive_http_metadata",
+        display_name="Passive HTTP metadata and security-header scanner",
+        modes=frozenset({"passive"}),
+        techniques=frozenset({23, 25, 34, 35, 40}),
+        safe_by_default=True,
+    ),
+)
+
+
+def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
+    """Create deterministic per-target tasks from a frozen authorized scope."""
+    modes = frozenset(snapshot.allowed_test_categories)
+    tasks: list[PlannedTask] = []
+    planned_techniques: set[int] = set()
+
+    for target in snapshot.targets:
+        for capability in SCANNER_CAPABILITIES:
+            if not capability.safe_by_default or not (capability.modes & modes):
+                continue
+            techniques = tuple(sorted(capability.techniques))
+            tasks.append(PlannedTask(
+                task_id=f"{target.origin}|{capability.scanner_id}",
+                kind="scanner",
+                target_origin=target.origin,
+                technique_ids=techniques,
+                tool_id=capability.scanner_id,
+                status="planned",
+                reason="Explicit scope mode and implemented scanner capability match.",
+            ))
+            planned_techniques.update(techniques)
+
+    requested = {technique.id for technique in TECHNIQUES}
+    unsupported = tuple(sorted(requested - planned_techniques))
+    for target in snapshot.targets:
+        for mode in sorted(modes - {"passive"}):
+            tasks.append(PlannedTask(
+                task_id=f"{target.origin}|unsupported|{mode}",
+                kind="scanner",
+                target_origin=target.origin,
+                technique_ids=(),
+                tool_id=f"no_adapter_for_{mode}",
+                status="unsupported",
+                reason=f"No operational scanner adapter is registered for authorized mode '{mode}'.",
+            ))
+
+    return ScanPlan(
+        scope_snapshot_id=snapshot.snapshot_id,
+        targets=tuple(target.origin for target in snapshot.targets),
+        tasks=tuple(tasks),
+        unsupported_techniques=unsupported,
+        authorized_modes=tuple(sorted(modes)),
+    )
