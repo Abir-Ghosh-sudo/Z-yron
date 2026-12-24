@@ -268,7 +268,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 },
             )
             for issue in issues:
-                technique_id = 23 if issue.startswith("cors-") else 40 if issue.startswith("server-") else None
+                technique_id = 23 if issue.startswith("cors-") else 40 if issue in {"server", "x-powered-by", "x-aspnet-version"} else None
                 if technique_id is None:
                     continue
                 base_remediation = remediation_for(technique_id)
@@ -351,7 +351,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 matching_issues = [
                     issue for issue in issue_list
                     if (technique_id == 23 and issue.startswith("cors-"))
-                    or (technique_id == 40 and issue.startswith("server-"))
+                    or (technique_id == 40 and issue in {"server", "x-powered-by", "x-aspnet-version"})
                 ]
                 for issue in matching_issues:
                     confidence = calculate_confidence(
