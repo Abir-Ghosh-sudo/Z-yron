@@ -216,3 +216,33 @@ def test_reembedding_rejects_non_finite_and_inconsistent_vectors_before_db_acces
             )
 
     asyncio.run(scenario())
+
+
+def test_dedicated_rag_worker_entrypoint_closes_database_pool(monkeypatch) -> None:
+    from zyron_api import rag_worker_main
+
+    events: list[str] = []
+
+    def validate() -> None:
+        events.append("validate")
+
+    async def open_database() -> None:
+        events.append("open")
+
+    async def close_database() -> None:
+        events.append("close")
+
+    async def stop_worker(*, worker_id: str) -> None:
+        events.append(f"worker:{worker_id}")
+        raise RuntimeError("test stop")
+
+    monkeypatch.setattr(rag_worker_main, "validate_runtime_configuration", validate)
+    monkeypatch.setattr(rag_worker_main, "open_pool", open_database)
+    monkeypatch.setattr(rag_worker_main, "close_pool", close_database)
+    monkeypatch.setattr(rag_worker_main, "run_rag_ingestion_worker", stop_worker)
+    monkeypatch.setattr(rag_worker_main.socket, "gethostname", lambda: "test-host")
+
+    with pytest.raises(RuntimeError, match="test stop"):
+        asyncio.run(rag_worker_main.main())
+
+    assert events == ["validate", "open", "worker:test-host-rag", "close"]
