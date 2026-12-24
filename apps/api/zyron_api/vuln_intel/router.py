@@ -28,11 +28,13 @@ class FindingContextRequest(BaseModel):
     version: str | None = Field(default=None, max_length=128)
 @router.get("/advisories")
 async def advisories(query: str | None = None, cwe: str | None = None, limit: int = 50, _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
-    if limit < 1 or limit > 100: raise HTTPException(422, "limit must be 1..100")
+    if limit < 1 or limit > 100:
+        raise HTTPException(422, "limit must be 1..100")
     return {"advisories": await list_advisories(query=query, cwe=cwe, limit=limit)}
 @router.get("/advisories/{advisory_id}/graph")
 async def advisory_graph(advisory_id: str, _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
-    if len(advisory_id) > 160: raise HTTPException(422, "Invalid advisory identifier")
+    if len(advisory_id) > 160:
+        raise HTTPException(422, "Invalid advisory identifier")
     return await graph_for_advisory(advisory_id)
 @router.get("/freshness")
 async def freshness(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
@@ -40,30 +42,39 @@ async def freshness(_principal: Principal = Depends(require_permissions(Permissi
 
 @router.get("/weaknesses")
 async def weaknesses(query: str | None = None, cwe_id: str | None = None, limit: int = 50, _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
-    if limit < 1 or limit > 100: raise HTTPException(422, "limit must be 1..100")
+    if limit < 1 or limit > 100:
+        raise HTTPException(422, "limit must be 1..100")
     return {"weaknesses": await search_cwe_weaknesses(query=query, cwe_id=cwe_id, limit=limit)}
 
 @router.post("/sync/cwe")
 async def trigger_cwe_sync(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
-    try: return await sync_cwe_catalog()
-    except Exception: raise HTTPException(503, "MITRE CWE catalog synchronization failed") from None
+    try:
+        return await sync_cwe_catalog()
+    except Exception:
+        raise HTTPException(503, "MITRE CWE catalog synchronization failed") from None
 @router.post("/sync/nvd")
 async def trigger_nvd_sync(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
-    try: return await sync_nvd(max_pages=10)
-    except Exception: raise HTTPException(503, "NVD synchronization failed; inspect feed health") from None
+    try:
+        return await sync_nvd(max_pages=10)
+    except Exception:
+        raise HTTPException(503, "NVD synchronization failed; inspect feed health") from None
 @router.post("/sync/cisa-kev")
 async def trigger_kev_sync(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
-    try: return await sync_cisa_kev()
-    except Exception: raise HTTPException(503, "CISA KEV synchronization failed; inspect feed health") from None
+    try:
+        return await sync_cisa_kev()
+    except Exception:
+        raise HTTPException(503, "CISA KEV synchronization failed; inspect feed health") from None
 @router.post("/packages/query")
 async def query_packages(payload: list[PackageQuery], _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
-    if not payload or len(payload) > 100: raise HTTPException(422, "Submit 1..100 packages")
+    if not payload or len(payload) > 100:
+        raise HTTPException(422, "Submit 1..100 packages")
     try:
         results = await query_osv_batch([item.model_dump() for item in payload])
         records = [record for group in results for record in group]
         persisted = await upsert_advisories(records)
         await record_feed_result(source="osv", seen=len(records), upserted=persisted)
-    except Exception: raise HTTPException(503, "OSV query or persistence service is unavailable") from None
+    except Exception:
+        raise HTTPException(503, "OSV query or persistence service is unavailable") from None
     return {"results": [{"package": item.model_dump(), "advisories": [record.model_dump(mode="json") for record in records]} for item, records in zip(payload, results, strict=True)], "records_persisted": persisted}
 @router.post("/finding-context")
 async def finding_context(payload: FindingContextRequest, _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
