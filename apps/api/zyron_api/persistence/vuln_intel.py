@@ -9,7 +9,8 @@ from zyron_api.vuln_intel.curated import get_curated_remediation
 from zyron_api.vuln_intel.versioning import package_is_affected
 
 async def upsert_advisories(records: list[AdvisoryRecord]) -> int:
-    if len(records) > 5000: raise ValueError("A persistence batch is limited to 5000 advisories")
+    if len(records) > 5000:
+        raise ValueError("A persistence batch is limited to 5000 advisories")
     count = 0
     async with connection() as conn:
         async with conn.cursor() as cursor:
@@ -33,7 +34,8 @@ async def upsert_advisories(records: list[AdvisoryRecord]) -> int:
                      json.dumps(payload["affected"]), json.dumps(payload["references"]), record.published_at,
                      record.modified_at, record.source_modified_at, record.withdrawn, record.raw_digest, json.dumps(payload)),
                 )
-                if await cursor.fetchone(): count += 1
+                if await cursor.fetchone():
+                    count += 1
                 await cursor.execute("DELETE FROM vulnerability_knowledge_edges WHERE advisory_key=%s", (source_key,))
                 for cwe in record.cwes:
                     await cursor.execute("INSERT INTO vulnerability_knowledge_edges(source_node,relation,target_node,advisory_key) VALUES(%s,'classified_as',%s,%s) ON CONFLICT DO NOTHING", (f"advisory:{record.advisory_id}", f"cwe:{cwe}", source_key))
