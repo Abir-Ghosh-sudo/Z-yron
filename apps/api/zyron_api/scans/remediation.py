@@ -13,6 +13,10 @@ class Remediation:
 
 
 _GUIDANCE: dict[int, Remediation] = {
+    23: Remediation("Restrict cross-origin resource sharing",
+        "Allow only trusted, exact origins; never combine wildcard origins with credentials; validate requested methods and headers.",
+        "Use controlled browser-origin fixtures to verify trusted origins succeed and untrusted origins receive no permissive CORS response.",
+        "OWASP CORS misconfiguration exact origin allowlist credentialed requests"),
     21: Remediation("Harden JWT validation",
         "Allow-list signing algorithms; verify signature, issuer, audience, expiry and trusted key source. Reject unsigned or algorithm-confused tokens.",
         "Add negative tests for invalid signatures, issuer/audience mismatch, expired tokens and disallowed algorithms.",
