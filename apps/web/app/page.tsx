@@ -1,3 +1,2 @@
-"use client";
-import FibreLanding from "./FibreLanding";
-export default function Home(){ return <FibreLanding/>; }
+import SiteLanding from "./SiteLanding";
+export default function Home(){return <SiteLanding/>;}
