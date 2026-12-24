@@ -13,6 +13,24 @@ services:
         condition: service_healthy
     restart: "no"
 
+  rag-worker:
+    build:
+      context: .
+      dockerfile: deploy/docker/api.Dockerfile
+    env_file: .env
+    environment:
+      APP_ENV: production
+      PYTHONPATH: /app/apps/api
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zyron}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-zyron}
+      REDIS_URL: redis://redis:6379/0
+    command: ["uv", "run", "--frozen", "python", "-m", "zyron_api.rag_worker_main"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
   worker:
     profiles: ["worker"]
     build:
