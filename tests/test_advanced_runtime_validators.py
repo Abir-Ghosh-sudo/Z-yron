@@ -113,3 +113,65 @@ def test_raw_secrets_are_rejected_from_evidence(context):
     facts = {"cookie": "session=secret"}
     with pytest.raises(ValidationInputError):
         ADAPTERS["information_disclosure"].evaluate(observe(context, "info-a", facts))
+
+
+
+@pytest.mark.parametrize(
+    ("name", "facts", "expected"),
+    [
+        ("privilege_escalation", {
+            "principal_role": "viewer", "resource_required_role": "admin",
+            "observed_access": True, "control_access": False, "identity_pair_verified": True,
+        }, "policy_violation"),
+        ("cache_deception", {
+            "personalized_response": True, "cacheable_response": True,
+            "static_suffix_route": True, "cache_key_fingerprint": "k",
+            "control_cache_key_fingerprint": "k", "staging_harness": True,
+        }, "personalized_content_cacheable"),
+        ("dns_rebinding", {
+            "initial_answer_fingerprint": "public", "later_answer_fingerprint": "private",
+            "initial_address_class": "public", "later_address_class": "private",
+            "resolver_observation": "controlled-fixture", "controlled_domain": True,
+        }, "address_class_transition"),
+        ("race_condition", {
+            "staging_harness": True, "operation_id": "synthetic-op",
+            "expected_invariant": "one-effect", "observed_invariant": "two-effects",
+            "concurrency_level": 4, "runs": 10, "control_runs": 3, "duplicate_effects": 1,
+        }, "invariant_violation"),
+        ("business_logic", {
+            "workflow_name": "checkout", "expected_transition": "paid",
+            "observed_transition": "fulfilled", "control_transition": "paid",
+            "test_identity": "synthetic-user", "staging_harness": True,
+        }, "workflow_invariant_violation"),
+        ("information_disclosure", {
+            "exposed_metadata_names": ["x-powered-by"], "known_secret_canary_detected": False,
+            "response_fingerprint": "response", "baseline_fingerprint": "baseline",
+        }, "sensitive_metadata_exposed"),
+    ],
+)
+def test_technique_specific_adapters(context, name, facts, expected):
+    result = ADAPTERS[name].evaluate(observe(context, f"{name}-collector", facts))
+    assert result.outcome == expected
+    assert result.status == "potential"
+    assert result.evidence_fingerprint
+
+
+def test_verification_does_not_confirm_a_non_reproducible_observation(context):
+    first = {
+        "signature_valid": True, "issuer_valid": True, "audience_valid": True,
+        "algorithm_allowed": False, "key_source_trusted": True, "expiry_valid": True,
+    }
+    second = {**first, "algorithm_allowed": True}
+    primary = ADAPTERS["jwt"].evaluate(observe(context, "jwt-primary", first))
+    result = independently_verify(primary, observe(context, "jwt-independent", second, 1_800_000_001))
+    assert result.status == "potential"
+
+
+def test_dns_rebinding_requires_controlled_domain(context):
+    facts = {
+        "initial_answer_fingerprint": "a", "later_answer_fingerprint": "b",
+        "initial_address_class": "public", "later_address_class": "private",
+        "resolver_observation": "fixture", "controlled_domain": False,
+    }
+    with pytest.raises(ValidationInputError):
+        ADAPTERS["dns_rebinding"].evaluate(observe(context, "dns-fixture", facts))
