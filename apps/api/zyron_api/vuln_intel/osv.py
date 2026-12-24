@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 import httpx
@@ -21,7 +22,7 @@ def normalize_osv(item: dict[str, Any]) -> AdvisoryRecord | None:
     database_specific = item.get("database_specific")
     database_specific = database_specific if isinstance(database_specific, dict) else {}
     aliases = [value for value in item.get("aliases", []) if isinstance(value, str)] if isinstance(item.get("aliases"), list) else []
-    cwes = [value.upper() for value in database_specific.get("cwe_ids", []) if isinstance(value, str)] if isinstance(database_specific.get("cwe_ids"), list) else []
+    cwes = [value.upper() for value in database_specific.get("cwe_ids", []) if isinstance(value, str) and re.fullmatch(r"CWE-[0-9]{1,6}", value.upper())] if isinstance(database_specific.get("cwe_ids"), list) else []
     affected = []
     for package in item.get("affected", []) if isinstance(item.get("affected"), list) else []:
         if not isinstance(package, dict):
