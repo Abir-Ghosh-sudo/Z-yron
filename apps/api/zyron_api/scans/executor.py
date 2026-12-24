@@ -24,9 +24,11 @@ from zyron_api.policy.scope import ScopeError, enforce_scope
 from zyron_api.scans import http_assessment
 from zyron_api.scans.planner import build_scan_plan
 from zyron_api.scans.evidence import normalize_evidence
-from zyron_api.scans.remediation import remediation_for
+from zyron_api.scans.remediation import remediation_for, remediation_with_rag
 from zyron_api.persistence.scan_tasks import persist_planned_task, finish_planned_task
 from zyron_api.persistence.normalized_evidence import record_normalized_evidence
+from zyron_api.orchestration.engine import OrchestrationEngine
+from zyron_api.orchestration.models import AgentTask, TaskStatus, WorkflowPlan
 
 CHECK_ID = "ZY-PASSIVE-HTTP-HEADERS-001"
 SECURITY_HEADERS = (
@@ -192,7 +194,7 @@ def _status_issues(status_code: int) -> list[str]:
 
 
 async def execute_scan(scan: dict[str, Any]) -> None:
-    """Execute only passive HTTP header checks within a current immutable scope."""
+    """Execute a scope-planned scanner/agent DAG under the immutable scope snapshot."""
     scan_id = UUID(str(scan["scan_id"]))
     owner_id = str(scan["requested_by"])
     scope_id = str(scan["scope_snapshot_id"])
@@ -201,6 +203,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         raise ScopeError("Persisted authorized scope was not found")
     if snapshot.owner_id != owner_id:
         raise ScopeError("Scope owner does not match scan requester")
+
     plan = build_scan_plan(snapshot)
     for planned_task in plan.tasks:
         await persist_planned_task(scan_id=scan_id, task=planned_task)
@@ -210,70 +213,73 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 result={"reason": planned_task.reason, "no_network_activity": True},
             )
 
-    passive_tasks = {
-        task.target_origin: task for task in plan.tasks
-        if task.tool_id == "passive_http_metadata" and task.status == "planned"
-    }
-    if not passive_tasks:
+    executable = [task for task in plan.tasks if task.status == "planned"]
+    scanner_tasks = [task for task in executable if task.kind == "scanner"]
+    if not scanner_tasks:
         raise RuntimeError("NO_SUPPORTED_SCANNER_FOR_SCOPE")
 
-    for target_index, target in enumerate(snapshot.targets):
-        if target_index:
+    task_lookup = {task.task_id: task for task in executable}
+    workflow_tasks: list[AgentTask] = []
+    for task in executable:
+        agent_id = f"scanner:{task.tool_id}" if task.kind == "scanner" else f"agent:{task.tool_id}"
+        workflow_tasks.append(AgentTask(
+            task_id=task.task_id,
+            agent_id=agent_id,
+            objective=f"{task.reason} Target: {task.target_origin}",
+            depends_on=task.depends_on,
+            required_capabilities=(task.tool_id,),
+            timeout_seconds=45 if task.kind == "scanner" else 90,
+            max_attempts=1,
+        ))
+
+    target_last_scan: dict[str, float] = {}
+    async def scanner_executor(task: AgentTask, _results: dict[str, Any], _scope_id: str) -> dict[str, Any]:
+        planned = task_lookup[task.task_id]
+        if planned.tool_id != "passive_http_metadata":
+            raise RuntimeError("SCANNER_ADAPTER_NOT_REGISTERED")
+        enforce_scope(planned.target_origin, snapshot)
+        previous = target_last_scan.get(planned.target_origin)
+        if previous is not None:
             await asyncio.sleep(60 / snapshot.request_rate_per_minute)
-        enforce_scope(target.origin, snapshot)
-        task = passive_tasks.get(target.origin)
-        if task is None:
+        target_last_scan[planned.target_origin] = asyncio.get_running_loop().time()
+
+        try:
+            status_code, headers, pinned_address, duplicate_headers = await _head(planned.target_origin)
+            scheme = urlsplit(planned.target_origin).scheme
+            missing = http_assessment.missing_security_headers(headers, scheme)
+            issues = http_assessment.assessment_issues(headers, scheme, status_code)
+            issues.extend(f"duplicate-security-header:{name}" for name in duplicate_headers)
+            issues = sorted(set(issues))
+            await record_security_header_findings(
+                scan_id=scan_id, target_origin=planned.target_origin,
+                missing_headers=missing,
+            )
             await record_scan_evidence(
-                scan_id=scan_id, target_origin=target.origin,
-                check_id="ZY-SCAN-PLAN-001", outcome="blocked",
+                scan_id=scan_id, target_origin=planned.target_origin,
+                check_id="ZY-SCAN-PLAN-001", outcome="observed",
                 details={
                     "scope_snapshot_id": snapshot.snapshot_id,
+                    "scanner": planned.tool_id,
                     "authorized_modes": plan.authorized_modes,
                     "coverage": plan.coverage,
                     "unsupported_techniques": list(plan.unsupported_techniques),
-                    "reason": "No implemented scanner adapter matches this target's authorized modes.",
+                    "planned_techniques": list(planned.technique_ids),
                 },
             )
-            continue
-        try:
-            status_code, headers, pinned_address, duplicate_headers = await _head(target.origin)
-            scheme = urlsplit(target.origin).scheme
-            missing = http_assessment.missing_security_headers(headers, scheme)
-            passive_issues = http_assessment.assessment_issues(
-                headers, scheme, status_code
-            )
-            passive_issues.extend(
-                f"duplicate-security-header:{name}" for name in duplicate_headers
-            )
-            passive_issues = sorted(set(passive_issues))
-            await record_security_header_findings(
-                scan_id=scan_id,
-                target_origin=target.origin,
-                missing_headers=missing,
-            )
-            plan_details = {
-                "scope_snapshot_id": snapshot.snapshot_id,
-                "scanner": task.tool_id,
-                "authorized_modes": plan.authorized_modes,
-                "coverage": plan.coverage,
-                "unsupported_techniques": list(plan.unsupported_techniques),
-                "planned_techniques": list(task.technique_ids),
-            }
-            await record_scan_evidence(
-                scan_id=scan_id, target_origin=target.origin,
-                check_id="ZY-SCAN-PLAN-001", outcome="observed",
-                details=plan_details,
-            )
-            for issue in passive_issues:
-                technique_id = 23 if issue.startswith("cors-") else 40 if issue.startswith("server-") else 34 if "cache" in issue else 40
+            for issue in issues:
+                technique_id = 23 if issue.startswith("cors-") else 40 if issue.startswith("server-") else None
+                if technique_id is None:
+                    continue
+                base_remediation = remediation_for(technique_id)
                 normalized = normalize_evidence(
-                    scan_id=str(scan_id), target_origin=target.origin,
+                    scan_id=str(scan_id), target_origin=planned.target_origin,
                     check_id=f"ZY-PASSIVE-{technique_id}-{issue[:60]}",
                     technique_id=technique_id, outcome="observed",
-                    details={"issue": issue, "http_status": status_code,
-                             "scanner": task.tool_id, "redirect_followed": False,
-                             "remediation": (remediation_for(technique_id).recommendation
-                                             if remediation_for(technique_id) else None)},
+                    details={
+                        "issue": issue, "http_status": status_code,
+                        "scanner": planned.tool_id, "redirect_followed": False,
+                        "remediation": base_remediation.recommendation if base_remediation else None,
+                    },
                     signal_strength=0.55, reproducibility=0.35,
                     source_reliability=0.85, scope_valid=True,
                     independently_verified=False,
@@ -282,33 +288,118 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                     scan_id=scan_id, evidence=normalized,
                     provenance="authorized passive HTTP HEAD response metadata",
                 )
-            await finish_planned_task(
-                scan_id=scan_id, task=task, status="completed",
-                result={"http_status": status_code, "issue_count": len(passive_issues),
-                        "evidence_check": CHECK_ID, "redirect_followed": False},
-            )
             await record_scan_evidence(
-                scan_id=scan_id,
-                target_origin=target.origin,
-                check_id=CHECK_ID,
-                outcome="observed",
+                scan_id=scan_id, target_origin=planned.target_origin,
+                check_id=CHECK_ID, outcome="observed",
                 details={
                     "http_status": status_code,
                     "resolved_address": pinned_address,
                     "redirect_followed": False,
                     "missing_security_headers": missing,
-                    "passive_assessment_issues": passive_issues,
+                    "passive_assessment_issues": issues,
                     "present_security_headers": sorted(
-                        name for name in SECURITY_HEADERS if name in headers and (name != "strict-transport-security" or urlsplit(target.origin).scheme == "https")
+                        name for name in SECURITY_HEADERS
+                        if name in headers and (
+                            name != "strict-transport-security" or scheme == "https"
+                        )
                     ),
                 },
             )
+            return {
+                "target_origin": planned.target_origin,
+                "http_status": status_code,
+                "issue_count": len(issues),
+                "issues": issues,
+                "missing_security_headers": missing,
+                "technique_ids": list(planned.technique_ids),
+                "independent_verification": "not_available",
+            }
         except (OSError, TimeoutError, ValueError, asyncio.LimitOverrunError) as exc:
             await record_scan_evidence(
-                scan_id=scan_id,
-                target_origin=target.origin,
-                check_id=CHECK_ID,
-                outcome="error",
+                scan_id=scan_id, target_origin=planned.target_origin,
+                check_id=CHECK_ID, outcome="error",
                 details={"error_code": type(exc).__name__},
             )
             raise RuntimeError("PASSIVE_HTTP_CHECK_FAILED") from None
+
+    async def reviewer_executor(task: AgentTask, results: dict[str, Any], _scope_id: str) -> dict[str, Any]:
+        planned = task_lookup[task.task_id]
+        dependency = results.get(planned.depends_on[0]) if planned.depends_on else None
+        if dependency is None or dependency.status != TaskStatus.SUCCEEDED:
+            raise RuntimeError("SCANNER_RESULT_MISSING")
+        scanner_output = dependency.output
+        issue_list = scanner_output.get("issues", [])
+        technique_ids = sorted({
+            23 if issue.startswith("cors-") else 40
+            for issue in issue_list
+            if issue.startswith("cors-") or issue.startswith("server-")
+        })
+        recommendations = []
+        for technique_id in technique_ids:
+            guidance = await remediation_with_rag(
+                owner_id=owner_id, technique_id=technique_id,
+            )
+            if guidance is not None:
+                recommendations.append({
+                    "technique_id": technique_id,
+                    **guidance,
+                    "confidence": 0.55,
+                    "status": "potential",
+                    "independent_verification": "not_available",
+                })
+        await record_scan_evidence(
+            scan_id=scan_id, target_origin=planned.target_origin,
+            check_id="ZY-AGENT-EVIDENCE-REVIEW-001", outcome="observed",
+            details={
+                "reviewer": "local_evidence_review",
+                "scanner_task_id": planned.depends_on[0],
+                "issue_count": len(issue_list),
+                "recommendations": recommendations,
+                "confirmed_findings": 0,
+            },
+        )
+        return {
+            "target_origin": planned.target_origin,
+            "reviewed_issue_count": len(issue_list),
+            "recommendations": recommendations,
+            "confirmed_findings": 0,
+        }
+
+    engine = OrchestrationEngine({
+        "scanner:passive_http_metadata": scanner_executor,
+        "agent:local_evidence_review": reviewer_executor,
+    })
+    workflow = WorkflowPlan(
+        workflow_id=str(scan_id), owner_id=owner_id,
+        scope_snapshot_id=snapshot.snapshot_id,
+        tasks=tuple(workflow_tasks), max_concurrency=1,
+        allow_partial_results=False,
+    )
+    state = await engine.run(workflow)
+
+    for planned in executable:
+        result = state.results.get(planned.task_id)
+        if result is None or result.status != TaskStatus.SUCCEEDED:
+            await finish_planned_task(
+                scan_id=scan_id, task=planned, status="failed",
+                result={"error_code": result.error_code if result else "TASK_RESULT_MISSING"},
+            )
+            raise RuntimeError("SCAN_WORKFLOW_TASK_FAILED")
+        await finish_planned_task(
+            scan_id=scan_id, task=planned, status="completed",
+            result=result.output,
+        )
+
+    await record_scan_evidence(
+        scan_id=scan_id, target_origin=snapshot.targets[0].origin,
+        check_id="ZY-SCAN-COVERAGE-001", outcome="observed",
+        details={
+            "coverage": plan.coverage,
+            "unsupported_techniques": list(plan.unsupported_techniques),
+            "authorized_modes": plan.authorized_modes,
+            "scanner_tasks": len(scanner_tasks),
+            "agent_tasks": sum(task.kind == "agent" for task in executable),
+            "independent_validation": "not_available_for_current_passive_adapter",
+            "dynamic_dast_complete": False,
+        },
+    )
