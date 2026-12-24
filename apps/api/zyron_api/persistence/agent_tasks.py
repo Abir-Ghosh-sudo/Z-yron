@@ -153,3 +153,23 @@ async def cancel_agent_task(*, task_id: UUID, owner_id: str) -> dict[str, Any] |
             await cursor.execute(query, (task_id, owner_id))
             row = await cursor.fetchone()
             return dict(row) if row else None
+
+
+async def retry_agent_task(*, task_id: UUID, owner_id: str) -> dict[str, Any] | None:
+    """Requeue an explicitly retried failed task only while its agent is active."""
+    query = f"""
+        UPDATE agent_tasks AS t
+        SET status = 'pending', lease_until = NULL, error_code = NULL,
+            completed_at = NULL, updated_at = NOW()
+        FROM agent_connections AS c
+        WHERE t.agent_connection_id = c.agent_connection_id
+          AND t.task_id = %s AND t.owner_id = %s
+          AND t.status = 'failed' AND t.attempt < t.max_attempts
+          AND c.owner_id = t.owner_id AND c.status = 'active'
+        RETURNING {_TASK_RETURNING_COLUMNS}
+    """
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(query, (task_id, owner_id))
+            row = await cursor.fetchone()
+            return dict(row) if row else None
