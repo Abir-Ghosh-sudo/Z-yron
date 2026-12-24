@@ -114,7 +114,8 @@ function FibreCanvas({ progress }: { progress: number }) {
     const sloc=gl.getAttribLocation(program,"aSeed"); gl.enableVertexAttribArray(sloc); gl.vertexAttribPointer(sloc,4,gl.FLOAT,false,0,0);
     const resolution=gl.getUniformLocation(program,"uResolution"), time=gl.getUniformLocation(program,"uTime"), story=gl.getUniformLocation(program,"uStory"), intro=gl.getUniformLocation(program,"uIntro");
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.clearColor(.055,.035,.018,1);
-    let raf=0, start=performance.now(), last=0, smooth=0, running=true;
+    const start=performance.now();
+    let raf=0, last=0, smooth=0, running=true;
     const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const resize=()=>{const dpr=Math.min(window.devicePixelRatio||1,1.6);el.width=Math.floor(el.clientWidth*dpr);el.height=Math.floor(el.clientHeight*dpr);gl.viewport(0,0,el.width,el.height);gl.uniform2f(resolution,el.width,el.height);};
     resize(); window.addEventListener("resize",resize);
