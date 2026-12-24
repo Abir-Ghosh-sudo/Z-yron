@@ -61,7 +61,7 @@ export default function Home() {
     let active = true;
     const refresh = async () => {
       try {
-        const response = await fetch(apiBase.replace(/\\/$/, "") + "/api/v1/agent-hub/dashboard", {
+        const response = await fetch(apiBase.replace(/\/$/, "") + "/api/v1/agent-hub/dashboard", {
           headers: { Authorization: "Bearer " + apiToken.trim() }, cache: "no-store",
         });
         const data = await response.json();
@@ -86,7 +86,7 @@ export default function Home() {
     const refresh = async () => {
       try {
         const response = await fetch(
-          apiBase.replace(/\\/$/, "") + "/api/v1/agent-hub/tasks/" + selectedTask + "/events",
+          apiBase.replace(/\/$/, "") + "/api/v1/agent-hub/tasks/" + selectedTask + "/events",
           { headers: { Authorization: "Bearer " + apiToken.trim() }, cache: "no-store" },
         );
         const data = await response.json();
@@ -104,7 +104,7 @@ export default function Home() {
   const retryAgentTask = async (taskId: string) => {
     setRetryingTask(taskId); setDashboardError("");
     try {
-      const response = await fetch(apiBase.replace(/\\/$/, "") + "/api/v1/agent-hub/tasks/" + taskId + "/retry", {
+      const response = await fetch(apiBase.replace(/\/$/, "") + "/api/v1/agent-hub/tasks/" + taskId + "/retry", {
         method: "POST", headers: { Authorization: "Bearer " + apiToken.trim() },
       });
       const data = await response.json();
