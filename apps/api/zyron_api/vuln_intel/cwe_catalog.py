@@ -44,7 +44,8 @@ def parse_cwe_catalog(data: bytes) -> list[dict[str, Any]]:
         for node in element.iter():
             if node.tag.split("}")[-1] == "Mitigation":
                 value = " ".join("".join(node.itertext()).split())
-                if value: mitigations.append(value[:2000])
+                if value:
+                    mitigations.append(value[:2000])
         output.append({"cwe_id": f"CWE-{identifier}", "name": name, "description": child_text("Description", 12000), "extended_description": child_text("Extended_Description", 20000), "likelihood": child_text("Likelihood_Of_Exploit", 120), "mitigations": mitigations[:30], "source_url": f"https://cwe.mitre.org/data/definitions/{identifier}.html"})
         if len(output) > MAX_WEAKNESSES:
             raise ValueError("CWE catalog exceeds the 50000 weakness limit")
