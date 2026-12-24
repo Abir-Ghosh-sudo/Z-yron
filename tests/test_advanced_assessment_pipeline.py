@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import time
 
 import pytest
@@ -51,7 +50,7 @@ def test_verification_rejects_same_adapter_or_same_provenance():
     primary = ADAPTERS["jwt"].evaluate(observation("collector-a", facts, "same"))
     with pytest.raises(ValidationInputError, match="distinct adapter"):
         independently_verify(primary, observation("collector-a", facts, "different"))
-    with pytest.raises(ValidationInputError, match="distinct adapter"):
+    with pytest.raises(ValidationInputError, match="distinct provenance"):
         independently_verify(primary, observation("collector-b", facts, "same"))
 
 
@@ -97,3 +96,23 @@ def test_advanced_router_exposes_owner_scoped_observation_contract():
 
     paths = {route.path for route in router.routes}
     assert "/api/v1/scans/{scan_id}/advanced-observations" in paths
+
+
+
+def test_nested_secret_fields_are_rejected():
+    obs = observation("collector", {"metadata": {"headers": {"authorization": "synthetic"}}}, "fixture")
+    with pytest.raises(ValidationInputError, match="secret-bearing"):
+        obs.validate()
+
+
+def test_non_staging_context_is_rejected():
+    obs = Observation(
+        adapter="collector",
+        context=AuthorizedContext(
+            project_id="p", scope_id="s", target="https://staging.example.test",
+            authorized=True, staging=False,
+        ),
+        facts={}, provenance="fixture", observed_at=int(time.time()),
+    )
+    with pytest.raises(ValidationInputError, match="staging authorization"):
+        obs.validate()
