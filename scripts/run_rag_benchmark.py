@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from zyron_api.rag.evaluation import evaluate_dataset
 from zyron_api.rag.ranking import rank_candidates
 from zyron_api.vuln_intel.benchmark import run_regression_benchmark
 
