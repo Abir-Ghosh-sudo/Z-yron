@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from zyron_cli.provider_auth import AUTH_PROBES, parse_auth_probe
 from zyron_cli.provider_adapters import (
     build_invocation,
     discover_local_capabilities,
@@ -198,7 +199,7 @@ async def _run_command(
 
 
 async def _probe_provider(provider: str, executable: str | None, require_sandbox: bool) -> str:
-    """Verify the selected local CLI before advertising its capabilities."""
+    """Check CLI availability and authentication without opening interactive login."""
     try:
         command, _ = build_invocation(provider, executable, [], None)
     except ValueError as exc:
@@ -207,42 +208,66 @@ async def _probe_provider(provider: str, executable: str | None, require_sandbox
     if not resolved:
         raise SystemExit(f"Provider executable not found: {command}")
     if provider in {"generic", "grok"}:
-        return "user-managed"
-    invocation = [resolved, "--version"]
-    if require_sandbox:
-        if not shutil.which("bwrap"):
-            raise SystemExit("bubblewrap is required for the provider handshake.")
-        try:
-            invocation = _sandbox_argv(resolved, ["--version"], provider)
-        except ValueError as exc:
-            raise SystemExit("Provider executable is outside the sandbox allowlist.") from exc
-    process = await asyncio.create_subprocess_exec(
-        *invocation,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        env={
-            key: value for key, value in os.environ.items()
-            if key in {"PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"}
-        },
-        start_new_session=True,
-    )
-    assert process.stdout is not None and process.stderr is not None
-    stdout_task = asyncio.create_task(_read_bounded(process.stdout, process))
-    stderr_task = asyncio.create_task(_read_bounded(process.stderr, process))
-    try:
-        stdout, stderr, code = await asyncio.wait_for(
-            asyncio.gather(stdout_task, stderr_task, process.wait()), timeout=8,
-        )
-    except TimeoutError as exc:
-        _kill_process_group(process)
-        await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
-        raise SystemExit("Provider version handshake timed out.") from exc
-    if code != 0:
-        detail = stderr.decode("utf-8", "replace")[:300]
-        raise SystemExit(f"Provider version handshake failed: {detail}")
-    version = (stdout or stderr).decode("utf-8", "replace").strip()
-    return version[:120] or "version-unreported"
+        return "user-managed (authentication not independently verifiable)"
 
+    async def run_probe(argv: list[str], timeout: int = 8) -> tuple[int, str, str]:
+        invocation = [resolved, *argv]
+        if require_sandbox:
+            if not shutil.which("bwrap"):
+                raise SystemExit("bubblewrap is required for the provider handshake.")
+            try:
+                invocation = _sandbox_argv(resolved, argv, provider)
+            except ValueError as exc:
+                raise SystemExit("Provider executable is outside the sandbox allowlist.") from exc
+        process = await asyncio.create_subprocess_exec(
+            *invocation,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env={
+                key: value for key, value in os.environ.items()
+                if key in {
+                    "PATH", "HOME", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR",
+                    *(
+                        {"ANTHROPIC_API_KEY"} if provider == "claude-code" else
+                        {"OPENAI_API_KEY"} if provider == "codex" else
+                        {"GEMINI_API_KEY", "GOOGLE_API_KEY"} if provider == "gemini-cli" else
+                        set()
+                    ),
+                }
+            },
+            start_new_session=True,
+        )
+        assert process.stdout is not None and process.stderr is not None
+        out_task = asyncio.create_task(_read_bounded(process.stdout, process))
+        err_task = asyncio.create_task(_read_bounded(process.stderr, process))
+        try:
+            stdout, stderr, code = await asyncio.wait_for(
+                asyncio.gather(out_task, err_task, process.wait()), timeout=timeout,
+            )
+        except TimeoutError as exc:
+            _kill_process_group(process)
+            await asyncio.gather(out_task, err_task, return_exceptions=True)
+            raise SystemExit("Provider preflight timed out.") from exc
+        return code, stdout.decode("utf-8", "replace"), stderr.decode("utf-8", "replace")
+
+    code, stdout, stderr = await run_probe(["--version"])
+    if code != 0:
+        raise SystemExit("Provider version preflight failed.")
+    version = (stdout or stderr).strip()[:120] or "version-unreported"
+    auth_probe = AUTH_PROBES.get(provider)
+    if auth_probe is None or auth_probe.argv is None:
+        raise SystemExit(
+            f"{provider} has no supported non-interactive authentication status check; "
+            "the bridge will not advertise it as authenticated."
+        )
+    auth_code, auth_stdout, auth_stderr = await run_probe(list(auth_probe.argv))
+    auth = parse_auth_probe(provider, auth_code, auth_stdout, auth_stderr)
+    if auth.get("authenticated") is not True:
+        raise SystemExit(
+            f"Provider authentication could not be verified ({auth.get('status', 'unknown')}); "
+            "sign in with the vendor CLI, then restart the bridge."
+        )
+    return f"{version} | authentication=verified"
 
 
 async def _maintain_heartbeat(
