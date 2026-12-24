@@ -91,8 +91,6 @@ class AgentFindingProposal(BaseModel):
     @field_validator("evidence")
     @classmethod
     def validate_evidence(cls, value: dict[str, object]) -> dict[str, object]:
-        forbidden = {"authorization", "cookie", "set-cookie", "access_token", "refresh_token",
-                     "id_token", "private_key", "raw_body", "password", "secret", "api_key"}
         def inspect(item: object) -> None:
             if isinstance(item, dict):
                 for key, child in item.items():
