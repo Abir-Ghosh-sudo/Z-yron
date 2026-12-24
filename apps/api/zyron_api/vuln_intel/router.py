@@ -8,6 +8,7 @@ from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.vuln_intel import graph_for_advisory, list_advisories, list_feed_state, retrieve_finding_knowledge, record_feed_result, upsert_advisories
 from zyron_api.vuln_intel.freshness import feed_health
 from zyron_api.vuln_intel.curated import get_curated_remediation
+from zyron_api.vuln_intel.curated import get_curated_remediation
 from zyron_api.vuln_intel.osv import query_osv_batch
 from zyron_api.vuln_intel.sync import sync_cisa_kev, sync_nvd
 from zyron_api.vuln_intel.versioning import package_is_affected
