@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
-from zyron_api.persistence.vuln_intel import graph_for_advisory, list_advisories, list_feed_state, retrieve_finding_knowledge
+from zyron_api.persistence.vuln_intel import graph_for_advisory, list_advisories, list_feed_state, retrieve_finding_knowledge, record_feed_result, upsert_advisories
 from zyron_api.vuln_intel.freshness import feed_health
 from zyron_api.vuln_intel.osv import query_osv_batch
 from zyron_api.vuln_intel.sync import sync_cisa_kev, sync_nvd
@@ -43,11 +43,15 @@ async def trigger_kev_sync(_principal: Principal = Depends(require_permissions(P
     try: return await sync_cisa_kev()
     except Exception: raise HTTPException(503, "CISA KEV synchronization failed; inspect feed health") from None
 @router.post("/packages/query")
-async def query_packages(payload: list[PackageQuery], _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
+async def query_packages(payload: list[PackageQuery], _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
     if not payload or len(payload) > 100: raise HTTPException(422, "Submit 1..100 packages")
-    try: results = await query_osv_batch([item.model_dump() for item in payload])
-    except Exception: raise HTTPException(503, "OSV query service is unavailable") from None
-    return {"results": [{"package": item.model_dump(), "advisories": [record.model_dump(mode="json") for record in records]} for item, records in zip(payload, results, strict=True)]}
+    try:
+        results = await query_osv_batch([item.model_dump() for item in payload])
+        records = [record for group in results for record in group]
+        persisted = await upsert_advisories(records)
+        await record_feed_result(source="osv", seen=len(records), upserted=persisted)
+    except Exception: raise HTTPException(503, "OSV query or persistence service is unavailable") from None
+    return {"results": [{"package": item.model_dump(), "advisories": [record.model_dump(mode="json") for record in records]} for item, records in zip(payload, results, strict=True)], "records_persisted": persisted}
 @router.post("/finding-context")
 async def finding_context(payload: FindingContextRequest, _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
     query = " ".join([payload.title, payload.description, *payload.cwes])
