@@ -60,12 +60,14 @@ def normalize_nvd(item: dict[str, Any]) -> AdvisoryRecord | None:
                 start = match.get("versionStartIncluding")
                 events = []
                 if start: events.append({"introduced": str(start)})
-                elif parts[5] not in {"*", "-"}: events.append({"introduced": str(parts[5])})
+                elif parts[5] == "*": events.append({"introduced": "0"})
+                elif parts[5] != "-": events.append({"introduced": str(parts[5])})
                 if match.get("versionEndExcluding"): events.append({"fixed": str(match["versionEndExcluding"])})
                 elif match.get("versionEndIncluding"): events.append({"last_affected": str(match["versionEndIncluding"])})
                 if events: record["ranges"].append({"type": "ECOSYSTEM", "events": events})
                 if match.get("versionEndExcluding"): record["fixed_versions"].append(str(match["versionEndExcluding"]))
             visit(node.get("children", []) if isinstance(node.get("children"), list) else [])
+            visit(node.get("nodes", []) if isinstance(node.get("nodes"), list) else [])
     visit(configurations if isinstance(configurations, list) else [])
     score = None
     metrics = cve.get("metrics", {})
