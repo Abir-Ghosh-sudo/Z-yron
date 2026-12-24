@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from datetime import UTC, datetime
 from typing import Any
 import httpx
@@ -36,7 +37,7 @@ def normalize_nvd(item: dict[str, Any]) -> AdvisoryRecord | None:
     for weakness in cve.get("weaknesses", []) if isinstance(cve.get("weaknesses"), list) else []:
         for desc in weakness.get("description", []) if isinstance(weakness, dict) else []:
             value = desc.get("value") if isinstance(desc, dict) else None
-            if isinstance(value, str) and value.startswith("CWE-"): weaknesses.add(value.upper())
+            if isinstance(value, str) and re.fullmatch(r"CWE-[0-9]{1,6}", value.upper()): weaknesses.add(value.upper())
     affected: dict[tuple[str, str], dict[str, Any]] = {}
     configurations = cve.get("configurations", [])
     def visit(nodes: list[Any]) -> None:
@@ -70,14 +71,17 @@ def normalize_nvd(item: dict[str, Any]) -> AdvisoryRecord | None:
     for key in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
         entries = metrics.get(key, []) if isinstance(metrics, dict) else []
         if entries:
-            score = entries[0].get("cvssData", {}).get("baseScore")
+            metric = entries[0] if isinstance(entries, list) and entries and isinstance(entries[0], dict) else {}
+            cvss_data = metric.get("cvssData", {})
+            score = cvss_data.get("baseScore") if isinstance(cvss_data, dict) else None
             if isinstance(score, (int, float)): break
             score = None
     severity = "unknown"
     if score is not None:
         severity = "critical" if score >= 9 else "high" if score >= 7 else "medium" if score >= 4 else "low" if score > 0 else "none"
     raw = json.dumps(item, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    refs = [ref.get("url") for ref in cve.get("references", []) if isinstance(ref, dict) and isinstance(ref.get("url"), str)]
+    references = cve.get("references", [])
+    refs = [ref.get("url") for ref in references if isinstance(ref, dict) and isinstance(ref.get("url"), str)] if isinstance(references, list) else []
     return AdvisoryRecord(advisory_id=identifier, source="nvd", aliases=[], title=f"{identifier}: {descriptions[:300] or 'Security vulnerability'}", summary=descriptions[:12000], details=descriptions, severity=severity, cvss_score=score, cwes=sorted(weaknesses), affected=list(affected.values()), references=refs, published_at=_timestamp(cve.get("published")), modified_at=_timestamp(cve.get("lastModified")), source_modified_at=_timestamp(cve.get("lastModified")), raw_digest=hashlib.sha256(raw.encode()).hexdigest())
 
 async def fetch_nvd_page(*, start_index: int = 0, results_per_page: int = 2000, modified_since: datetime | None = None) -> dict[str, Any]:
