@@ -1,6 +1,7 @@
 """Deterministic remediation knowledge graph projection."""
 from __future__ import annotations
 from typing import Any
+from zyron_api.vuln_intel.curated import get_curated_remediation
 
 def advisory_graph(records: list[dict[str, Any]]) -> dict[str, list[dict[str, str]]]:
     """Build typed, provenance-preserving edges from normalized advisories."""
