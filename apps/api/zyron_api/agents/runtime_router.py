@@ -4,29 +4,29 @@ from __future__ import annotations
 import json
 import re
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from typing import Literal
 
+from zyron_api.agents.permissions import UnknownAgentCapability, permissions_for_capabilities
 from zyron_api.agents.service import hash_connection_token
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission, has_permissions
-from zyron_api.agents.permissions import UnknownAgentCapability, permissions_for_capabilities
-from zyron_api.persistence.agent_tasks import (
-    cancel_agent_task, claim_agent_task, complete_agent_task,
-    create_agent_task, get_agent_task, retry_agent_task,
-)
 from zyron_api.persistence.agent_observability import (
     append_agent_task_event, append_owner_task_event,
     list_owner_agent_tasks, list_owner_task_events,
 )
+from zyron_api.persistence.agent_tasks import (
+    cancel_agent_task, claim_agent_task, complete_agent_task,
+    create_agent_task, get_agent_task, retry_agent_task,
+)
 from zyron_api.persistence.agents import list_agent_connections
 from zyron_api.persistence.audit import record_audit_event
+from zyron_api.persistence.findings import record_pipeline_finding
 from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
 from zyron_api.persistence.scans import get_scan
-from zyron_api.persistence.findings import record_pipeline_finding
 from zyron_api.policy.scope import ScopeError, enforce_scope
 
 router = APIRouter(prefix="/api/v1/agent-hub", tags=["agent-execution"])
