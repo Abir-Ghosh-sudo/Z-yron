@@ -23,10 +23,11 @@ from zyron_api.policy.network import validate_resolved_addresses
 from zyron_api.policy.scope import ScopeError, enforce_scope
 from zyron_api.scans import http_assessment
 from zyron_api.scans.planner import build_scan_plan
-from zyron_api.scans.evidence import normalize_evidence
+from zyron_api.scans.evidence import normalize_evidence, calculate_confidence
 from zyron_api.scans.remediation import remediation_for, remediation_with_rag
 from zyron_api.persistence.scan_tasks import persist_planned_task, finish_planned_task
 from zyron_api.persistence.normalized_evidence import record_normalized_evidence
+from zyron_api.persistence.findings import record_pipeline_finding
 from zyron_api.orchestration.engine import OrchestrationEngine
 from zyron_api.orchestration.models import AgentTask, TaskStatus, WorkflowPlan
 
@@ -343,10 +344,34 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 recommendations.append({
                     "technique_id": technique_id,
                     **guidance,
-                    "confidence": 0.55,
+                    "confidence": 0.555,
                     "status": "potential",
                     "independent_verification": "not_available",
                 })
+                matching_issues = [
+                    issue for issue in issue_list
+                    if (technique_id == 23 and issue.startswith("cors-"))
+                    or (technique_id == 40 and issue.startswith("server-"))
+                ]
+                for issue in matching_issues:
+                    confidence = calculate_confidence(
+                        signal_strength=0.55, reproducibility=0.35,
+                        source_reliability=0.85, scope_valid=True,
+                        independently_verified=False,
+                    )
+                    await record_pipeline_finding(
+                        scan_id=scan_id, agent_id="local-evidence-review",
+                        category="Browser Security" if technique_id == 23 else "Information Disclosure",
+                        severity="low", confidence=confidence, status="potential",
+                        title=f"Passive assessment indicator: {issue}",
+                        target=planned.target_origin,
+                        evidence={
+                            "issue": issue, "technique_id": technique_id,
+                            "independent_verification": "not_available",
+                            "scanner": "passive_http_metadata",
+                        },
+                        remediation=str(guidance["recommendation"]),
+                    )
         await record_scan_evidence(
             scan_id=scan_id, target_origin=planned.target_origin,
             check_id="ZY-AGENT-EVIDENCE-REVIEW-001", outcome="observed",
