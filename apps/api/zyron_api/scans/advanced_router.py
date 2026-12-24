@@ -157,7 +157,11 @@ async def submit_advanced_observation(
     async def verifier_executor(_task: AgentTask, _results: dict[str, Any], _scope: str) -> dict[str, Any]:
         if verified_result is None:
             return {"status": "not_verified", "confirmed": False}
-        return asdict(verified_result)
+        return {
+            "status": "second_observation_reproduced_untrusted",
+            "confirmed": False,
+            "evidence_fingerprint": verified_result.evidence_fingerprint,
+        }
 
     async def remediation_executor(_task: AgentTask, results: dict[str, Any], _scope: str) -> dict[str, Any]:
         base = remediation_for(payload.technique_id)
@@ -217,7 +221,14 @@ async def submit_advanced_observation(
 
     evidence = {
         "primary": asdict(primary_result),
-        "verification": asdict(verified_result) if verified_result else None,
+        "verification": (
+            {
+                **asdict(verified_result),
+                "status": "potential",
+                "confidence": min(verified_result.confidence, 0.69),
+            }
+            if verified_result else None
+        ),
         "workflow_events": workflow.events,
         "remediation": remediation,
     }
