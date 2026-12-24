@@ -7,15 +7,18 @@ from fastapi import APIRouter, Depends, HTTPException
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.audit import record_audit_event
-from zyron_api.persistence.postgres import DatabaseNotConfigured
+from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
 from zyron_api.persistence.projects import get_project
 from zyron_api.security_testing.catalog import catalogue_payload
 from zyron_api.security_testing.coverage import security_coverage_payload
 from zyron_api.security_testing.models import SourceAnalysisRequest, SourceAnalysisResponse
 from zyron_api.security_testing.sast import analyze_source_files
 from zyron_api.security_testing.validators import (
-    review_graphql_document, review_openapi_document, validate_oauth_configuration,
+    decode_jwt_unverified, review_graphql_document, review_openapi_document,
+    validate_oauth_configuration,
 )
+from zyron_api.security_testing.identity_checks import review_session_cookie
+from zyron_api.security_testing.network_checks import inspect_authorized_transport
 from zyron_api.security_testing.polyglot_ast import parse_polyglot_ast
 
 router = APIRouter(prefix="/api/v1", tags=["security-analysis"])
@@ -99,6 +102,8 @@ class SchemaReviewRequest(BaseModel):
     openapi_document: str | None = Field(default=None, max_length=2_000_000)
     graphql_document: str | None = Field(default=None, max_length=2_000_000)
     oauth_configuration: dict[str, object] | None = None
+    session_cookie_header: str | None = Field(default=None, max_length=8192)
+    jwt_sample_token: str | None = Field(default=None, max_length=16384)
 
 
 @router.post("/projects/{project_id}/security-validation/schema-review")
@@ -108,7 +113,8 @@ async def review_project_security_schemas(
     principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
 ) -> dict[str, object]:
     """Review supplied API/auth schemas offline; never contacts declared API servers."""
-    if not any((payload.openapi_document, payload.graphql_document, payload.oauth_configuration)):
+    if not any((payload.openapi_document, payload.graphql_document, payload.oauth_configuration,
+                payload.session_cookie_header, payload.jwt_sample_token)):
         raise HTTPException(status_code=422, detail="At least one schema or OAuth configuration is required")
     try:
         project = await get_project(project_id=project_id, owner_id=principal.user_id)
@@ -133,6 +139,11 @@ async def review_project_security_schemas(
                 "findings": validate_oauth_configuration(payload.oauth_configuration),
                 "execution": "offline-configuration-review",
             }
+        if payload.session_cookie_header is not None:
+            results["session"] = {"findings": review_session_cookie(payload.session_cookie_header),
+                                  "execution": "offline-cookie-attribute-review"}
+        if payload.jwt_sample_token is not None:
+            results["jwt"] = decode_jwt_unverified(payload.jwt_sample_token)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
@@ -152,6 +163,51 @@ async def review_project_security_schemas(
         "limitations": [
             "Schema review does not prove runtime authorization or exploitability.",
             "IDOR and privilege-boundary validation requires two or more provisioned test identities and an explicit expected access policy.",
-            "OAuth issuer metadata and token signatures are not fetched or verified by this endpoint.",
+            "OAuth issuer metadata and JWT signatures are not fetched or verified by this endpoint; JWT metadata is untrusted and must never be used for authentication.",
+            "Do not submit live production session cookies or bearer tokens; use synthetic test samples.",
         ],
     }
+
+
+class TransportReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope_snapshot_id: str = Field(min_length=8, max_length=100)
+    origin: str = Field(min_length=8, max_length=2048)
+
+
+@router.post("/projects/{project_id}/security-validation/transport")
+async def review_project_transport(
+    project_id: UUID,
+    payload: TransportReviewRequest,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
+) -> dict[str, object]:
+    """Inspect DNS/TLS for one HTTPS origin inside the project's current authorized scope."""
+    try:
+        project = await get_project(project_id=project_id, owner_id=principal.user_id)
+        snapshot = await get_scope_snapshot(payload.scope_snapshot_id, owner_id=principal.user_id)
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Project or scope persistence is unavailable") from None
+    if project is None or snapshot is None:
+        raise HTTPException(status_code=404, detail="Project or authorized scope not found")
+    if project["authorization_status"] != "attested":
+        raise HTTPException(status_code=403, detail="Project authorization must be attested")
+    expiry = project.get("authorization_valid_until")
+    if expiry is None or expiry <= datetime.now(UTC):
+        raise HTTPException(status_code=403, detail="Project authorization is missing or expired")
+    if snapshot.owner_id != principal.user_id or snapshot.authorization.valid_until <= datetime.now(UTC):
+        raise HTTPException(status_code=403, detail="Authorized scope is expired or not owned by requester")
+    try:
+        result = await inspect_authorized_transport(payload.origin, snapshot)
+    except (ValueError, PermissionError, OSError, TimeoutError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:240]) from None
+    await record_audit_event(
+        actor_id=principal.user_id,
+        action="project.security_transport_review",
+        resource_type="project",
+        resource_id=str(project_id),
+        outcome="completed",
+        details={"scope_snapshot_id": snapshot.snapshot_id, "target": payload.origin,
+                 "check": "single-host-dns-tls", "http_requests": 0},
+    )
+    return {"project_id": str(project_id), "scope_snapshot_id": snapshot.snapshot_id,
+            "result": result, "execution": "authorized-passive-dns-tls"}

@@ -34,9 +34,15 @@ Example request:
 }
 ```
 
-The endpoint requires an owned project with current attested authorization. It performs offline document review and makes zero network requests.
+The endpoint requires an owned project with current attested authorization. It performs offline document review and makes zero network requests. Optional session_cookie_header and jwt_sample_token fields enable cookie attribute review and unverified JWT metadata inspection; only synthetic samples should be supplied.
 
 Existing advanced-source-analysis now reports parser status for supported polyglot file extensions. Install apps/api/requirements-security-ast.txt for Tree-sitter grammar support.
+
+## Authorized DNS/TLS API
+
+POST /api/v1/projects/{project_id}/security-validation/transport
+
+Requires an owned project, a current scope snapshot owned by the caller, and an origin included in that snapshot. Performs one verified TLS handshake after public-DNS validation and pins the connection to the validated address. It sends no HTTP request. It does not enumerate subdomains or inspect cloud provider accounts.
 
 ## Explicit non-capabilities
 
