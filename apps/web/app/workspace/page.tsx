@@ -1,9 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type Tab = "Activity" | "Agents" | "Attack surface" | "Findings" | "Evidence" | "Report";
 type Agent = { id: string; name: string; domain: string; role: string };
+type AgentConnection = { agent_connection_id: string; display_name: string; protocol: string; status: string; last_seen_at: string; metadata: Record<string,string> };
+type AgentTask = { task_id: string; agent_name: string; connection_status: string; objective: string; status: string; attempt: number; max_attempts: number; error_code?: string | null };
+type AgentEvent = { event_id: number; event_type: string; message: string; created_at: string; metadata: Record<string,unknown> };
 const agents: Agent[] = [
   {id:"01",name:"Commander",domain:"CORE",role:"Coordinates the assessment and enforces policy gates."},
   {id:"02",name:"Planner",domain:"PLANNING",role:"Builds a test plan from the approved scope."},
@@ -43,7 +46,74 @@ export default function Home() {
   const [apiError,setApiError] = useState("");
   const [agentQuery,setAgentQuery] = useState("");
   const [mobileNav,setMobileNav] = useState(false);
+  const [agentConnections,setAgentConnections] = useState<AgentConnection[]>([]);
+  const [agentTasks,setAgentTasks] = useState<AgentTask[]>([]);
+  const [agentEvents,setAgentEvents] = useState<AgentEvent[]>([]);
+  const [selectedTask,setSelectedTask] = useState("");
+  const [dashboardError,setDashboardError] = useState("");
+  const [retryingTask,setRetryingTask] = useState("");
   const filteredAgents = useMemo(()=>agents.filter(a=>(a.name+" "+a.domain+" "+a.role).toLowerCase().includes(agentQuery.toLowerCase())),[agentQuery]);
+  useEffect(() => {
+    if (!apiToken.trim()) {
+      setAgentConnections([]); setAgentTasks([]); setDashboardError("");
+      return;
+    }
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch(apiBase.replace(/\/$/, "") + "/api/v1/agent-hub/dashboard", {
+          headers: { Authorization: "Bearer " + apiToken.trim() }, cache: "no-store",
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Agent dashboard request failed");
+        if (active) {
+          setAgentConnections(data.connections || []);
+          setAgentTasks(data.tasks || []);
+          setDashboardError("");
+        }
+      } catch (error) {
+        if (active) setDashboardError(error instanceof Error ? error.message : "Agent dashboard unavailable");
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [apiBase, apiToken]);
+
+  useEffect(() => {
+    if (!apiToken.trim() || !selectedTask) { setAgentEvents([]); return; }
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch(
+          apiBase.replace(/\/$/, "") + "/api/v1/agent-hub/tasks/" + selectedTask + "/events",
+          { headers: { Authorization: "Bearer " + apiToken.trim() }, cache: "no-store" },
+        );
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Task timeline request failed");
+        if (active) setAgentEvents(data.events || []);
+      } catch (error) {
+        if (active) setDashboardError(error instanceof Error ? error.message : "Task timeline unavailable");
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [apiBase, apiToken, selectedTask]);
+
+  const retryAgentTask = async (taskId: string) => {
+    setRetryingTask(taskId); setDashboardError("");
+    try {
+      const response = await fetch(apiBase.replace(/\/$/, "") + "/api/v1/agent-hub/tasks/" + taskId + "/retry", {
+        method: "POST", headers: { Authorization: "Bearer " + apiToken.trim() },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Task retry rejected");
+      setAgentTasks(current => current.map(task => task.task_id === taskId ? { ...task, status: data.status, error_code: null } : task));
+    } catch (error) {
+      setDashboardError(error instanceof Error ? error.message : "Task retry failed");
+    } finally { setRetryingTask(""); }
+  };
   const validTarget = /^https?:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(target.trim());
   const createDraft = async () => {
     if(!validTarget || !authorized || !apiToken.trim() || !authorizationRef.trim() || !authorizedBy.trim() || !validUntil) return;
@@ -116,7 +186,30 @@ export default function Home() {
             <section className="panel scope-panel"><div className="panel-title"><div><div className="eyebrow">SCOPE & GOVERNANCE</div><h2>Authorization boundary</h2></div><span className="scope-symbol">◈</span></div><div className="scope-line"><span>Target origin</span><b>{draft?.target||"Not configured"}</b></div><div className="scope-line"><span>Scope snapshot</span><b>{draft?draft.scopeId:"Not created"}</b></div><div className="scope-line"><span>Destructive tests</span><b className="safe">Disabled by default</b></div><button className="scope-action" onClick={()=>setModal(true)}>Configure authorization <span>↗</span></button></section>
           </aside>
         </div>}
-        {tab==="Agents"&&<section className="panel full-panel"><div className="panel-title"><div><div className="eyebrow">OMNI AGENT ORCHESTRATION</div><h2>Specialist registry</h2><p>Role definitions for the Z-yron security team. These are registered profiles, not running workers.</p></div><Status>18 PROFILES</Status></div><input className="search-input" value={agentQuery} onChange={e=>setAgentQuery(e.target.value)} placeholder="Search agents, domains or responsibilities..."/><div className="agent-grid">{filteredAgents.map(a=><article className="agent-card" key={a.id}><div className="agent-card-top"><span>{a.id} / SPECIALIST</span><Status>{a.domain}</Status></div><h3>{a.name}</h3><p>{a.role}</p><div className="agent-card-bottom"><span>PROFILE REGISTERED</span><span>◌ STANDBY</span></div></article>)}</div></section>}
+        {tab==="Agents"&&<div className="activity-layout">
+          <section className="panel full-panel">
+            <div className="panel-title"><div><div className="eyebrow">LIVE AGENT ORCHESTRATION</div><h2>Connected runtimes</h2><p>Live owner-scoped heartbeats and task state. Refreshes every five seconds while the API token is present.</p></div><Status tone={agentConnections.some(a=>a.status==="active")?"good":"neutral"}>{agentConnections.filter(a=>a.status==="active").length} ONLINE</Status></div>
+            {!apiToken.trim()&&<p className="api-error">Enter your API bearer token in New assessment to load the live Agent Hub dashboard.</p>}
+            {dashboardError&&<p role="alert" className="api-error">{dashboardError}</p>}
+            <div className="agent-grid">{agentConnections.map(connection=><article className="agent-card" key={connection.agent_connection_id}>
+              <div className="agent-card-top"><span>{connection.protocol.toUpperCase()} / RUNTIME</span><Status tone={connection.status==="active"?"good":"neutral"}>{connection.status.toUpperCase()}</Status></div>
+              <h3>{connection.display_name}</h3><p>{connection.metadata?.provider || connection.metadata?.client_name || "User-managed agent"}</p>
+              <div className="agent-card-bottom"><span>LAST HEARTBEAT</span><span>{new Date(connection.last_seen_at).toLocaleTimeString()}</span></div>
+            </article>)}</div>
+            {apiToken.trim()&&agentConnections.length===0&&!dashboardError&&<p>No agent connections registered for this account yet.</p>}
+          </section>
+          <section className="panel full-panel">
+            <div className="panel-title"><div><div className="eyebrow">DURABLE EXECUTION QUEUE</div><h2>Task activity</h2><p>Choose a task to inspect its append-only lifecycle timeline.</p></div><Status>{agentTasks.length} TASKS</Status></div>
+            <div className="agent-grid">{agentTasks.map(task=><article className="agent-card" key={task.task_id}>
+              <div className="agent-card-top"><span>{task.agent_name || "Agent"} / TASK</span><Status tone={task.status==="succeeded"?"good":task.status==="failed"?"warn":"neutral"}>{task.status.toUpperCase()}</Status></div>
+              <h3>{task.objective}</h3><p>Attempt {task.attempt}/{task.max_attempts} · {task.connection_status}</p>
+              {task.error_code&&<p role="alert" className="api-error">{task.error_code}</p>}
+              <div className="agent-card-bottom"><button className="quiet-button" onClick={()=>setSelectedTask(task.task_id)}>View timeline ↗</button>{task.status==="failed"&&task.attempt<task.max_attempts&&<button className="quiet-button" disabled={retryingTask===task.task_id} onClick={()=>void retryAgentTask(task.task_id)}>{retryingTask===task.task_id?"Retrying…":"Retry task"}</button>}</div>
+            </article>)}</div>
+            {selectedTask&&<div className="terminal"><div className="terminal-top"><span>EXECUTION TIMELINE</span><button className="quiet-button" onClick={()=>setSelectedTask("")}>Close</button></div><div className="terminal-body">{agentEvents.map(event=><p key={event.event_id}><span className="prompt">{event.event_type}</span> <span className="terminal-muted">{new Date(event.created_at).toLocaleTimeString()} · {event.message}</span></p>)}{agentEvents.length===0&&<p className="terminal-muted">No timeline events recorded yet.</p>}</div></div>}
+          </section>
+          <section className="panel full-panel"><div className="panel-title"><div><div className="eyebrow">SPECIALIST PROFILES</div><h2>Capability registry</h2><p>Role definitions are reference profiles, not running workers.</p></div><Status>18 PROFILES</Status></div><input className="search-input" value={agentQuery} onChange={e=>setAgentQuery(e.target.value)} placeholder="Search agents, domains or responsibilities..."/><div className="agent-grid">{filteredAgents.map(a=><article className="agent-card" key={a.id}><div className="agent-card-top"><span>{a.id} / SPECIALIST</span><Status>{a.domain}</Status></div><h3>{a.name}</h3><p>{a.role}</p><div className="agent-card-bottom"><span>PROFILE REGISTERED</span><span>◌ STANDBY</span></div></article>)}</div></section>
+        </div>}
         {tab==="Attack surface"&&<section className="panel empty-panel"><span className="large-icon">◎</span><div className="eyebrow">ASSET DISCOVERY</div><h2>No assets in scope</h2><p>Approved domains, API endpoints, repositories and infrastructure assets will appear here after an authorized assessment is created and discovery is connected.</p><button className="button outline" onClick={()=>setModal(true)}>Configure target →</button></section>}
         {tab==="Findings"&&<section className="panel empty-panel"><span className="large-icon">△</span><div className="eyebrow">VULNERABILITY INTELLIGENCE</div><h2>No findings recorded</h2><p>Validated security observations will appear with severity, affected asset, reproducible evidence and remediation guidance. No sample vulnerabilities are presented as real results.</p></section>}
         {tab==="Evidence"&&<section className="panel empty-panel"><span className="large-icon">▤</span><div className="eyebrow">EVIDENCE VAULT</div><h2>Evidence will live here</h2><p>Request and response captures, reproduction steps, validation notes and integrity metadata will be linked to individual findings.</p></section>}
