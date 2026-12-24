@@ -436,15 +436,6 @@ async def _emit_task_event(
         return
 
 
-def _failure_event(output: dict[str, object]) -> tuple[str, str]:
-    code = str(output.get("error_code", "PROVIDER_ERROR"))
-    if code in {"CLI_TIMEOUT", "CLI_START_OR_OUTPUT_ERROR", "CLI_EXIT_NONZERO"}:
-        return "provider_unavailable", code
-    if code in {"CLI_OUTPUT_TOO_LARGE", "INVALID_PROVIDER_CONFIGURATION"}:
-        return "output_rejected", code
-    return "provider_unavailable", code
-
-
 async def run_bridge(args: argparse.Namespace) -> int:
     if args.mcp_url:
         return await run_mcp_bridge(args)
