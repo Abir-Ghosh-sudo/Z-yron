@@ -49,7 +49,7 @@ async def trigger_cwe_sync(_principal: Principal = Depends(require_permissions(P
     except Exception: raise HTTPException(503, "MITRE CWE catalog synchronization failed") from None
 @router.post("/sync/nvd")
 async def trigger_nvd_sync(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
-    try: return await sync_nvd(max_pages=2)
+    try: return await sync_nvd(max_pages=10)
     except Exception: raise HTTPException(503, "NVD synchronization failed; inspect feed health") from None
 @router.post("/sync/cisa-kev")
 async def trigger_kev_sync(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
