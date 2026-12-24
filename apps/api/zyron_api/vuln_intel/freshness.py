@@ -25,4 +25,4 @@ def feed_health(rows: list[dict[str, Any]], *, now: datetime | None = None) -> d
     for row in rows[:100]:
         result = freshness_status(row.get("last_success"), now=current, max_age=timedelta(seconds=int(row.get("max_age_seconds", 86400))))
         feeds.append({"source": str(row.get("source", "unknown")), **result, "last_error_code": row.get("last_error_code")})
-    return {"feeds": feeds, "stale_count": sum(item["status"] in {"stale", "never_synced"} for item in feeds), "feed_count": len(feeds)}
+    return {"feeds": feeds, "stale_count": sum(item["status"] in {"stale", "never_synced", "clock_skew"} for item in feeds), "feed_count": len(feeds)}
