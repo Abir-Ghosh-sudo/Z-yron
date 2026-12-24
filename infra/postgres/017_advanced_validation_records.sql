@@ -14,10 +14,11 @@ CREATE TABLE IF NOT EXISTS advanced_validation_records (
     validation_status TEXT NOT NULL CHECK (validation_status IN ('potential', 'confirmed', 'inconclusive')),
     primary_fingerprint CHAR(64) NOT NULL,
     verification_fingerprint CHAR(64),
-    combined_fingerprint CHAR(64) NOT NULL UNIQUE,
+    combined_fingerprint CHAR(64) NOT NULL,
     evidence JSONB NOT NULL CHECK (jsonb_typeof(evidence) = 'object'),
     provenance TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (scan_id, combined_fingerprint),
     CHECK ((validation_status <> 'confirmed') OR
            (verifier_adapter IS NOT NULL AND verification_fingerprint IS NOT NULL AND confidence >= 0.8))
 );
