@@ -410,6 +410,16 @@ async def run_mcp_bridge(args: argparse.Namespace) -> int:
     return 0
 
 
+def _failure_event(output: dict[str, object]) -> tuple[str, str]:
+    """Classify provider failures without exposing provider output or credentials."""
+    code = str(output.get("error_code", "PROVIDER_ERROR"))
+    if code in {"CLI_TIMEOUT", "CLI_START_OR_OUTPUT_ERROR", "CLI_EXIT_NONZERO"}:
+        return "provider_unavailable", code[:80]
+    if code in {"CLI_OUTPUT_TOO_LARGE", "INVALID_PROVIDER_CONFIGURATION"}:
+        return "output_rejected", code[:80]
+    return "provider_unavailable", code[:80]
+
+
 async def _emit_task_event(
     client: httpx.AsyncClient, task_id: str, event_type: str,
     message: str, metadata: dict[str, object] | None = None,
