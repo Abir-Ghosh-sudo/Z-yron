@@ -1,4 +1,4 @@
-"""Canonical catalogue for Z-yron's 40 security-testing techniques.
+"""Canonical catalogue for Z-yron's 41 security-testing techniques.
 
 Catalogue presence is not a claim that a technique has an operational detector.
 Each entry declares the analysis modes that can provide useful coverage.
