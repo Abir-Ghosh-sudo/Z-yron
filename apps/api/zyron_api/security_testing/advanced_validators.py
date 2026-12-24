@@ -39,6 +39,8 @@ class AuthorizedContext:
             raise ValidationInputError("project, scope, and target are required")
         if not self.authorized:
             raise ValidationInputError("explicit authorization is required")
+        if not self.staging:
+            raise ValidationInputError("explicit staging authorization is required")
         if len(self.target) > 2048:
             raise ValidationInputError("target identifier is too long")
 
@@ -64,8 +66,20 @@ class Observation:
         if len(encoded) > 64_000:
             raise ValidationInputError("observation exceeds 64 KB")
         forbidden = {"authorization", "cookie", "set-cookie", "access_token",
-                     "refresh_token", "id_token", "raw_body", "private_key"}
-        if forbidden.intersection(str(k).lower() for k in self.facts):
+                     "refresh_token", "id_token", "raw_body", "private_key",
+                     "client_secret", "password", "session_token"}
+
+        def inspect(value: Any) -> bool:
+            if isinstance(value, dict):
+                return any(
+                    str(key).lower() in forbidden or inspect(child)
+                    for key, child in value.items()
+                )
+            if isinstance(value, list):
+                return any(inspect(child) for child in value)
+            return False
+
+        if inspect(self.facts):
             raise ValidationInputError("secret-bearing evidence fields are forbidden")
 
 
@@ -325,6 +339,8 @@ def independently_verify(
     verification.validate()
     if verification.adapter == primary.adapter:
         raise ValidationInputError("independent verification requires a distinct adapter")
+    if verification.provenance == primary.provenance:
+        raise ValidationInputError("independent verification requires a distinct provenance source")
     if (verification.context.project_id != primary.project_id
             or verification.context.scope_id != primary.scope_id
             or _fingerprint(verification.context.target) != primary.target_fingerprint):

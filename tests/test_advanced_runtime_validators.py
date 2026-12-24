@@ -13,8 +13,11 @@ def context() -> AuthorizedContext:
     return AuthorizedContext("project-1", "scope-1", "https://staging.example.test", True, True)
 
 
-def observe(context, adapter: str, facts: dict, timestamp: int = 1_800_000_000) -> Observation:
-    return Observation(adapter, context, facts, "controlled-staging-fixture", timestamp)
+def observe(
+    context, adapter: str, facts: dict, timestamp: int = 1_800_000_000,
+    provenance: str = "controlled-staging-fixture",
+) -> Observation:
+    return Observation(adapter, context, facts, provenance, timestamp)
 
 
 def test_every_requested_technique_has_a_dedicated_adapter():
@@ -82,8 +85,10 @@ def test_independent_verifier_confirms_reproducible_jwt_violation(context):
         "signature_valid": True, "issuer_valid": True, "audience_valid": True,
         "algorithm_allowed": False, "key_source_trusted": True, "expiry_valid": True,
     }
-    primary = ADAPTERS["jwt"].evaluate(observe(context, "primary-adapter", facts))
-    verified = independently_verify(primary, observe(context, "independent-adapter", facts, 1_800_000_001))
+    primary = ADAPTERS["jwt"].evaluate(observe(context, "primary-adapter", facts, provenance="primary-fixture"))
+    verified = independently_verify(primary, observe(
+        context, "independent-adapter", facts, 1_800_000_001, "independent-fixture"
+    ))
     assert verified.status == "confirmed"
     assert verified.verifier == "independent-invariant-verifier"
 
@@ -162,8 +167,10 @@ def test_verification_does_not_confirm_a_non_reproducible_observation(context):
         "algorithm_allowed": False, "key_source_trusted": True, "expiry_valid": True,
     }
     second = {**first, "algorithm_allowed": True}
-    primary = ADAPTERS["jwt"].evaluate(observe(context, "jwt-primary", first))
-    result = independently_verify(primary, observe(context, "jwt-independent", second, 1_800_000_001))
+    primary = ADAPTERS["jwt"].evaluate(observe(context, "jwt-primary", first, provenance="primary-fixture"))
+    result = independently_verify(primary, observe(
+        context, "jwt-independent", second, 1_800_000_001, "independent-fixture"
+    ))
     assert result.status == "potential"
 
 
