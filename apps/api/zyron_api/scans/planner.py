@@ -68,7 +68,7 @@ SCANNER_CAPABILITIES: tuple[ScannerCapability, ...] = (
         scanner_id="passive_http_metadata",
         display_name="Passive HTTP metadata and security-header scanner",
         modes=frozenset({"passive"}),
-        techniques=frozenset({40}),
+        techniques=frozenset({23, 40}),
         safe_by_default=True,
     ),
 )
