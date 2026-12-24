@@ -1,6 +1,7 @@
 """Bounded parser for the official MITRE CWE XML catalog archive."""
 from __future__ import annotations
-import io, re, zipfile
+import io
+import zipfile
 from typing import Any
 from xml.etree import ElementTree
 
