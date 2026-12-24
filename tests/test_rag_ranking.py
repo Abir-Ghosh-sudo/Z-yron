@@ -35,7 +35,8 @@ def test_lexical_ranking_prefers_relevant_passage_without_embeddings() -> None:
     )
     assert semantic_count == 0
     assert ranked[0]["chunk_id"] == "b"
-    assert ranked[0]["score"] > ranked[-1]["score"]
+    assert len(ranked) == 1
+    assert ranked[0]["lexical_score"] > 0
 
 
 def test_hybrid_ranking_uses_only_matching_model_and_valid_vectors() -> None:
