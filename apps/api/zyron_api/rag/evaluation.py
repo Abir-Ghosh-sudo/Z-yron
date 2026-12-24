@@ -89,15 +89,36 @@ def evaluate_dataset(
     k: int = 5,
 ) -> dict[str, Any]:
     """Evaluate named query runs against the curated dataset with macro averages."""
+    if k < 1:
+        raise ValueError("k must be >= 1")
     citations = citations or {}
     per_query: dict[str, dict[str, float]] = {}
+    seen_ids: set[str] = set()
     for case in dataset:
-        query_id = str(case["id"])
+        if not isinstance(case, dict):
+            raise ValueError("Each evaluation case must be an object")
+        query_id = case.get("id")
+        relevant_ids = case.get("relevant_chunk_ids")
+        if not isinstance(query_id, str) or not query_id.strip():
+            raise ValueError("Each evaluation case requires a non-empty string id")
+        if query_id in seen_ids:
+            raise ValueError(f"Duplicate evaluation case id: {query_id}")
+        seen_ids.add(query_id)
+        if not isinstance(relevant_ids, list) or not relevant_ids:
+            raise ValueError(f"Evaluation case {query_id} requires relevant_chunk_ids")
+        if any(not isinstance(value, str) or not value.strip() for value in relevant_ids):
+            raise ValueError(f"Evaluation case {query_id} contains an invalid relevant chunk id")
+        retrieved = retrievals.get(query_id, [])
+        cited = citations.get(query_id, [])
+        if not isinstance(retrieved, (list, tuple)) or any(not isinstance(value, str) or not value.strip() for value in retrieved):
+            raise ValueError(f"Retrieval results for {query_id} must be non-empty string ids")
+        if not isinstance(cited, (list, tuple)) or any(not isinstance(value, str) or not value.strip() for value in cited):
+            raise ValueError(f"Citations for {query_id} must be non-empty string ids")
         per_query[query_id] = evaluate_query(
-            retrievals.get(query_id, []),
-            case["relevant_chunk_ids"],
+            retrieved,
+            relevant_ids,
             k=k,
-            cited_ids=citations.get(query_id, []),
+            cited_ids=cited,
         )
     metric_names = (f"recall@{k}", "mrr", f"ndcg@{k}", "citation_accuracy")
     count = len(per_query)

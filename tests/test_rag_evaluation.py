@@ -173,3 +173,44 @@ async def test_retrieval_rejects_project_not_owned_before_querying_store(monkeyp
         await rag_router._retrieve(payload, principal)
     assert error.value.status_code == 404
     assert not called
+
+
+def test_evaluate_dataset_rejects_duplicate_query_ids():
+    import pytest
+    from zyron_api.rag.evaluation import evaluate_dataset
+
+    dataset = [
+        {"id": "same", "relevant_chunk_ids": ["a"]},
+        {"id": "same", "relevant_chunk_ids": ["b"]},
+    ]
+    with pytest.raises(ValueError, match="Duplicate"):
+        evaluate_dataset(dataset, {})
+
+
+def test_evaluate_dataset_rejects_missing_or_invalid_relevance_labels():
+    import pytest
+    from zyron_api.rag.evaluation import evaluate_dataset
+
+    with pytest.raises(ValueError, match="relevant_chunk_ids"):
+        evaluate_dataset([{"id": "q1", "relevant_chunk_ids": []}], {})
+    with pytest.raises(ValueError, match="invalid relevant"):
+        evaluate_dataset([{"id": "q1", "relevant_chunk_ids": [""]}], {})
+
+
+def test_evaluate_dataset_rejects_invalid_retrieval_and_citation_ids():
+    import pytest
+    from zyron_api.rag.evaluation import evaluate_dataset
+
+    dataset = [{"id": "q1", "relevant_chunk_ids": ["expected"]}]
+    with pytest.raises(ValueError, match="Retrieval results"):
+        evaluate_dataset(dataset, {"q1": [""]})
+    with pytest.raises(ValueError, match="Citations"):
+        evaluate_dataset(dataset, {"q1": ["expected"]}, {"q1": [""]})
+
+
+def test_evaluate_dataset_rejects_non_positive_k():
+    import pytest
+    from zyron_api.rag.evaluation import evaluate_dataset
+
+    with pytest.raises(ValueError, match="k must be"):
+        evaluate_dataset([{"id": "q1", "relevant_chunk_ids": ["a"]}], {}, k=0)
