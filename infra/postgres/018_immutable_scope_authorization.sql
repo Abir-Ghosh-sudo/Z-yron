@@ -25,7 +25,9 @@ BEGIN
     IF NEW.snapshot_json -> 'authorization' ->> 'authorization_ref'
         IS DISTINCT FROM NEW.authorization_ref
        OR NEW.snapshot_json -> 'authorization' ->> 'authorized_by'
-        IS DISTINCT FROM NEW.authorized_by THEN
+        IS DISTINCT FROM NEW.authorized_by
+       OR NULLIF(NEW.snapshot_json -> 'authorization' ->> 'valid_until', '')::timestamptz
+        IS DISTINCT FROM NEW.valid_until THEN
         RAISE EXCEPTION 'scope snapshot authorization payload does not match indexed fields'
             USING ERRCODE = '23514';
     END IF;
