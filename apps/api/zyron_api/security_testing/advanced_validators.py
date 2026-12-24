@@ -8,10 +8,8 @@ violation from separately supplied verification observations.
 from __future__ import annotations
 
 import hashlib
-import hmac
 import json
-import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 
