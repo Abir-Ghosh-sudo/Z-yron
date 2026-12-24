@@ -15,7 +15,7 @@ from zyron_api.auth.rbac import Permission, has_permissions
 from zyron_api.agents.permissions import UnknownAgentCapability, permissions_for_capabilities
 from zyron_api.persistence.agent_tasks import (
     cancel_agent_task, claim_agent_task, complete_agent_task,
-    create_agent_task, get_agent_task,
+    create_agent_task, get_agent_task, retry_agent_task,
 )
 from zyron_api.persistence.agent_observability import (
     append_agent_task_event, append_owner_task_event,
@@ -293,6 +293,37 @@ async def read_task(
     await append_owner_task_event(
         task_id=task_id, owner_id=principal.user_id, actor_type="owner",
         event_type="cancelled", message="Task cancelled by owner",
+    )
+    return _task(row)
+
+
+@router.post("/tasks/{task_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+async def retry_task(
+    task_id: UUID,
+    principal: Principal = Depends(require_permissions(Permission.AGENT_MANAGE)),
+) -> dict[str, object]:
+    """Explicitly retry a failed task after rechecking the original authorization window."""
+    try:
+        existing = await get_agent_task(task_id=task_id, owner_id=principal.user_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        snapshot = await get_scope_snapshot(existing["scope_snapshot_id"], owner_id=principal.user_id)
+        if snapshot is None or snapshot.authorization.valid_until <= datetime.now(UTC):
+            raise HTTPException(status_code=403, detail="Original scope authorization is missing or expired")
+        row = await retry_agent_task(task_id=task_id, owner_id=principal.user_id)
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Agent Hub persistence is unavailable") from None
+    if row is None:
+        raise HTTPException(status_code=409, detail="Task is not retryable or its agent is offline")
+    await append_owner_task_event(
+        task_id=task_id, owner_id=principal.user_id, actor_type="owner",
+        event_type="retry_scheduled", message="Owner explicitly requeued failed task",
+        metadata={"attempt": row.get("attempt", 0), "max_attempts": row.get("max_attempts", 0)},
+    )
+    await record_audit_event(
+        actor_id=principal.user_id, action="agent.task.retry",
+        resource_type="agent_task", resource_id=str(task_id),
+        outcome="allowed", details={"attempt": row.get("attempt", 0)},
     )
     return _task(row)
 
