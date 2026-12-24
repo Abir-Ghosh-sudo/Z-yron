@@ -22,6 +22,11 @@ from zyron_api.persistence.postgres import get_scope_snapshot
 from zyron_api.policy.network import validate_resolved_addresses
 from zyron_api.policy.scope import ScopeError, enforce_scope
 from zyron_api.scans import http_assessment
+from zyron_api.scans.planner import build_scan_plan
+from zyron_api.scans.evidence import normalize_evidence
+from zyron_api.scans.remediation import remediation_for
+from zyron_api.persistence.scan_tasks import persist_planned_task, finish_planned_task
+from zyron_api.persistence.normalized_evidence import record_normalized_evidence
 
 CHECK_ID = "ZY-PASSIVE-HTTP-HEADERS-001"
 SECURITY_HEADERS = (
@@ -196,13 +201,40 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         raise ScopeError("Persisted authorized scope was not found")
     if snapshot.owner_id != owner_id:
         raise ScopeError("Scope owner does not match scan requester")
-    if "passive" not in snapshot.allowed_test_categories:
-        raise ScopeError("No implemented passive checks are authorized for this scan")
+    plan = build_scan_plan(snapshot)
+    for planned_task in plan.tasks:
+        await persist_planned_task(scan_id=scan_id, task=planned_task)
+        if planned_task.status == "unsupported":
+            await finish_planned_task(
+                scan_id=scan_id, task=planned_task, status="unsupported",
+                result={"reason": planned_task.reason, "no_network_activity": True},
+            )
+
+    passive_tasks = {
+        task.target_origin: task for task in plan.tasks
+        if task.tool_id == "passive_http_metadata" and task.status == "planned"
+    }
+    if not passive_tasks:
+        raise RuntimeError("NO_SUPPORTED_SCANNER_FOR_SCOPE")
 
     for target_index, target in enumerate(snapshot.targets):
         if target_index:
             await asyncio.sleep(60 / snapshot.request_rate_per_minute)
         enforce_scope(target.origin, snapshot)
+        task = passive_tasks.get(target.origin)
+        if task is None:
+            await record_scan_evidence(
+                scan_id=scan_id, target_origin=target.origin,
+                check_id="ZY-SCAN-PLAN-001", outcome="blocked",
+                details={
+                    "scope_snapshot_id": snapshot.snapshot_id,
+                    "authorized_modes": plan.authorized_modes,
+                    "coverage": plan.coverage,
+                    "unsupported_techniques": list(plan.unsupported_techniques),
+                    "reason": "No implemented scanner adapter matches this target's authorized modes.",
+                },
+            )
+            continue
         try:
             status_code, headers, pinned_address, duplicate_headers = await _head(target.origin)
             scheme = urlsplit(target.origin).scheme
@@ -218,6 +250,40 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 scan_id=scan_id,
                 target_origin=target.origin,
                 missing_headers=missing,
+            )
+            plan_details = {
+                "scope_snapshot_id": snapshot.snapshot_id,
+                "scanner": task.tool_id,
+                "authorized_modes": plan.authorized_modes,
+                "coverage": plan.coverage,
+                "unsupported_techniques": list(plan.unsupported_techniques),
+                "planned_techniques": list(task.technique_ids),
+            }
+            await record_scan_evidence(
+                scan_id=scan_id, target_origin=target.origin,
+                check_id="ZY-SCAN-PLAN-001", outcome="observed",
+                details=plan_details,
+            )
+            for issue in passive_issues:
+                technique_id = 23 if issue.startswith("cors-") else 40 if issue.startswith("server-") else 34 if "cache" in issue else 40
+                normalized = normalize_evidence(
+                    scan_id=str(scan_id), target_origin=target.origin,
+                    check_id=f"ZY-PASSIVE-{technique_id}-{issue[:60]}",
+                    technique_id=technique_id, outcome="observed",
+                    details={"issue": issue, "http_status": status_code,
+                             "scanner": task.tool_id, "redirect_followed": False},
+                    signal_strength=0.55, reproducibility=0.35,
+                    source_reliability=0.85, scope_valid=True,
+                    independently_verified=False,
+                )
+                await record_normalized_evidence(
+                    scan_id=scan_id, evidence=normalized,
+                    provenance="authorized passive HTTP HEAD response metadata",
+                )
+            await finish_planned_task(
+                scan_id=scan_id, task=task, status="completed",
+                result={"http_status": status_code, "issue_count": len(passive_issues),
+                        "evidence_check": CHECK_ID, "redirect_followed": False},
             )
             await record_scan_evidence(
                 scan_id=scan_id,
