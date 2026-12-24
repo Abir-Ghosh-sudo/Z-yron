@@ -28,6 +28,7 @@ from zyron_api.projects.router import router as projects_router
 from zyron_api.rag.router import router as rag_router
 from zyron_api.providers.health import router as provider_health_router
 from zyron_api.scans.evidence_router import router as scan_evidence_router
+from zyron_api.scans.advanced_router import router as advanced_assessment_router
 from zyron_api.scans.router import router as scans_router
 from zyron_api.scopes.router import router as scopes_router
 from zyron_api.security_testing.router import router as security_testing_router
@@ -139,6 +140,7 @@ app.include_router(auth_router)
 app.include_router(scopes_router)
 app.include_router(scans_router)
 app.include_router(scan_evidence_router)
+app.include_router(advanced_assessment_router)
 app.include_router(agent_hub_router)
 app.include_router(agent_runtime_router)
 app.include_router(mcp_router)
