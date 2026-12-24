@@ -10,7 +10,7 @@ async def sync_nvd(*, max_pages: int = 10) -> dict[str, int]:
     if not 1 <= max_pages <= 20: raise ValueError("max_pages must be between 1 and 20")
     state = {row["source"]: row for row in await list_feed_state()}.get("nvd", {})
     cursor = state.get("last_modified_cursor") or datetime.now(UTC) - timedelta(days=30)
-    start = 0; seen = 0; saved = 0; newest = cursor
+    start = 0; seen = 0; saved = 0; newest = cursor; total_results = 0
     try:
         for _ in range(max_pages):
             payload = await fetch_nvd_page(start_index=start, results_per_page=2000, modified_since=cursor)
@@ -20,8 +20,11 @@ async def sync_nvd(*, max_pages: int = 10) -> dict[str, int]:
             for record in records:
                 if record.modified_at and record.modified_at > newest: newest = record.modified_at
             start += len(items)
-            if not items or start >= int(payload.get("totalResults", start)): break
-            await asyncio.sleep(0.7)
+            total_results = int(payload.get("totalResults", start))
+            if not items or start >= total_results: break
+            await asyncio.sleep(0.7 if os.getenv("NVD_API_KEY", "").strip() else 6.1)
+        if start < total_results:
+            raise RuntimeError("NVD_PAGE_BUDGET_EXCEEDED")
         await record_feed_result(source="nvd", seen=seen, upserted=saved, modified_cursor=newest)
         return {"records_seen": seen, "records_upserted": saved}
     except Exception:
