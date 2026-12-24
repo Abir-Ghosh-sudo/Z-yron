@@ -8,17 +8,21 @@ Z-yron is an open-source platform for authorized security testing, combining spe
 
 ## Project status
 
-Early foundation scaffold — not production-ready. Security controls, integrations and agent capabilities are being implemented incrementally.
+**Active development — not production-ready.** The repository contains working foundations for authentication/RBAC, project and scope management, scan orchestration, RAG, Agent Hub and evidence handling, but these capabilities are not all connected into a complete production assessment lifecycle.
+
+The currently operational scanner path is passive HTTP metadata inspection. Advanced evidence endpoints accept observations; they do not generate exploit traffic. Active DAST, default sandbox dispatch for scanner execution, authenticated independent collector signatures and full controlled-staging end-to-end verification remain incomplete. See the [runtime architecture status](docs/architecture/README.md) and [Phase 1 repository audit](docs/architecture/phase-01-repository-cleanup.md).
 
 ## Architecture
 
-- **Web:** Next.js + TypeScript
-- **API:** Python + FastAPI + Pydantic
-- **Orchestration:** LangGraph behind typed internal interfaces
-- **Persistence:** PostgreSQL; Redis for queue/cache
-- **Model gateway:** provider adapters and capability-based routing
-- **Execution:** isolated Docker/Podman workers with network allowlists
-- **Security tools:** opt-in adapters for Semgrep, ZAP, Trivy, OSV-Scanner, Gitleaks and Bandit
+- **Architecture style:** modular monolith with explicit API, worker and isolated sandbox process boundaries.
+- **Web:** Next.js + TypeScript.
+- **API:** Python + FastAPI + Pydantic.
+- **Persistence:** PostgreSQL as durable source of truth; Redis for ephemeral coordination/cache.
+- **Orchestration:** shared application services and typed contracts; transport adapters must not duplicate domain rules.
+- **Execution:** worker-supervised jobs; untrusted tools are intended to run in isolated Docker/Podman sandboxes with bounded network access.
+- **Agents and models:** optional BYOAI integrations; agent/model output is untrusted and never authorizes scope or policy decisions.
+
+The [architecture index](docs/architecture/README.md) documents module boundaries, trust boundaries, queue contracts, worker execution, and the current implementation status.
 
 ## Safety model
 
@@ -26,7 +30,7 @@ Early foundation scaffold — not production-ready. Security controls, integrati
 2. Freeze an immutable scope snapshot before a scan.
 3. Enforce scope, tool permissions and rate limits in deterministic policy code — never delegate authorization to an LLM.
 4. Require human approval for sensitive or disruptive actions.
-5. Run tools in isolated sandboxes and retain auditable execution records.
+5. Run untrusted tools in isolated sandboxes before claiming isolated execution.
 6. Validate evidence before reporting; distinguish confirmed findings from hypotheses.
 7. Never silently fall back to paid model APIs. Pause or queue when configured free quotas are exhausted.
 
@@ -40,9 +44,9 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Compose starts PostgreSQL and Redis, runs the checksum-verified SQL migrations, starts the API, and starts both the RAG ingestion worker and scan/outbox worker by default. Uploaded knowledge documents are parsed and indexed asynchronously; the API returns a job ID that can be polled at `/api/v1/knowledge/jobs/{job_id}`. Authorized scan jobs are processed by the default worker. The isolated sandbox worker is deliberately opt-in and requires its dedicated mTLS certificates; enable it with `docker compose --profile sandbox up --build` only after configuring `ZYRON_SANDBOX_TLS_DIR`. Use a URL-safe database password (for example, a randomly generated hexadecimal value) so the Compose-generated connection URI is parsed correctly.
+Compose starts PostgreSQL and Redis, runs the checksum-verified SQL migrations, starts the API, and starts both the RAG ingestion worker and scan/outbox worker by default. Uploaded knowledge documents are parsed and indexed asynchronously; the API returns a job ID that can be polled at `/api/v1/knowledge/jobs/{job_id}`. The current scan worker path supports the operational passive HTTP metadata adapter; it must not be interpreted as full DAST. The isolated sandbox worker is deliberately opt-in and requires its dedicated mTLS certificates; enable it with `docker compose --profile sandbox up --build` only after configuring `ZYRON_SANDBOX_TLS_DIR`. Use a URL-safe database password (for example, a randomly generated hexadecimal value) so the Compose-generated connection URI is parsed correctly.
 
-The API liveness endpoint is `http://localhost:8000/health`; dependency readiness is reported by `http://localhost:8000/ready`. Docker Compose waits for healthy PostgreSQL and Redis services before starting the API. The web application is scaffolded under `apps/web`.
+The API liveness endpoint is `http://localhost:8000/health`; dependency readiness is reported by `http://localhost:8000/ready`. The web application is under `apps/web`.
 
 For local Python development:
 
@@ -61,6 +65,7 @@ Initial adapter targets: OpenRouter, Google AI Studio, Groq, Cloudflare Workers 
 ## Documentation
 
 - [Architecture](docs/architecture/README.md)
+- [Phase 1 repository cleanup and PR merge order](docs/architecture/phase-01-repository-cleanup.md)
 - [Agents](docs/agents/README.md)
 - [Model gateway](docs/models/README.md)
 - [Security policy](docs/security/README.md)
