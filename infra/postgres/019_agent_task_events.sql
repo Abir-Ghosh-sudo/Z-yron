@@ -1,3 +1,9 @@
+-- Bind optional Agent Hub executions to an owner-owned assessment scan.
+ALTER TABLE agent_tasks
+    ADD COLUMN IF NOT EXISTS scan_id UUID REFERENCES scans(scan_id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_agent_tasks_scan
+    ON agent_tasks(scan_id, created_at DESC) WHERE scan_id IS NOT NULL;
+
 -- Append-only, owner-scoped execution timeline for Agent Hub tasks.
 CREATE TABLE IF NOT EXISTS agent_task_events (
     event_id BIGSERIAL PRIMARY KEY,
