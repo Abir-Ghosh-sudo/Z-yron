@@ -47,3 +47,6 @@ See [Project Registry and Authorization Boundary](project-registry.md) for devel
 ## Repository hygiene
 
 The repository-wide open Draft PR dependency graph, stale-base findings, merge order and orphan-branch candidates are tracked in [Phase 01 — Repository Cleanup & Architecture Alignment](phase-01-repository-cleanup.md). Do not merge a dependency child before its parent, and do not delete an orphaned branch until its unique commits have been checked against current `main`.
+
+
+- [Vulnerability intelligence and remediation knowledge graph](vulnerability-intelligence.md)

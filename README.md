@@ -56,6 +56,10 @@ uv run uvicorn zyron_api.main:app --reload --app-dir apps/api
 uv run pytest
 ```
 
+## Vulnerability intelligence
+
+The API includes a source-provenanced vulnerability knowledge base with NVD CVE and CISA KEV scheduled ingestion, OSV package queries, weekly MITRE CWE catalog refresh, affected-version matching, remediation graph edges and feed freshness reporting. See the [vulnerability intelligence guide](docs/architecture/vulnerability-intelligence.md) for API routes, operational setup and known matching limitations. Apply the forward-only SQL migrations before starting API and worker processes.
+
 ## Model providers
 
 Configure only the providers you intend to use. API keys are optional and remain server-side. Free-tier availability, model IDs, rate limits and terms change; verify each provider's current official documentation before enabling it. No provider is enabled merely by adding a placeholder to `.env.example`.
@@ -65,6 +69,7 @@ Initial adapter targets: OpenRouter, Google AI Studio, Groq, Cloudflare Workers 
 ## Documentation
 
 - [Architecture](docs/architecture/README.md)
+- [Vulnerability intelligence and RAG](docs/architecture/vulnerability-intelligence.md)
 - [Phase 1 repository cleanup and PR merge order](docs/architecture/phase-01-repository-cleanup.md)
 - [Agents](docs/agents/README.md)
 - [Model gateway](docs/models/README.md)
