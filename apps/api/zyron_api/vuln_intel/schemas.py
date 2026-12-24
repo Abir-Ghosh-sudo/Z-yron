@@ -47,7 +47,8 @@ class AdvisoryRecord(BaseModel):
     @classmethod
     def validate_cwes(cls, values: list[str]) -> list[str]:
         normalized = [item.strip().upper() for item in values]
-        if any(not _CWE.fullmatch(item) for item in normalized): raise ValueError("CWE identifiers must use CWE-N format")
+        if any(not _CWE.fullmatch(item) for item in normalized):
+            raise ValueError("CWE identifiers must use CWE-N format")
         return sorted(set(normalized))
     @field_validator("references")
     @classmethod
@@ -57,5 +58,6 @@ class AdvisoryRecord(BaseModel):
     @field_validator("published_at", "modified_at", "source_modified_at")
     @classmethod
     def timezone_required(cls, value: datetime | None) -> datetime | None:
-        if value is not None and value.tzinfo is None: raise ValueError("Advisory timestamps must include a timezone")
+        if value is not None and value.tzinfo is None:
+            raise ValueError("Advisory timestamps must include a timezone")
         return value.astimezone(UTC) if value else None
