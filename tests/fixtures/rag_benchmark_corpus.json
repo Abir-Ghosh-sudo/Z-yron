@@ -16,7 +16,7 @@
     },
     {
       "id": "xss-csp-defense",
-      "text": "Reflected and stored XSS prevention combines safe DOM sinks, HTML sanitization where required, and a restrictive Content Security Policy as defense in depth."
+      "text": "Applications prevent reflected and stored XSS using safe DOM sinks, HTML sanitization where required, and a restrictive Content Security Policy as defense in depth."
     },
     {
       "id": "ssrf-egress-filtering",
@@ -44,7 +44,7 @@
     },
     {
       "id": "jwt-algorithm-allowlist",
-      "text": "JWT validation requires an explicit algorithm allowlist and cryptographic signature verification. Never accept an algorithm selected only by the token."
+      "text": "JWT validation checks are required: use an explicit algorithm allowlist and cryptographic signature verification. Never accept an algorithm selected only by the token."
     },
     {
       "id": "jwt-issuer-audience-expiry",
@@ -52,11 +52,11 @@
     },
     {
       "id": "xxe-disable-entities",
-      "text": "Harden XML parsers against XXE by disabling external general entities, parameter entities and DTD processing."
+      "text": "XML parsers must be hardened against XXE by disabling external general entities, parameter entities and DTD processing."
     },
     {
       "id": "xxe-restrict-dtd",
-      "text": "XML parser XXE hardening disables DTD declarations and XInclude and prevents local file or remote network resolution during parsing."
+      "text": "XML parsers must be hardened against XXE: disable DTD declarations and XInclude and prevent local file or remote network resolution."
     },
     {
       "id": "path-canonicalization",
@@ -84,7 +84,7 @@
     },
     {
       "id": "secrets-manager-storage",
-      "text": "Application secrets should be stored in a managed secret store or protected runtime injection mechanism, never embedded in source code."
+      "text": "Application secrets should be stored securely and rotated through a managed secret store or protected runtime injection mechanism, never embedded in source code."
     },
     {
       "id": "secrets-rotation-audit",
