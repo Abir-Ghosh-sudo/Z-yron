@@ -29,8 +29,16 @@ Z-yron uses a modular monolith for domain/application logic with separate API, w
 
 project → authorization → immutable scope snapshot → plan → deterministic policy gate → queued job → isolated execution → evidence collection → independent validation → findings → report.
 
+## Runtime truth (2026-12-25)
+
+The current deployment is a modular monolith with separate API, scan/outbox worker and RAG worker processes. Docker Compose starts the scan/outbox worker by default. The isolated sandbox worker remains opt-in under the `sandbox` profile and requires mTLS configuration. The only operational scan adapter registered in the planner is passive HTTP metadata inspection; active DAST and the advanced evidence endpoint ingest observations rather than generating exploit traffic.
+
+The web workspace creates an immutable scope and queues an assessment. The current UI exposes the passive mode only. It does not yet provide the complete project-attestation → staging-scope → advanced-observation workflow. The advanced evidence endpoint requires an attested project and an immutable scope explicitly containing `staging`.
+
+These are implementation facts, not target-state claims. The following capabilities remain incomplete and must not be represented as production-ready: sandbox dispatch from the normal scan executor, authenticated independent collector identity/signatures, active DAST adapters, end-to-end frontend integration for project authorization and advanced evidence, and full controlled-staging E2E coverage.
+
 ## Status discipline
 
-These documents define target contracts and boundaries. Existing API/auth/persistence/project/scope/scan components are foundations at different maturity levels. They do not imply that workers, sandbox enforcement, full DNS/SSRF enforcement, durable event dispatch or the end-to-end scan pipeline are complete.
+Architecture documents define boundaries; the runtime status above describes what is actually wired. A catalogue entry, adapter contract, agent profile or UI card is not evidence that a live scanner/agent is executable. Unsupported coverage must remain explicit, and findings must remain potential until trusted independent verification exists.
 
 See [Project Registry and Authorization Boundary](project-registry.md) for developer-owned project onboarding and its current trust limitations.
