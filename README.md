@@ -60,6 +60,14 @@ uv run pytest
 
 The API includes a source-provenanced vulnerability knowledge base with NVD CVE and CISA KEV scheduled ingestion, OSV package queries, weekly MITRE CWE catalog refresh, affected-version matching, remediation graph edges and feed freshness reporting. See the [vulnerability intelligence guide](docs/architecture/vulnerability-intelligence.md) for API routes, operational setup and known matching limitations. Apply the forward-only SQL migrations before starting API and worker processes.
 
+### Vulnerability intelligence API
+
+- `GET /api/v1/vulnerability-intelligence/advisories` — search ingested CVE/advisory records.
+- `GET /api/v1/vulnerability-intelligence/weaknesses` — search the MITRE CWE catalog.
+- `POST /api/v1/vulnerability-intelligence/packages/query` — query and persist OSV package advisories (requires knowledge-write permission).
+- `POST /api/v1/vulnerability-intelligence/finding-context` — retrieve advisory, CWE and remediation context for a finding.
+- `GET /api/v1/vulnerability-intelligence/freshness` — inspect NVD, CISA KEV, OSV and CWE freshness.
+
 ## Model providers
 
 Configure only the providers you intend to use. API keys are optional and remain server-side. Free-tier availability, model IDs, rate limits and terms change; verify each provider's current official documentation before enabling it. No provider is enabled merely by adding a placeholder to `.env.example`.
