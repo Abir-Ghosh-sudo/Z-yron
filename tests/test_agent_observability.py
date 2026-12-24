@@ -93,6 +93,13 @@ async def test_agent_findings_are_saved_as_potential_and_confidence_is_not_trust
     assert kwargs["confidence"] == 0.5
 
 
+def test_agent_finding_evidence_rejects_camel_case_credentials():
+    with pytest.raises(ValidationError):
+        AgentFindingProposal.model_validate(
+            _proposal(evidence={"debug": {"apiKey": "secret-value"}})
+        )
+
+
 def test_provider_failure_classifier_does_not_expose_raw_error_output():
     from zyron_cli.agent_bridge import _failure_event
 
@@ -100,3 +107,10 @@ def test_provider_failure_classifier_does_not_expose_raw_error_output():
     assert _failure_event({"error_code": "CLI_OUTPUT_TOO_LARGE"}) == (
         "output_rejected", "CLI_OUTPUT_TOO_LARGE"
     )
+
+
+def test_process_group_options_are_portable():
+    from zyron_cli.agent_bridge import _process_group_options
+
+    assert _process_group_options(windows=True)["creationflags"] != 0
+    assert _process_group_options(windows=False) == {"start_new_session": True}
