@@ -7,6 +7,7 @@ Unsupported techniques are surfaced in coverage instead of silently marked compl
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from typing import Literal
 
 from zyron_api.policy.scope import ScopeSnapshot
@@ -35,6 +36,7 @@ class PlannedTask:
     tool_id: str
     status: TaskStatus
     reason: str
+    depends_on: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,12 +81,14 @@ def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
     planned_techniques: set[int] = set()
 
     for target in snapshot.targets:
+        target_key = hashlib.sha256(target.origin.encode()).hexdigest()[:12]
         for capability in SCANNER_CAPABILITIES:
             if not capability.safe_by_default or not (capability.modes & modes):
                 continue
             techniques = tuple(sorted(capability.techniques))
+            scanner_task_id = f"scan-{target_key}-{capability.scanner_id}"
             tasks.append(PlannedTask(
-                task_id=f"{target.origin}|{capability.scanner_id}",
+                task_id=scanner_task_id,
                 kind="scanner",
                 target_origin=target.origin,
                 technique_ids=techniques,
@@ -93,6 +97,16 @@ def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
                 reason="Explicit scope mode and implemented scanner capability match.",
             ))
             planned_techniques.update(techniques)
+            tasks.append(PlannedTask(
+                task_id=f"review-{target_key}-evidence",
+                kind="agent",
+                target_origin=target.origin,
+                technique_ids=techniques,
+                tool_id="local_evidence_review",
+                status="planned",
+                reason="Review scanner evidence, calculate conservative confidence and attach remediation references.",
+                depends_on=(scanner_task_id,),
+            ))
 
     requested = {technique.id for technique in TECHNIQUES
                  if set(technique.modes) & set(modes)}
@@ -100,7 +114,7 @@ def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
     for target in snapshot.targets:
         for mode in sorted(modes - {"passive"}):
             tasks.append(PlannedTask(
-                task_id=f"{target.origin}|unsupported|{mode}",
+                task_id=f"unsupported-{hashlib.sha256(target.origin.encode()).hexdigest()[:12]}-{mode}",
                 kind="scanner",
                 target_origin=target.origin,
                 technique_ids=(),
