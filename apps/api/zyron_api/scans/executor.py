@@ -271,7 +271,9 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                     check_id=f"ZY-PASSIVE-{technique_id}-{issue[:60]}",
                     technique_id=technique_id, outcome="observed",
                     details={"issue": issue, "http_status": status_code,
-                             "scanner": task.tool_id, "redirect_followed": False},
+                             "scanner": task.tool_id, "redirect_followed": False,
+                             "remediation": (remediation_for(technique_id).recommendation
+                                             if remediation_for(technique_id) else None)},
                     signal_strength=0.55, reproducibility=0.35,
                     source_reliability=0.85, scope_valid=True,
                     independently_verified=False,
