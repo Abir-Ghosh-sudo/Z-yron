@@ -24,7 +24,7 @@
     },
     {
       "id": "ssrf-address-validation",
-      "text": "Validate every resolved address for SSRF, including IPv4 and IPv6 internal services, and reject loopback, private, link-local and metadata destinations."
+      "text": "Controls reduce SSRF against internal services by validating every resolved address, including IPv4 and IPv6, and rejecting private, link-local and metadata destinations."
     },
     {
       "id": "csrf-token-validation",
@@ -40,7 +40,7 @@
     },
     {
       "id": "idor-tenant-boundaries",
-      "text": "IDOR defenses require tenant boundaries to be enforced in database queries and service methods for each object read, update, delete and export."
+      "text": "IDOR API authorization must enforce object ownership and tenant boundaries in database queries and service methods for every object."
     },
     {
       "id": "jwt-algorithm-allowlist",
@@ -48,7 +48,7 @@
     },
     {
       "id": "jwt-issuer-audience-expiry",
-      "text": "Validate JWT issuer, audience, expiry, not-before and key identity. Reject expired tokens and tokens issued for a different service."
+      "text": "JWT validation checks are required: validate issuer, audience, expiry, not-before and key identity; reject expired tokens issued for a different service."
     },
     {
       "id": "xxe-disable-entities",
@@ -76,7 +76,7 @@
     },
     {
       "id": "rate-limit-account-and-ip",
-      "text": "Rate limit authentication endpoints using account and IP signals, bounded concurrency and abuse-resistant counters."
+      "text": "Authentication endpoints should be rate limited using account and IP signals, bounded concurrency and abuse-resistant counters."
     },
     {
       "id": "rate-limit-backoff",
@@ -84,11 +84,11 @@
     },
     {
       "id": "secrets-manager-storage",
-      "text": "Application secrets should be stored securely and rotated through a managed secret store or protected runtime injection mechanism, never embedded in source code."
+      "text": "Application secrets are stored securely and rotated through a managed secret store or protected runtime injection mechanism, never embedded in source code."
     },
     {
       "id": "secrets-rotation-audit",
-      "text": "Rotate application secrets on exposure and on a defined lifecycle, revoke old credentials, and audit access to secret material."
+      "text": "Application secrets are stored and rotated securely on exposure and on a defined lifecycle; revoke old credentials and audit secret access."
     },
     {
       "id": "ssrf-dns-rebinding",
