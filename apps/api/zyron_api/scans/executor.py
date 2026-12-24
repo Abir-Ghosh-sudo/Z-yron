@@ -233,16 +233,18 @@ async def execute_scan(scan: dict[str, Any]) -> None:
             max_attempts=1,
         ))
 
-    target_last_scan: dict[str, float] = {}
+    last_scan_at: float | None = None
     async def scanner_executor(task: AgentTask, _results: dict[str, Any], _scope_id: str) -> dict[str, Any]:
+        nonlocal last_scan_at
         planned = task_lookup[task.task_id]
         if planned.tool_id != "passive_http_metadata":
             raise RuntimeError("SCANNER_ADAPTER_NOT_REGISTERED")
         enforce_scope(planned.target_origin, snapshot)
-        previous = target_last_scan.get(planned.target_origin)
-        if previous is not None:
-            await asyncio.sleep(60 / snapshot.request_rate_per_minute)
-        target_last_scan[planned.target_origin] = asyncio.get_running_loop().time()
+        loop = asyncio.get_running_loop()
+        if last_scan_at is not None:
+            elapsed = loop.time() - last_scan_at
+            await asyncio.sleep(max(0.0, 60 / snapshot.request_rate_per_minute - elapsed))
+        last_scan_at = loop.time()
 
         try:
             status_code, headers, pinned_address, duplicate_headers = await _head(planned.target_origin)
