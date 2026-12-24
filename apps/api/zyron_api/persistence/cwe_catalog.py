@@ -1,11 +1,13 @@
 """Persistence for official MITRE CWE weakness definitions."""
 from __future__ import annotations
-import hashlib, json
+import hashlib
+import json
 from typing import Any
 from zyron_api.persistence.db_pool import connection
 
 async def upsert_cwe_weaknesses(entries: list[dict[str, Any]]) -> int:
-    if len(entries)>50000: raise ValueError("CWE batch exceeds 50000 entries")
+    if len(entries)>50000:
+        raise ValueError("CWE batch exceeds 50000 entries")
     saved=0
     async with connection() as conn:
         async with conn.cursor() as cursor:
@@ -21,7 +23,8 @@ async def upsert_cwe_weaknesses(entries: list[dict[str, Any]]) -> int:
                     WHERE cwe_weakness_catalog.content_digest<>EXCLUDED.content_digest RETURNING cwe_id""",
                     (entry["cwe_id"],entry["name"],entry["description"],entry["extended_description"],entry["likelihood"],json.dumps(entry["mitigations"]),entry["source_url"],entry.get("catalog_version","latest"),digest),
                 )
-                if await cursor.fetchone(): saved+=1
+                if await cursor.fetchone():
+                    saved+=1
     return saved
 
 async def get_cwe_catalog_state() -> dict[str, Any] | None:
