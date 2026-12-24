@@ -1,0 +1,37 @@
+name: Agent runtime compatibility
+
+on:
+  pull_request:
+    paths:
+      - "apps/cli/**"
+      - "apps/api/zyron_api/agents/**"
+      - "tests/test_agent_runtime.py"
+      - "tests/test_agent_observability.py"
+      - ".github/workflows/agent-runtime-matrix.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/cli/**"
+      - "apps/api/zyron_api/agents/**"
+      - "tests/test_agent_runtime.py"
+      - "tests/test_agent_observability.py"
+      - ".github/workflows/agent-runtime-matrix.yml"
+
+jobs:
+  local-cli-runtime:
+    name: Local CLI runtime / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+      - name: Install locked dependencies
+        run: uv sync --frozen --extra dev
+      - name: Test local process execution and Agent Hub contracts
+        run: uv run pytest tests/test_agent_runtime.py tests/test_agent_observability.py tests/test_agent_provider_adapters.py -q
