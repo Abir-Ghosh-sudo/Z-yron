@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -211,7 +211,7 @@ async def submit_advanced_observation(
         "agent:rag-remediation": remediation_executor,
     })
     workflow = await engine.run(WorkflowPlan(
-        workflow_id=f"{scan_id}:{payload.technique_id}:{primary_result.evidence_id}",
+        workflow_id=f"{scan_id}:{payload.technique_id}:{uuid4().hex}",
         owner_id=principal.user_id, scope_snapshot_id=scope_id,
         tasks=tasks, max_concurrency=1, allow_partial_results=False,
     ))
