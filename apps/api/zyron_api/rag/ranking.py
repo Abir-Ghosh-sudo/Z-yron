@@ -134,7 +134,8 @@ def build_cited_prompt(
         "say so. Do not invent vulnerabilities, CVEs, test results, or remediation steps.\n\n"
         f"QUESTION:\n{query}\n\nREFERENCES:\n"
     )
-    remaining = max(0, max_context_chars - len(preamble))
+    truncation_marker = "\\n\\n[Context truncated to the configured character budget.]"
+    remaining = max(0, max_context_chars - len(preamble) - len(truncation_marker))
     blocks: list[str] = []
     truncated = False
 
