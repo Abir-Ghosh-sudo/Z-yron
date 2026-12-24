@@ -1,7 +1,7 @@
 """Controlled staging evidence intake and independent validation orchestration."""
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -21,7 +21,6 @@ from zyron_api.persistence.findings import record_pipeline_finding
 from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
 from zyron_api.persistence.projects import get_project
 from zyron_api.persistence.scans import get_scan
-from zyron_api.rag.engine import RAGInputError
 from zyron_api.scans.remediation import remediation_for, remediation_with_rag
 from zyron_api.policy.scope import ScopeError, enforce_scope
 from zyron_api.security_testing.advanced_validators import (
@@ -209,12 +208,13 @@ async def submit_advanced_observation(
 
     verifier_output = workflow.results["independent-verification"].output
     remediation = workflow.results["rag-remediation"].output
-    final_result = verified_result or primary_result
-    status = final_result.status if verified_result else "potential"
-    if status == "confirmed" and (
-        verification is None or verification.adapter == primary.adapter
-    ):
-        raise HTTPException(status_code=422, detail="Confirmation requires a distinct verifier adapter")
+    # Client-supplied adapter labels are not authenticated collector identities.
+    # Preserve the second observation as lineage, but never auto-confirm it here.
+    final_result = (
+        replace(verified_result, status="potential", confidence=min(verified_result.confidence, 0.69))
+        if verified_result else replace(primary_result, confidence=min(primary_result.confidence, 0.69))
+    )
+    status = "potential"
 
     evidence = {
         "primary": asdict(primary_result),
@@ -263,7 +263,10 @@ async def submit_advanced_observation(
         "outcome": final_result.outcome,
         "confidence": final_result.confidence,
         "validation_status": status,
-        "independent_verification": verifier_output.get("status", "not_verified"),
+        "independent_verification": (
+            "second_observation_received_but_collector_identity_untrusted"
+            if verified_result else "not_provided"
+        ),
         "persisted": persisted,
         "evidence_fingerprint": final_result.evidence_fingerprint,
         "remediation": remediation,
@@ -273,8 +276,8 @@ async def submit_advanced_observation(
         },
         "limitations": [
             "This API ingests sanitized observations from authorized collectors; it does not itself perform live exploit probes.",
-            "A distinct adapter/provenance is required for the independent-verification path; deployment should authenticate collector identities separately.",
-            "Findings remain potential until a trusted collector identity and independently reproducible evidence are established.",
+            "A distinct adapter/provenance is required for the second-observation path, but the caller-supplied identity is not trusted.",
+            "This API deliberately caps confidence and keeps findings potential; a separately authenticated verifier service is required before confirmation.",
         ],
     }
 
