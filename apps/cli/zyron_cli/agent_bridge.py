@@ -225,7 +225,15 @@ async def _probe_provider(provider: str, executable: str | None, require_sandbox
             stderr=asyncio.subprocess.PIPE,
             env={
                 key: value for key, value in os.environ.items()
-                if key in {"PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"}
+                if key in {
+                    "PATH", "HOME", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR",
+                    *(
+                        {"ANTHROPIC_API_KEY"} if provider == "claude-code" else
+                        {"OPENAI_API_KEY"} if provider == "codex" else
+                        {"GEMINI_API_KEY", "GOOGLE_API_KEY"} if provider == "gemini-cli" else
+                        set()
+                    ),
+                }
             },
             start_new_session=True,
         )
@@ -248,7 +256,10 @@ async def _probe_provider(provider: str, executable: str | None, require_sandbox
     version = (stdout or stderr).strip()[:120] or "version-unreported"
     auth_probe = AUTH_PROBES.get(provider)
     if auth_probe is None or auth_probe.argv is None:
-        return f"{version} | authentication=unverified (no supported non-interactive status command)"
+        raise SystemExit(
+            f"{provider} has no supported non-interactive authentication status check; "
+            "the bridge will not advertise it as authenticated."
+        )
     auth_code, auth_stdout, auth_stderr = await run_probe(list(auth_probe.argv))
     auth = parse_auth_probe(provider, auth_code, auth_stdout, auth_stderr)
     if auth.get("authenticated") is not True:
