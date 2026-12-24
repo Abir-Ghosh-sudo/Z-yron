@@ -133,6 +133,9 @@ async def get_scope_snapshot(snapshot_id: str, *, owner_id: str) -> ScopeSnapsho
           AND authorization.valid_until > NOW()
           AND authorization.authorized_by = snapshot.authorized_by
           AND authorization.valid_until = snapshot.valid_until
+          AND NULLIF(
+                snapshot.snapshot_json -> 'authorization' ->> 'valid_until', ''
+              )::timestamptz = snapshot.valid_until
           AND snapshot.snapshot_json ->> 'owner_id' = snapshot.owner_id
     """
     async with connection() as conn:
