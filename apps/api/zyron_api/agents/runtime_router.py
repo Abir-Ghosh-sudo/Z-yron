@@ -141,12 +141,15 @@ async def _ingest_agent_finding_proposals(
             )
             evidence = dict(proposal.evidence)
             if knowledge:
-                evidence["related_advisories"] = [
+                related = [
                     {"id": item["canonical_id"], "source": item["source"],
                      "title": item["title"], "severity": item["severity"],
                      "references": item["reference_urls"][:5]}
                     for item in knowledge
                 ]
+                candidate_evidence = {**evidence, "related_advisories": related}
+                if len(json.dumps(candidate_evidence, ensure_ascii=True).encode("utf-8")) <= 64_000:
+                    evidence = candidate_evidence
             inserted = await record_pipeline_finding(
                 scan_id=scan_id, agent_id=str(task["agent_connection_id"]),
                 category=proposal.category, severity=proposal.severity,
