@@ -76,7 +76,7 @@
     },
     {
       "id": "rate-limit-account-and-ip",
-      "text": "Authentication endpoints should be rate limited using account and IP signals, bounded concurrency and abuse-resistant counters."
+      "text": "Authentication endpoints are rate limited using account and IP signals, bounded concurrency and abuse-resistant counters."
     },
     {
       "id": "rate-limit-backoff",
