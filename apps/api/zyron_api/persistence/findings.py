@@ -82,3 +82,37 @@ def summarize_findings(findings: list[dict[str, Any]]) -> dict[str, Any]:
             for value in statuses
         },
     }
+
+
+
+async def record_pipeline_finding(
+    *, scan_id: UUID, agent_id: str, category: str, severity: str,
+    confidence: float, status: str, title: str, target: str,
+    evidence: dict[str, Any], remediation: str,
+) -> bool:
+    """Persist a normalized potential finding idempotently; never auto-confirm."""
+    if status != "potential":
+        raise ValueError("Pipeline findings must remain potential until independent verification")
+    if severity not in {"info", "low", "medium", "high", "critical"}:
+        raise ValueError("Unsupported finding severity")
+    if not 0 <= confidence <= 0.69:
+        raise ValueError("Unverified findings must have confidence at or below 0.69")
+    if not all((agent_id, category, title, target, remediation)):
+        raise ValueError("Finding identity and remediation are required")
+    encoded = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    if len(encoded.encode()) > 64_000:
+        raise ValueError("Finding evidence exceeds 64 KB")
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(
+                """
+                INSERT INTO findings (
+                    scan_id, agent_id, category, severity, confidence, status,
+                    title, target, evidence, remediation
+                ) VALUES (%s, %s, %s, %s, %s, 'potential', %s, %s, %s::jsonb, %s)
+                ON CONFLICT (scan_id, agent_id, target, title) DO NOTHING
+                """,
+                (scan_id, agent_id[:100], category[:100], severity, confidence,
+                 title[:500], target[:2048], encoded, remediation[:4000]),
+            )
+            return cursor.rowcount == 1

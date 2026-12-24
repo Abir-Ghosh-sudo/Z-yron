@@ -31,8 +31,9 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Scan worker and transactional outbox dispatcher are part of the default stack.
+  # No opt-in Compose profile is required for queued assessments to execute.
   worker:
-    profiles: ["worker"]
     build:
       context: .
       dockerfile: deploy/docker/api.Dockerfile
@@ -48,8 +49,11 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
 
+  # Deliberately opt-in: requires a dedicated worker host and mTLS certificates.
   sandbox-worker:
     profiles: ["sandbox"]
     build:
@@ -84,6 +88,8 @@ services:
       migrate:
         condition: service_completed_successfully
       redis:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 

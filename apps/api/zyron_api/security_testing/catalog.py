@@ -1,4 +1,4 @@
-"""Canonical catalogue for Z-yron's 40 security-testing techniques.
+"""Canonical catalogue for Z-yron's 41 security-testing techniques.
 
 Catalogue presence is not a claim that a technique has an operational detector.
 Each entry declares the analysis modes that can provide useful coverage.
@@ -40,7 +40,7 @@ TECHNIQUES: tuple[Technique, ...] = (
     Technique(20, "Session Fixation", "Authentication Security", ("sast", "dast"), "planned"),
     Technique(21, "JWT Attacks", "Authentication Security", ("sast", "api"), "implemented"),
     Technique(22, "OAuth Misconfiguration", "Authentication Security", ("sast", "api"), "planned"),
-    Technique(23, "CORS Misconfiguration", "Script & Browser Security", ("sast", "dast"), "implemented"),
+    Technique(23, "CORS Misconfiguration", "Script & Browser Security", ("sast", "dast", "passive"), "implemented"),
     Technique(24, "Clickjacking", "Script & Browser Security", ("sast", "dast"), "planned"),
     Technique(25, "Open Redirect", "Other", ("sast", "dast"), "implemented"),
     Technique(26, "Host Header Injection", "HTTP Security", ("sast", "dast"), "planned"),
@@ -58,6 +58,7 @@ TECHNIQUES: tuple[Technique, ...] = (
     Technique(38, "Business Logic Vulnerability", "Application Logic", ("sast", "api", "manual"), "planned"),
     Technique(39, "Privilege Escalation", "Access Control", ("sast", "api", "staging"), "planned"),
     Technique(40, "Information Disclosure", "Other", ("sast", "dast", "passive"), "implemented"),
+    Technique(41, "DNS Rebinding", "Infrastructure", ("passive", "staging"), "planned"),
 )
 
 TECHNIQUE_BY_ID = {item.id: item for item in TECHNIQUES}
