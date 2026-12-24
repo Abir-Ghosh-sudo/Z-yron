@@ -1,4 +1,4 @@
-"""Explicit capability accounting for the 40-technique security rule pack.
+"""Explicit capability accounting for the 41-technique security rule pack.
 
 A source rule is a static indicator, not an exploit proof. Dynamic validation remains
 unavailable unless a technique has a separately implemented, safe runtime adapter.
