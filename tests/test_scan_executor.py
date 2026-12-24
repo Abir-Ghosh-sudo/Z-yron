@@ -89,6 +89,8 @@ async def test_executor_refuses_non_passive_categories(monkeypatch):
     snapshot = make_scope()
     snapshot = snapshot.model_copy(update={"allowed_test_categories": ("sast",)})
     monkeypatch.setattr(executor, "get_scope_snapshot", AsyncMock(return_value=snapshot))
+    monkeypatch.setattr(executor, "persist_planned_task", AsyncMock())
+    monkeypatch.setattr(executor, "finish_planned_task", AsyncMock())
     head = AsyncMock()
     monkeypatch.setattr(executor, "_head", head)
 
