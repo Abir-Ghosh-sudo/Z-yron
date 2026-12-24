@@ -141,22 +141,28 @@ async def submit_advanced_observation(
     )
     try:
         primary.validate()
-        primary_result = ADAPTERS[adapter].evaluate(primary)
-        verified_result = None
         if verification is not None:
             verification.validate()
             if verification.provenance == primary.provenance:
                 raise ValidationInputError("Independent verification requires a distinct provenance source")
-            verified_result = independently_verify(primary_result, verification)
     except ValidationInputError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
+    primary_result = None
+    verified_result = None
+
     async def primary_executor(_task: AgentTask, _results: dict[str, Any], _scope: str) -> dict[str, Any]:
+        nonlocal primary_result
+        primary_result = ADAPTERS[adapter].evaluate(primary)
         return asdict(primary_result)
 
     async def verifier_executor(_task: AgentTask, _results: dict[str, Any], _scope: str) -> dict[str, Any]:
-        if verified_result is None:
-            return {"status": "not_verified", "confirmed": False}
+        nonlocal verified_result
+        if verification is None:
+            return {"status": "not_provided", "confirmed": False}
+        if primary_result is None:
+            raise RuntimeError("PRIMARY_VALIDATION_RESULT_MISSING")
+        verified_result = independently_verify(primary_result, verification)
         return {
             "status": "second_observation_reproduced_untrusted",
             "confirmed": False,
@@ -211,6 +217,8 @@ async def submit_advanced_observation(
         raise HTTPException(status_code=502, detail="Advanced validation workflow failed")
 
     remediation = workflow.results["rag-remediation"].output
+    if primary_result is None:
+        raise HTTPException(status_code=502, detail="Primary adapter produced no evidence")
     # Client-supplied adapter labels are not authenticated collector identities.
     # Preserve the second observation as lineage, but never auto-confirm it here.
     final_result = (
