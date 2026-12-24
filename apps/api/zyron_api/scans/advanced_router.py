@@ -13,6 +13,7 @@ from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.orchestration.engine import OrchestrationEngine
 from zyron_api.orchestration.models import AgentTask, TaskStatus, WorkflowPlan
+from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.advanced_validations import (
     list_advanced_validations,
     record_advanced_validation,
@@ -254,6 +255,22 @@ async def submit_advanced_observation(
         provenance=primary.provenance + (
             " | " + verification.provenance if verification else ""
         ),
+    )
+
+    await record_audit_event(
+        actor_id=principal.user_id,
+        action="scan.advanced_observation_ingest",
+        resource_type="scan",
+        resource_id=str(scan_id),
+        outcome="completed",
+        details={
+            "scope_snapshot_id": scope_id,
+            "technique_id": payload.technique_id,
+            "validation_status": status,
+            "verification_observation_supplied": verification is not None,
+            "persisted": persisted,
+            "evidence_fingerprint": final_result.evidence_fingerprint,
+        },
     )
 
     if final_result.outcome not in {"no_issue_observed", "inconclusive"}:
