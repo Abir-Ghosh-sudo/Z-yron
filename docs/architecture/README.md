@@ -23,6 +23,7 @@ Z-yron uses a modular monolith for domain/application logic with separate API, w
 - [Observability](observability.md)
 - [Failure and retry policy](failure-and-retry-policy.md)
 - [Architecture verification](testing-strategy.md)
+- [Phase 01 repository cleanup and PR merge order](phase-01-repository-cleanup.md)
 - [Phase 02 decisions and acceptance](phase-02-architecture-decision.md)
 
 ## Scan flow
@@ -42,3 +43,7 @@ These are implementation facts, not target-state claims. The following capabilit
 Architecture documents define boundaries; the runtime status above describes what is actually wired. A catalogue entry, adapter contract, agent profile or UI card is not evidence that a live scanner/agent is executable. Unsupported coverage must remain explicit, and findings must remain potential until trusted independent verification exists.
 
 See [Project Registry and Authorization Boundary](project-registry.md) for developer-owned project onboarding and its current trust limitations.
+
+## Repository hygiene
+
+The repository-wide open Draft PR dependency graph, stale-base findings, merge order and orphan-branch candidates are tracked in [Phase 01 — Repository Cleanup & Architecture Alignment](phase-01-repository-cleanup.md). Do not merge a dependency child before its parent, and do not delete an orphaned branch until its unique commits have been checked against current `main`.
