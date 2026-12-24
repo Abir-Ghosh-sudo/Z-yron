@@ -26,6 +26,7 @@ def security_coverage_payload() -> dict[str, Any]:
             "dynamic_validation": "not_implemented",
             "offline_schema_review": "available" if technique.id in {16, 21, 22, 32, 33, 40} else "not_implemented",
             "runtime_identity_probe": "adapter_interface_available" if technique.id in {16, 17, 18, 19, 20, 39} else "not_implemented",
+            "offline_fixture_validation": "available" if technique.id in {21, 22, 32} else "not_implemented",
             "confirmed_exploitability": False,
             "supported_runtime_modes": [],
         })
@@ -37,6 +38,7 @@ def security_coverage_payload() -> dict[str, Any]:
         "offline_schema_review_available": True,
         "runtime_identity_probe_available": True,
         "polyglot_ast_parser": "optional_tree_sitter_language_pack",
+        "offline_fixture_validation_available": True,
         "findings_are_confirmed": False,
         "techniques": items,
         "limitations": [
