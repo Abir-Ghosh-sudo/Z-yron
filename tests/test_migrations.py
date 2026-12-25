@@ -60,3 +60,14 @@ def test_migration_discovery_ignores_noncanonical_uppercase_suffix(tmp_path: Pat
 def test_migration_discovery_ignores_unsafe_filename(tmp_path: Path) -> None:
     (tmp_path / "001_Add Users.sql").write_text("SELECT 1;", encoding="utf-8")
     assert discover_migrations(tmp_path) == []
+
+
+def test_scope_immutability_migration_enforces_append_only_records() -> None:
+    root = Path(__file__).resolve().parents[1]
+    migration = root / "infra" / "postgres" / "018_immutable_scope_authorization.sql"
+    sql = migration.read_text(encoding="utf-8")
+
+    assert "BEFORE INSERT OR UPDATE OR DELETE ON scope_snapshots" in sql
+    assert "scope snapshots are immutable" in sql
+    assert "NEW.snapshot_json ->> 'owner_id' IS DISTINCT FROM NEW.owner_id" in sql
+    assert "legacy-unassigned" in sql

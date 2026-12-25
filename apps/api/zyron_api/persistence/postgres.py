@@ -74,6 +74,25 @@ async def save_scope_snapshot(snapshot: ScopeSnapshot) -> str:
                 ),
             )
             await cursor.execute(
+                """
+                SELECT authorized_by, confirmed, valid_until
+                FROM authorization_records
+                WHERE authorization_ref = %s
+                FOR SHARE
+                """,
+                (snapshot.authorization.authorization_ref,),
+            )
+            authorization = await cursor.fetchone()
+            if (
+                authorization is None
+                or authorization["authorized_by"] != snapshot.authorization.authorized_by
+                or authorization["confirmed"] is not True
+                or authorization["valid_until"] != snapshot.authorization.valid_until
+            ):
+                raise RuntimeError(
+                    "Authorization reference is already bound to different authorization data"
+                )
+            await cursor.execute(
                 query,
                 (
                     snapshot.snapshot_id,
@@ -102,7 +121,23 @@ async def get_scope_snapshot(snapshot_id: str, *, owner_id: str) -> ScopeSnapsho
     """Load a snapshot only when it belongs to the authenticated principal."""
     from zyron_api.persistence.db_pool import connection
 
-    query = "SELECT snapshot_json FROM scope_snapshots WHERE snapshot_id = %s AND owner_id = %s"
+    query = """
+        SELECT snapshot.snapshot_json
+        FROM scope_snapshots AS snapshot
+        JOIN authorization_records AS authorization
+          ON authorization.authorization_ref = snapshot.authorization_ref
+        WHERE snapshot.snapshot_id = %s
+          AND snapshot.owner_id = %s
+          AND snapshot.valid_until > NOW()
+          AND authorization.confirmed = TRUE
+          AND authorization.valid_until > NOW()
+          AND authorization.authorized_by = snapshot.authorized_by
+          AND authorization.valid_until = snapshot.valid_until
+          AND NULLIF(
+                snapshot.snapshot_json -> 'authorization' ->> 'valid_until', ''
+              )::timestamptz = snapshot.valid_until
+          AND snapshot.snapshot_json ->> 'owner_id' = snapshot.owner_id
+    """
     async with connection() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute(query, (snapshot_id, owner_id))
