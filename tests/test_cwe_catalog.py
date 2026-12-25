@@ -43,3 +43,12 @@ def test_cwe_catalog_parser_rejects_multiple_xml_files():
         archive.writestr("two.xml", b"<root/>")
     with pytest.raises(ValueError, match="exactly one"):
         parse_cwe_catalog(buffer.getvalue())
+
+
+def test_cwe_catalog_parser_rejects_duplicate_weakness_identifiers():
+    xml = b"""<Weakness_Catalog><Weaknesses>
+    <Weakness ID="89" Name="SQL Injection"><Description>First.</Description></Weakness>
+    <Weakness ID="89" Name="Duplicate SQL Injection"><Description>Second.</Description></Weakness>
+    </Weaknesses></Weakness_Catalog>"""
+    with pytest.raises(ValueError, match="Duplicate weakness identifier"):
+        parse_cwe_catalog(_archive(xml))
