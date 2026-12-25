@@ -50,7 +50,7 @@ def normalize_nvd(item: dict[str, Any]) -> AdvisoryRecord | None:
             if not isinstance(node, dict):
                 continue
             for match in node.get("cpeMatch", []) if isinstance(node.get("cpeMatch"), list) else []:
-                if not isinstance(match, dict) or not match.get("vulnerable"):
+                if not isinstance(match, dict) or match.get("vulnerable") is not True:
                     continue
                 criteria = str(match.get("criteria", ""))
                 parts = criteria.split(":")
