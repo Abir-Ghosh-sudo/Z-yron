@@ -31,12 +31,17 @@ def parse_cwe_catalog(data: bytes) -> list[dict[str, Any]]:
     except ElementTree.ParseError as exc:
         raise ValueError("Invalid CWE XML catalog") from exc
     output = []
+    seen_ids: set[str] = set()
     for element in root.iter():
         if element.tag.split("}")[-1] != "Weakness":
             continue
         identifier, name = element.attrib.get("ID", ""), element.attrib.get("Name", "")
         if not identifier.isdigit() or not name or len(name) > 300:
             continue
+        cwe_id = f"CWE-{identifier}"
+        if cwe_id in seen_ids:
+            raise ValueError(f"Duplicate weakness identifier in CWE catalog: {cwe_id}")
+        seen_ids.add(cwe_id)
         def child_text(tag: str, limit: int) -> str:
             found = next((node for node in element if node.tag.split("}")[-1] == tag), None)
             return " ".join("".join(found.itertext()).split())[:limit] if found is not None else ""
@@ -46,7 +51,7 @@ def parse_cwe_catalog(data: bytes) -> list[dict[str, Any]]:
                 value = " ".join("".join(node.itertext()).split())
                 if value:
                     mitigations.append(value[:2000])
-        output.append({"cwe_id": f"CWE-{identifier}", "name": name, "description": child_text("Description", 12000), "extended_description": child_text("Extended_Description", 20000), "likelihood": child_text("Likelihood_Of_Exploit", 120), "mitigations": mitigations[:30], "source_url": f"https://cwe.mitre.org/data/definitions/{identifier}.html"})
+        output.append({"cwe_id": cwe_id, "name": name, "description": child_text("Description", 12000), "extended_description": child_text("Extended_Description", 20000), "likelihood": child_text("Likelihood_Of_Exploit", 120), "mitigations": mitigations[:30], "source_url": f"https://cwe.mitre.org/data/definitions/{identifier}.html"})
         if len(output) > MAX_WEAKNESSES:
             raise ValueError("CWE catalog exceeds the 50000 weakness limit")
     if not output:
