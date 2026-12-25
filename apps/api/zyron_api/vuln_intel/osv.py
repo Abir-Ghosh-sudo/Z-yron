@@ -76,7 +76,7 @@ def normalize_osv(item: dict[str, Any]) -> AdvisoryRecord | None:
         references=references,
         published_at=item.get("published"),
         modified_at=item.get("modified"),
-        withdrawn=bool(item.get("withdrawn")),
+        withdrawn=item.get("withdrawn") is True,
         source_modified_at=item.get("modified"),
         raw_digest=hashlib.sha256(raw.encode()).hexdigest(),
     )
