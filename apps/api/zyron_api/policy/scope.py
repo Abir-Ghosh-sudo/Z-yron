@@ -11,6 +11,7 @@ import json
 from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import Literal
+from uuid import UUID
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -83,6 +84,7 @@ class ScopeSnapshot(BaseModel):
 
     snapshot_id: str
     owner_id: str = Field(default="legacy-unassigned", min_length=1, max_length=200)
+    project_id: UUID | None = None
     created_at: datetime
     authorization: AuthorizationDeclaration
     targets: tuple[AuthorizedTarget, ...] = Field(min_length=1, max_length=100)
@@ -104,6 +106,7 @@ class ScopeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     authorization: AuthorizationDeclaration
+    project_id: UUID | None = None
     targets: list[AuthorizedTarget] = Field(min_length=1, max_length=100)
     allowed_test_categories: list[str] = Field(min_length=1, max_length=30)
     request_rate_per_minute: int = Field(default=30, ge=1, le=120)
@@ -132,6 +135,7 @@ def create_scope_snapshot(
 
     canonical = {
         "owner_id": owner_id,
+        "project_id": str(request.project_id) if request.project_id else None,
         "created_at": current.isoformat(),
         "authorization_ref": request.authorization.authorization_ref,
         "authorized_by": request.authorization.authorized_by,
@@ -147,6 +151,7 @@ def create_scope_snapshot(
     return ScopeSnapshot(
         snapshot_id=f"scope_{digest[:24]}",
         owner_id=owner_id,
+        project_id=request.project_id,
         created_at=current,
         authorization=request.authorization,
         targets=tuple(request.targets),
