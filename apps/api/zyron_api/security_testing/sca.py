@@ -44,7 +44,14 @@ def _clean_name(value: str) -> str:
 
 
 def _dependency(ecosystem: str, name: str, version: str, manifest: str) -> Dependency:
-    return Dependency(ecosystem, _clean_name(name), version.strip()[:512], manifest)
+    clean = name.strip()
+    if ecosystem == "npm" and clean.startswith("@"):
+        parts = clean.split("/")
+        if len(parts) != 2 or not all(_NAME.fullmatch(part) for part in parts):
+            raise ValueError("scoped npm dependency name is invalid")
+    else:
+        clean = _clean_name(clean)
+    return Dependency(ecosystem, clean, version.strip()[:512], manifest)
 
 
 def _requirements(content: str, path: str) -> list[Dependency]:
