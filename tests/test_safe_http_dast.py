@@ -46,7 +46,7 @@ async def test_safe_dast_detects_reflected_cors_and_public_api_schema(monkeypatc
         request_rate_per_minute=30,
     )
 
-    assert result["issues"] == ["cors-origin-reflection", "public-api-schema"]
+    assert result["issues"] == ["cors-origin-reflection-with-credentials", "public-api-schema"]
     assert result["requests_sent"] == 3
     assert result["redirects_followed"] == 0
     assert result["response_bodies_read"] == 0
@@ -134,3 +134,44 @@ async def test_safe_dast_transport_never_follows_redirects_or_reads_body(monkeyp
     assert address == "93.184.216.34"
     assert b"GET /openapi.json HTTP/1.1" in writer.data
     assert writer.closed
+
+
+@pytest.mark.asyncio
+async def test_safe_dast_does_not_flag_origin_reflection_without_credentials(monkeypatch):
+    request = AsyncMock(side_effect=[
+        (204, {
+            "access-control-allow-origin": safe_http_dast.PROBE_ORIGIN,
+            "access-control-allow-methods": "GET",
+        }, "93.184.216.34"),
+        (404, {"content-type": "text/html"}, "93.184.216.34"),
+        (404, {"content-type": "text/html"}, "93.184.216.34"),
+    ])
+    monkeypatch.setattr(safe_http_dast, "_request_headers", request)
+    monkeypatch.setattr(safe_http_dast.asyncio, "sleep", AsyncMock())
+
+    result = await safe_http_dast.assess_safe_http_dast(
+        "https://staging.example.test", scope_snapshot=authorized_scope(),
+        request_rate_per_minute=120,
+    )
+
+    assert result["issues"] == []
+
+
+@pytest.mark.asyncio
+async def test_safe_dast_rechecks_scope_before_each_network_request(monkeypatch):
+    request = AsyncMock(side_effect=[
+        (204, {}, "93.184.216.34"),
+        (404, {}, "93.184.216.34"),
+        (404, {}, "93.184.216.34"),
+    ])
+    scope_check = AsyncMock()
+    monkeypatch.setattr(safe_http_dast, "_request_headers", request)
+    monkeypatch.setattr(safe_http_dast, "enforce_scope", scope_check)
+    monkeypatch.setattr(safe_http_dast.asyncio, "sleep", AsyncMock())
+
+    await safe_http_dast.assess_safe_http_dast(
+        "https://staging.example.test", scope_snapshot=authorized_scope(),
+        request_rate_per_minute=120,
+    )
+
+    assert scope_check.await_count == 3
