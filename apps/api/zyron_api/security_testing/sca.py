@@ -163,7 +163,7 @@ def _go_mod(content: str, path: str) -> list[Dependency]:
         if match and (in_require or candidate == line or line.startswith("require ")):
             result.append(_dependency("Go", match.group(1), match.group(2), path))
         elif in_require or line.startswith("require "):
-            raise ValueError("Go module requirement is malformed or has an invalid module path")
+            raise ValueError("Go module path is invalid or requirement is malformed")
     return result
 
 
