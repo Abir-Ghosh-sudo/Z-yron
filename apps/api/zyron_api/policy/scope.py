@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import Literal
@@ -159,6 +160,24 @@ def create_scope_snapshot(
         request_rate_per_minute=request.request_rate_per_minute,
     )
 
+
+
+def project_targets_allow_scope(
+    requested: Iterable[AuthorizedTarget], registered: Iterable[Mapping[str, object]]
+) -> bool:
+    """Return whether requested origins and subdomain privileges fit project registration."""
+    permissions = {
+        item.get("origin"): item.get("allow_subdomains", False)
+        for item in registered
+        if isinstance(item.get("origin"), str) and isinstance(item.get("allow_subdomains", False), bool)
+    }
+    for target in requested:
+        registered_subdomains = permissions.get(target.origin)
+        if registered_subdomains is None:
+            return False
+        if target.allow_subdomains and registered_subdomains is not True:
+            return False
+    return True
 
 def is_target_in_scope(target_url: str, snapshot: ScopeSnapshot) -> bool:
     """Check an HTTP(S) URL against the frozen origin allowlist."""
