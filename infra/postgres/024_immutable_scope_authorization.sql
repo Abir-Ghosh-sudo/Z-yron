@@ -9,7 +9,7 @@ DECLARE
     project_authorization_status TEXT;
     project_authorization_ref TEXT;
     project_authorized_by TEXT;
-    project_authorization_record_valid_until TIMESTAMPTZ;
+    project_authorization_valid_until TIMESTAMPTZ;
     project_targets JSONB;
     authorization_owner TEXT;
     authorization_confirmed BOOLEAN;
