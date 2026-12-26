@@ -36,12 +36,19 @@ async def create_assessment_scope(
             or project.get("authorization_valid_until") != declaration.valid_until
         ):
             raise HTTPException(status_code=403, detail="Scope authorization does not match the project's attestation")
-        registered_origins = {
-            item.get("origin") for item in project.get("targets", []) if isinstance(item, dict)
+        registered_targets = {
+            item.get("origin"): bool(item.get("allow_subdomains", False))
+            for item in project.get("targets", [])
+            if isinstance(item, dict) and isinstance(item.get("origin"), str)
         }
-        requested_origins = {target.origin for target in payload.targets}
-        if not requested_origins.issubset(registered_origins):
-            raise HTTPException(status_code=403, detail="Scope targets must be registered on the verified project")
+        for target in payload.targets:
+            if target.origin not in registered_targets or (
+                target.allow_subdomains and not registered_targets[target.origin]
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Scope targets and subdomain permissions must not exceed the verified project registration",
+                )
         snapshot = create_scope_snapshot(payload, owner_id=principal.user_id)
         await save_scope_snapshot(snapshot)
         await record_audit_event(
