@@ -49,9 +49,9 @@ async def _authorized_scan_project(scan_id: UUID, principal: Principal) -> tuple
     if scan["status"] in {"cancelled", "failed"}:
         raise HTTPException(status_code=409, detail="Cancelled or failed scans cannot receive analysis results")
     snapshot = await get_scope_snapshot(scan["scope_snapshot_id"], owner_id=principal.user_id)
-    if snapshot is None or snapshot.authorization.valid_until <= datetime.now(UTC):
+    if snapshot is None or snapshot.project_id is None or snapshot.authorization.valid_until <= datetime.now(UTC):
         raise HTTPException(status_code=403, detail="The scan scope is missing or authorization has expired")
-    project = await get_project(project_id=UUID(snapshot.project_id), owner_id=principal.user_id)
+    project = await get_project(project_id=snapshot.project_id, owner_id=principal.user_id)
     if project is None or project["authorization_status"] != "attested":
         raise HTTPException(status_code=403, detail="The scan project is not currently authorized")
     expiry = project.get("authorization_valid_until")
@@ -352,7 +352,7 @@ async def analyze_project_dependencies(
             _scan, snapshot, _project = await _authorized_scan_project(payload.scan_id, principal)
         except DatabaseNotConfigured:
             raise HTTPException(status_code=503, detail="Scan persistence is not configured") from None
-        if UUID(snapshot.project_id) != project_id:
+        if snapshot.project_id != project_id:
             raise HTTPException(status_code=403, detail="Scan scope belongs to a different project")
     if payload.query_osv:
         resolved = []
