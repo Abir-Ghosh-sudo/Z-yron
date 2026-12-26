@@ -48,6 +48,9 @@ def _dependency(ecosystem: str, name: str, version: str, manifest: str) -> Depen
     if ecosystem == "npm" and clean.startswith("@"):
         if not re.fullmatch(r"@[A-Za-z0-9][A-Za-z0-9_.-]{0,199}/[A-Za-z0-9][A-Za-z0-9_.-]{0,199}", clean):
             raise ValueError("scoped npm dependency name is invalid")
+    elif ecosystem == "Go":
+        if len(clean) > 512 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._~+-]*(?:/[A-Za-z0-9][A-Za-z0-9._~+-]*)*", clean):
+            raise ValueError("Go module path is invalid")
     else:
         clean = _clean_name(clean)
     return Dependency(ecosystem, clean, version.strip()[:512], manifest)
