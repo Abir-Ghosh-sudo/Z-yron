@@ -9,6 +9,10 @@ Z-yron now has an offline, bounded dependency-inventory primitive for these mani
 
 The parser reads manifest text only. It never imports or executes project code, contacts package registries, installs packages, or treats an inventory result as a vulnerability finding. Resolved versions from npm/Cargo lockfiles are retained separately from declared version ranges.
 
+## API
+
+`POST /api/v1/projects/{project_id}/dependency-analysis` accepts the same bounded source-file envelope used by source analysis. It requires the authenticated project owner, `scan:create` permission, an attested project authorization and an unexpired authorization window. The operation is audited and performs no outbound requests.
+
 ## Trust and coverage limits
 
 - Every item retains ecosystem, package name, declared/resolved version, and source manifest.
