@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -164,7 +164,7 @@ async def test_safe_dast_rechecks_scope_before_each_network_request(monkeypatch)
         (404, {}, "93.184.216.34"),
         (404, {}, "93.184.216.34"),
     ])
-    scope_check = AsyncMock()
+    scope_check = Mock()
     monkeypatch.setattr(safe_http_dast, "_request_headers", request)
     monkeypatch.setattr(safe_http_dast, "enforce_scope", scope_check)
     monkeypatch.setattr(safe_http_dast.asyncio, "sleep", AsyncMock())
@@ -174,4 +174,4 @@ async def test_safe_dast_rechecks_scope_before_each_network_request(monkeypatch)
         request_rate_per_minute=120,
     )
 
-    assert scope_check.await_count == 3
+    assert scope_check.call_count == 3
