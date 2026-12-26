@@ -62,6 +62,16 @@ def test_safe_dast_mode_plans_only_implemented_non_destructive_checks():
     )
 
 
+def test_combined_passive_and_dast_modes_have_unique_task_ids():
+    plan = build_scan_plan(scope(("passive", "dast")))
+    task_ids = [task.task_id for task in plan.tasks]
+    assert len(task_ids) == len(set(task_ids))
+    assert {
+        task.tool_id for task in plan.tasks
+        if task.kind == "scanner" and task.status == "planned"
+    } == {"passive_http_metadata", "safe_http_dast"}
+
+
 def test_unimplemented_mode_is_reported_not_silently_scanned():
     plan = build_scan_plan(scope(("sast",)))
     assert not any(task.status == "planned" for task in plan.tasks)
