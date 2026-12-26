@@ -60,14 +60,21 @@ class ScanPlan:
         }
 
 
-# This registry contains only scanners that are actually wired into the current worker.
-# Passive HTTP is the existing pinned-DNS, no-redirect HEAD adapter. No placeholder
-# external scanner is advertised as executable.
+# Only adapters implemented and wired into the worker are advertised as executable.
+# The DAST adapter is intentionally non-destructive: CORS preflight + bounded
+# API-schema discovery, with no credentials, payloads, state changes or redirects.
 SCANNER_CAPABILITIES: tuple[ScannerCapability, ...] = (
     ScannerCapability(
         scanner_id="passive_http_metadata",
         display_name="Passive HTTP metadata and security-header scanner",
         modes=frozenset({"passive"}),
+        techniques=frozenset({23, 40}),
+        safe_by_default=True,
+    ),
+    ScannerCapability(
+        scanner_id="safe_http_dast",
+        display_name="Safe HTTP DAST: CORS preflight and API-schema exposure",
+        modes=frozenset({"dast"}),
         techniques=frozenset({23, 40}),
         safe_by_default=True,
     ),
@@ -98,7 +105,7 @@ def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
             ))
             planned_techniques.update(techniques)
             tasks.append(PlannedTask(
-                task_id=f"review-{target_key}-evidence",
+                task_id=f"review-{target_key}-{capability.scanner_id}-evidence",
                 kind="agent",
                 target_origin=target.origin,
                 technique_ids=techniques,
@@ -111,8 +118,9 @@ def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
     requested = {technique.id for technique in TECHNIQUES
                  if set(technique.modes) & set(modes)}
     unsupported = tuple(sorted(requested - planned_techniques))
+    supported_modes = set().union(*(capability.modes for capability in SCANNER_CAPABILITIES))
     for target in snapshot.targets:
-        for mode in sorted(modes - {"passive"}):
+        for mode in sorted(modes - supported_modes):
             tasks.append(PlannedTask(
                 task_id=f"unsupported-{hashlib.sha256(target.origin.encode()).hexdigest()[:12]}-{mode}",
                 kind="scanner",

@@ -40,11 +40,42 @@ def test_passive_scope_plans_real_scanner_and_dependent_agent_review():
     assert {4, 36, 41}.issubset(set(plan.unsupported_techniques))
 
 
-def test_unimplemented_mode_is_reported_not_silently_scanned():
+def test_safe_dast_mode_plans_only_implemented_non_destructive_checks():
     plan = build_scan_plan(scope(("dast",)))
+    scanner = next(
+        task for task in plan.tasks
+        if task.kind == "scanner" and task.status == "planned"
+    )
+    reviewer = next(
+        task for task in plan.tasks
+        if task.kind == "agent" and task.status == "planned"
+    )
+    assert scanner.tool_id == "safe_http_dast"
+    assert set(scanner.technique_ids) == {23, 40}
+    assert reviewer.depends_on == (scanner.task_id,)
+    assert not any(
+        task.status == "unsupported" and "dast" in task.tool_id
+        for task in plan.tasks
+    )
+    assert {2, 14, 15, 24, 25, 26, 31, 34, 35}.issubset(
+        set(plan.unsupported_techniques)
+    )
+
+
+def test_combined_passive_and_dast_modes_have_unique_task_ids():
+    plan = build_scan_plan(scope(("passive", "dast")))
+    task_ids = [task.task_id for task in plan.tasks]
+    assert len(task_ids) == len(set(task_ids))
+    assert {
+        task.tool_id for task in plan.tasks
+        if task.kind == "scanner" and task.status == "planned"
+    } == {"passive_http_metadata", "safe_http_dast"}
+
+
+def test_unimplemented_mode_is_reported_not_silently_scanned():
+    plan = build_scan_plan(scope(("sast",)))
     assert not any(task.status == "planned" for task in plan.tasks)
     assert all(task.status == "unsupported" for task in plan.tasks)
-    assert {14, 34, 35}.issubset(set(plan.unsupported_techniques))
 
 
 def test_confidence_is_capped_without_independent_verification():

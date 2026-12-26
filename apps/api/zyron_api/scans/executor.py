@@ -22,6 +22,7 @@ from zyron_api.persistence.postgres import get_scope_snapshot
 from zyron_api.policy.network import validate_resolved_addresses
 from zyron_api.policy.scope import ScopeError, enforce_scope
 from zyron_api.scans import http_assessment
+from zyron_api.scans.safe_http_dast import assess_safe_http_dast
 from zyron_api.scans.planner import build_scan_plan
 from zyron_api.scans.evidence import normalize_evidence, calculate_confidence
 from zyron_api.scans.remediation import remediation_for, remediation_with_rag
@@ -229,7 +230,11 @@ async def execute_scan(scan: dict[str, Any]) -> None:
             objective=f"{task.reason} Target: {task.target_origin}",
             depends_on=task.depends_on,
             required_capabilities=(task.tool_id,),
-            timeout_seconds=45 if task.kind == "scanner" else 90,
+            timeout_seconds=(
+                max(45, int(3 * 60 / snapshot.request_rate_per_minute + 15))
+                if task.kind == "scanner" and task_lookup[task.task_id].tool_id == "safe_http_dast"
+                else 45 if task.kind == "scanner" else 90
+            ),
             max_attempts=1,
         ))
 
@@ -237,7 +242,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
     async def scanner_executor(task: AgentTask, _results: dict[str, Any], _scope_id: str) -> dict[str, Any]:
         nonlocal last_scan_at
         planned = task_lookup[task.task_id]
-        if planned.tool_id != "passive_http_metadata":
+        if planned.tool_id not in {"passive_http_metadata", "safe_http_dast"}:
             raise RuntimeError("SCANNER_ADAPTER_NOT_REGISTERED")
         enforce_scope(planned.target_origin, snapshot)
         loop = asyncio.get_running_loop()
@@ -247,6 +252,51 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         last_scan_at = loop.time()
 
         try:
+            if planned.tool_id == "safe_http_dast":
+                dast_result = await assess_safe_http_dast(
+                    planned.target_origin, scope_snapshot=snapshot,
+                    request_rate_per_minute=snapshot.request_rate_per_minute,
+                )
+                issues = list(dast_result["issues"])
+                await record_scan_evidence(
+                    scan_id=scan_id, target_origin=planned.target_origin,
+                    check_id="ZY-SAFE-HTTP-DAST-001", outcome="observed",
+                    details={
+                        "scope_snapshot_id": snapshot.snapshot_id,
+                        "scanner": planned.tool_id,
+                        "authorized_modes": plan.authorized_modes,
+                        "requests_sent": dast_result["requests_sent"],
+                        "redirects_followed": 0,
+                        "response_bodies_read": 0,
+                        "observations": dast_result["observations"],
+                        "issues": issues,
+                        "non_destructive": True,
+                    },
+                )
+                for issue in issues:
+                    technique_id = 23 if issue.startswith("cors-") else 40
+                    normalized = normalize_evidence(
+                        scan_id=str(scan_id), target_origin=planned.target_origin,
+                        check_id=f"ZY-DAST-{technique_id}-{issue[:48]}",
+                        technique_id=technique_id, outcome="observed",
+                        details={
+                            "issue": issue, "scanner": planned.tool_id,
+                            "redirects_followed": 0, "response_bodies_read": 0,
+                        },
+                        signal_strength=0.6, reproducibility=0.6,
+                        source_reliability=0.85, scope_valid=True,
+                        independently_verified=False,
+                    )
+                    await record_normalized_evidence(
+                        scan_id=scan_id, evidence=normalized,
+                        provenance="authorized non-destructive HTTP DAST response headers",
+                    )
+                return {
+                    **dast_result,
+                    "issue_count": len(issues),
+                    "technique_ids": list(planned.technique_ids),
+                }
+
             status_code, headers, pinned_address, duplicate_headers = await _head(planned.target_origin)
             scheme = urlsplit(planned.target_origin).scheme
             missing = http_assessment.missing_security_headers(headers, scheme)
@@ -318,12 +368,16 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 "independent_verification": "not_available",
             }
         except (OSError, TimeoutError, ValueError, asyncio.LimitOverrunError) as exc:
+            dast_mode = planned.tool_id == "safe_http_dast"
             await record_scan_evidence(
                 scan_id=scan_id, target_origin=planned.target_origin,
-                check_id=CHECK_ID, outcome="error",
+                check_id="ZY-SAFE-HTTP-DAST-001" if dast_mode else CHECK_ID,
+                outcome="error",
                 details={"error_code": type(exc).__name__},
             )
-            raise RuntimeError("PASSIVE_HTTP_CHECK_FAILED") from None
+            raise RuntimeError(
+                "SAFE_HTTP_DAST_FAILED" if dast_mode else "PASSIVE_HTTP_CHECK_FAILED"
+            ) from None
 
     async def reviewer_executor(task: AgentTask, results: dict[str, Any], _scope_id: str) -> dict[str, Any]:
         planned = task_lookup[task.task_id]
@@ -336,6 +390,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
             23 if issue.startswith("cors-") else 40
             for issue in issue_list
             if issue.startswith("cors-") or issue.startswith("server-")
+            or issue == "public-api-schema"
         })
         recommendations = []
         for technique_id in technique_ids:
@@ -353,7 +408,10 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 matching_issues = [
                     issue for issue in issue_list
                     if (technique_id == 23 and issue.startswith("cors-"))
-                    or (technique_id == 40 and issue in {"server", "x-powered-by", "x-aspnet-version"})
+                    or (technique_id == 40 and (
+                        issue in {"server", "x-powered-by", "x-aspnet-version"}
+                        or issue == "public-api-schema"
+                    ))
                 ]
                 for issue in matching_issues:
                     confidence = calculate_confidence(
@@ -394,6 +452,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
 
     engine = OrchestrationEngine({
         "scanner:passive_http_metadata": scanner_executor,
+        "scanner:safe_http_dast": scanner_executor,
         "agent:local_evidence_review": reviewer_executor,
     })
     workflow = WorkflowPlan(
