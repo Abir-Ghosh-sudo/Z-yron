@@ -74,9 +74,10 @@ async def preview_assessment_plan(
             for task in plan.tasks
         ],
         "limitations": [
-            "Only the passive HTTP metadata scanner is currently executable by the scan worker.",
+            "Passive HTTP metadata checks and a bounded non-destructive DAST adapter are executable.",
+            "The DAST adapter sends one CORS preflight and two API-schema discovery GET requests; it does not follow redirects, send credentials, submit payloads, or read response bodies.",
+            "SQLi, XSS, SSRF, authentication, authorization, stateful and browser-driven tests are not implemented by these adapters.",
             "A planned task is not a claim that a technique has been tested or confirmed.",
-            "Active DAST, browser, identity, DNS-provider and stateful workflow adapters are not yet registered.",
         ],
     }
 
