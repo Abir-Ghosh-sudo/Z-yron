@@ -101,3 +101,26 @@ def test_osv_enrichment_only_accepts_exact_resolved_versions() -> None:
     assert _resolved_version("^1.2.3") is None
     assert _resolved_version(">=1.2,<2.0") is None
     assert _resolved_version("*") is None
+
+
+def test_advisory_version_match_requires_exact_ecosystem_and_package_identity() -> None:
+    from zyron_api.vuln_intel.versioning import package_is_affected
+
+    affected = [{
+        "ecosystem": "PyPI",
+        "name": "sample",
+        "versions": ["1.2.3"],
+        "ranges": [],
+    }]
+    assert package_is_affected(
+        ecosystem="PyPI", package_name="sample", installed_version="1.2.3",
+        affected_packages=affected,
+    )
+    assert not package_is_affected(
+        ecosystem="npm", package_name="sample", installed_version="1.2.3",
+        affected_packages=affected,
+    )
+    assert not package_is_affected(
+        ecosystem="PyPI", package_name="other", installed_version="1.2.3",
+        affected_packages=affected,
+    )
