@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from zyron_api.security_testing.models import SourceFile
+from zyron_api.security_testing.sca import analyze_dependency_manifests
+
+
+def test_inventory_combines_python_npm_cargo_and_go_manifests() -> None:
+    result = analyze_dependency_manifests([
+        SourceFile(path="requirements.txt", content="fastapi>=0.115\nhttpx==0.27.2\n"),
+        SourceFile(path="pyproject.toml", content='[project]\ndependencies = ["pydantic>=2.8"]\n[project.optional-dependencies]\ndev = ["pytest>=8"]\n'),
+        SourceFile(path="package.json", content=json.dumps({"dependencies": {"next": "^15.0.0"}, "devDependencies": {"vitest": "^2.0.0"}})),
+        SourceFile(path="Cargo.lock", content='[[package]]\nname = "serde"\nversion = "1.0.0"\n'),
+        SourceFile(path="go.mod", content="module example.test/app\n\nrequire (\n github.com/example/lib v1.2.3\n)\n"),
+    ])
+    assert result["dependency_count"] == 7
+    assert {item["ecosystem"] for item in result["dependencies"]} == {"PyPI", "npm", "crates.io", "Go"}
+    assert result["vulnerability_status"] == "not_assessed"
+    assert result["network_requests"] == 0
+    assert result["project_code_executed"] is False
+
+
+def test_npm_lock_uses_resolved_versions_not_declared_ranges() -> None:
+    result = analyze_dependency_manifests([
+        SourceFile(path="package-lock.json", content=json.dumps({
+            "lockfileVersion": 3,
+            "packages": {
+                "": {},
+                "node_modules/react": {"version": "19.0.0"},
+                "node_modules/@scope/pkg": {"version": "2.1.0"},
+            },
+        })),
+    ])
+    assert {(item["name"], item["version_spec"]) for item in result["dependencies"]} == {
+        ("react", "19.0.0"), ("@scope/pkg", "2.1.0")
+    }
+
+
+def test_inventory_deduplicates_identical_entries_but_keeps_provenance() -> None:
+    result = analyze_dependency_manifests([
+        SourceFile(path="requirements.txt", content="requests>=2\nrequests>=2\n"),
+    ])
+    assert result["dependency_count"] == 1
+    assert result["dependencies"][0]["manifest"] == "requirements.txt"
+
+
+def test_invalid_manifest_shapes_fail_closed() -> None:
+    with pytest.raises(ValueError):
+        analyze_dependency_manifests([
+            SourceFile(path="package.json", content='{"dependencies": []}'),
+        ])
+
+
+def test_manifest_count_is_bounded() -> None:
+    files = [SourceFile(path=f"unknown-{index}.txt", content="") for index in range(101)]
+    with pytest.raises(ValueError, match="between 1 and 100"):
+        analyze_dependency_manifests(files)
+
+
+def test_unsupported_files_are_reported_not_guessed() -> None:
+    result = analyze_dependency_manifests([
+        SourceFile(path="Dockerfile", content="FROM python:3.12"),
+    ])
+    assert result["dependency_count"] == 0
+    assert result["unsupported_manifests"] == ["Dockerfile"]
