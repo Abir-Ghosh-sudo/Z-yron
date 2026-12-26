@@ -153,3 +153,30 @@ def test_default_https_port_matches_normalized_origin() -> None:
 def test_malformed_target_port_fails_closed() -> None:
     snapshot = create_scope_snapshot(make_request())
     assert not is_target_in_scope("https://example.test:not-a-port/", snapshot)
+
+
+
+def test_project_registration_rejects_unregistered_scope_target() -> None:
+    from zyron_api.policy.scope import AuthorizedTarget, project_targets_allow_scope
+
+    requested = [AuthorizedTarget(origin="https://other.example.test")]
+    registered = [{"origin": "https://example.test", "allow_subdomains": True}]
+    assert not project_targets_allow_scope(requested, registered)
+
+
+def test_project_registration_rejects_subdomain_permission_escalation() -> None:
+    from zyron_api.policy.scope import AuthorizedTarget, project_targets_allow_scope
+
+    requested = [AuthorizedTarget(origin="https://example.test", allow_subdomains=True)]
+    registered = [{"origin": "https://example.test", "allow_subdomains": False}]
+    assert not project_targets_allow_scope(requested, registered)
+
+
+def test_project_registration_allows_equal_or_narrower_scope() -> None:
+    from zyron_api.policy.scope import AuthorizedTarget, project_targets_allow_scope
+
+    registered = [{"origin": "https://example.test", "allow_subdomains": True}]
+    exact = [AuthorizedTarget(origin="https://example.test", allow_subdomains=False)]
+    same = [AuthorizedTarget(origin="https://example.test", allow_subdomains=True)]
+    assert project_targets_allow_scope(exact, registered)
+    assert project_targets_allow_scope(same, registered)
