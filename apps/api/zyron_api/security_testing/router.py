@@ -9,6 +9,9 @@ from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
+from zyron_api.persistence.scans import get_scan
+from zyron_api.persistence.findings import record_pipeline_finding
+from zyron_api.security_testing.catalog import TECHNIQUE_BY_ID
 from zyron_api.persistence.projects import get_project
 from zyron_api.security_testing.catalog import catalogue_payload
 from zyron_api.security_testing.coverage import security_coverage_payload
@@ -34,6 +37,50 @@ router = APIRouter(prefix="/api/v1", tags=["security-analysis"])
 
 class DependencyAnalysisRequest(SourceAnalysisRequest):
     query_osv: bool = False
+    scan_id: UUID | None = None
+
+
+
+
+async def _authorized_scan_project(scan_id: UUID, principal: Principal) -> tuple[dict[str, object], object, dict[str, object]]:
+    scan = await get_scan(scan_id=scan_id, requested_by=principal.user_id)
+    if scan is None:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    if scan["status"] in {"cancelled", "failed"}:
+        raise HTTPException(status_code=409, detail="Cancelled or failed scans cannot receive analysis results")
+    snapshot = await get_scope_snapshot(scan["scope_snapshot_id"], owner_id=principal.user_id)
+    if snapshot is None or snapshot.authorization.valid_until <= datetime.now(UTC):
+        raise HTTPException(status_code=403, detail="The scan scope is missing or authorization has expired")
+    project = await get_project(project_id=UUID(snapshot.project_id), owner_id=principal.user_id)
+    if project is None or project["authorization_status"] != "attested":
+        raise HTTPException(status_code=403, detail="The scan project is not currently authorized")
+    expiry = project.get("authorization_valid_until")
+    if expiry is None or expiry <= datetime.now(UTC):
+        raise HTTPException(status_code=403, detail="Project authorization is missing or expired")
+    return scan, snapshot, project
+
+
+def _source_finding_payload(item: object, project_id: str) -> dict[str, object]:
+    technique = TECHNIQUE_BY_ID[item.technique_id]
+    return {
+        "agent_id": f"sast:{item.rule_id}",
+        "category": technique.category,
+        "severity": item.severity,
+        "confidence": min(float(item.confidence), 0.69),
+        "status": "potential",
+        "title": item.title,
+        "target": f"source://{project_id}/{item.evidence.file}",
+        "evidence": {
+            "technique_id": item.technique_id,
+            "technique": item.technique,
+            "rule_id": item.rule_id,
+            "file": item.evidence.file,
+            "line": item.evidence.line,
+            "excerpt": item.evidence.excerpt,
+            "validation": "static_indicator_not_runtime_verified",
+        },
+        "remediation": item.remediation,
+    }
 
 
 def _resolved_version(value: str) -> str | None:
@@ -361,4 +408,48 @@ async def analyze_project_dependencies(
         "matched_advisories": advisory_results,
         "advisory_status": "matched" if payload.query_osv else "not_requested",
         "note": inventory["note"] + " OSV matches use exact resolved versions and ecosystem/name identity.",
+    }
+
+
+@router.post("/scans/{scan_id}/source-analysis")
+async def analyze_scan_source(
+    scan_id: UUID,
+    payload: SourceAnalysisRequest,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
+) -> dict[str, object]:
+    """Persist bounded SAST results into an authorized scan's findings report."""
+    try:
+        scan, snapshot, project = await _authorized_scan_project(scan_id, principal)
+        findings = analyze_source_files(payload.files)
+        persisted = 0
+        for item in findings:
+            record = _source_finding_payload(item, str(project["project_id"]))
+            persisted += await record_pipeline_finding(scan_id=scan_id, **record)
+        await record_audit_event(
+            actor_id=principal.user_id,
+            action="scan.source_analysis",
+            resource_type="scan",
+            resource_id=str(scan_id),
+            outcome="completed",
+            details={
+                "files_analyzed": len(payload.files),
+                "findings_detected": len(findings),
+                "findings_persisted": persisted,
+                "execution": "static-source-only",
+                "scope_snapshot_id": scan["scope_snapshot_id"],
+            },
+        )
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Scan or findings persistence is not configured") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {
+        "scan_id": str(scan_id),
+        "project_id": str(project["project_id"]),
+        "files_analyzed": len(payload.files),
+        "findings_detected": len(findings),
+        "findings_persisted": persisted,
+        "findings": [_source_finding_payload(item, str(project["project_id"])) for item in findings],
+        "status": "potential_only",
+        "note": "Static indicators are persisted as potential findings; no project code was executed.",
     }
