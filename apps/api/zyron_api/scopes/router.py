@@ -8,7 +8,13 @@ from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot, save_scope_snapshot
 from zyron_api.persistence.projects import get_project
-from zyron_api.policy.scope import ScopeError, ScopeRequest, ScopeSnapshot, create_scope_snapshot
+from zyron_api.policy.scope import (
+    ScopeError,
+    ScopeRequest,
+    ScopeSnapshot,
+    create_scope_snapshot,
+    project_targets_allow_scope,
+)
 
 router = APIRouter(prefix="/api/v1/scopes", tags=["assessment-scopes"])
 
@@ -36,19 +42,11 @@ async def create_assessment_scope(
             or project.get("authorization_valid_until") != declaration.valid_until
         ):
             raise HTTPException(status_code=403, detail="Scope authorization does not match the project's attestation")
-        registered_targets = {
-            item.get("origin"): bool(item.get("allow_subdomains", False))
-            for item in project.get("targets", [])
-            if isinstance(item, dict) and isinstance(item.get("origin"), str)
-        }
-        for target in payload.targets:
-            if target.origin not in registered_targets or (
-                target.allow_subdomains and not registered_targets[target.origin]
-            ):
-                raise HTTPException(
-                    status_code=403,
-                    detail="Scope targets and subdomain permissions must not exceed the verified project registration",
-                )
+        if not project_targets_allow_scope(payload.targets, project.get("targets", [])):
+            raise HTTPException(
+                status_code=403,
+                detail="Scope targets and subdomain permissions must not exceed the verified project registration",
+            )
         snapshot = create_scope_snapshot(payload, owner_id=principal.user_id)
         await save_scope_snapshot(snapshot)
         await record_audit_event(
