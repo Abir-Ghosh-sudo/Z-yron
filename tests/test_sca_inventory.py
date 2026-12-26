@@ -66,3 +66,27 @@ def test_unsupported_files_are_reported_not_guessed() -> None:
     ])
     assert result["dependency_count"] == 0
     assert result["unsupported_manifests"] == ["Dockerfile"]
+
+
+def test_go_module_paths_are_preserved_and_invalid_paths_rejected() -> None:
+    result = analyze_dependency_manifests([
+        SourceFile(path="go.mod", content="module example.test/app\nrequire github.com/example/lib v1.2.3\n"),
+    ])
+    assert result["dependency_count"] == 1
+    dependency = result["dependencies"][0]
+    assert dependency["name"] == "github.com/example/lib"
+    assert dependency["version_spec"] == "v1.2.3"
+
+    with pytest.raises(ValueError, match="Go module path is invalid"):
+        analyze_dependency_manifests([
+            SourceFile(path="go.mod", content="module example.test/app\nrequire ../outside v1.2.3\n"),
+        ])
+
+
+def test_python_requirement_extras_are_parsed_without_losing_name() -> None:
+    result = analyze_dependency_manifests([
+        SourceFile(path="requirements.txt", content="uvicorn[standard]>=0.30; python_version >= '3.10'\n"),
+    ])
+    assert result["dependency_count"] == 1
+    assert result["dependencies"][0]["name"] == "uvicorn"
+    assert result["dependencies"][0]["version_spec"] == ">=0.30"
