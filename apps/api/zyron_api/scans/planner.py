@@ -60,14 +60,21 @@ class ScanPlan:
         }
 
 
-# This registry contains only scanners that are actually wired into the current worker.
-# Passive HTTP is the existing pinned-DNS, no-redirect HEAD adapter. No placeholder
-# external scanner is advertised as executable.
+# Only adapters implemented and wired into the worker are advertised as executable.
+# The DAST adapter is intentionally non-destructive: CORS preflight + bounded
+# API-schema discovery, with no credentials, payloads, state changes or redirects.
 SCANNER_CAPABILITIES: tuple[ScannerCapability, ...] = (
     ScannerCapability(
         scanner_id="passive_http_metadata",
         display_name="Passive HTTP metadata and security-header scanner",
         modes=frozenset({"passive"}),
+        techniques=frozenset({23, 40}),
+        safe_by_default=True,
+    ),
+    ScannerCapability(
+        scanner_id="safe_http_dast",
+        display_name="Safe HTTP DAST: CORS preflight and API-schema exposure",
+        modes=frozenset({"dast"}),
         techniques=frozenset({23, 40}),
         safe_by_default=True,
     ),
