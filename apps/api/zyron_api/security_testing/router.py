@@ -317,7 +317,7 @@ async def analyze_project_dependencies(
                     for record in records:
                         matched = any(
                             package_is_affected(
-                                ecosystem=str(affected.get("ecosystem", "")),
+                                ecosystem=str(dependency["ecosystem"]),
                                 package_name=str(dependency["name"]),
                                 installed_version=version,
                                 affected_packages=[affected],
