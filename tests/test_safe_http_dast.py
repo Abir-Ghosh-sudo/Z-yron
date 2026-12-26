@@ -1,10 +1,29 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address
 from unittest.mock import AsyncMock
 
 import pytest
 
+from zyron_api.policy.scope import AuthorizationDeclaration, AuthorizedTarget, ScopeSnapshot
 from zyron_api.scans import safe_http_dast
+
+
+def authorized_scope() -> ScopeSnapshot:
+    return ScopeSnapshot(
+        snapshot_id="safe-dast-scope",
+        owner_id="owner-1",
+        created_at=datetime.now(UTC),
+        authorization=AuthorizationDeclaration(
+            authorization_ref="authorization-1",
+            authorized_by="owner-1",
+            confirmed=True,
+            valid_until=datetime.now(UTC) + timedelta(hours=1),
+        ),
+        targets=(AuthorizedTarget(origin="https://staging.example.test"),),
+        allowed_test_categories=("dast",),
+    )
 
 
 @pytest.mark.asyncio
@@ -13,6 +32,7 @@ async def test_safe_dast_detects_reflected_cors_and_public_api_schema(monkeypatc
         (204, {
             "access-control-allow-origin": safe_http_dast.PROBE_ORIGIN,
             "access-control-allow-credentials": "true",
+            "access-control-allow-methods": "GET, OPTIONS",
         }, "93.184.216.34"),
         (200, {"content-type": "application/json"}, "93.184.216.34"),
         (404, {"content-type": "text/html"}, "93.184.216.34"),
@@ -22,7 +42,8 @@ async def test_safe_dast_detects_reflected_cors_and_public_api_schema(monkeypatc
     monkeypatch.setattr(safe_http_dast.asyncio, "sleep", AsyncMock())
 
     result = await safe_http_dast.assess_safe_http_dast(
-        "https://staging.example.test", request_rate_per_minute=30,
+        "https://staging.example.test", scope_snapshot=authorized_scope(),
+        request_rate_per_minute=30,
     )
 
     assert result["issues"] == ["cors-origin-reflection", "public-api-schema"]
@@ -51,7 +72,8 @@ async def test_safe_dast_does_not_flag_non_reflective_cors_or_missing_schema(mon
     monkeypatch.setattr(safe_http_dast.asyncio, "sleep", AsyncMock())
 
     result = await safe_http_dast.assess_safe_http_dast(
-        "https://staging.example.test", request_rate_per_minute=120,
+        "https://staging.example.test", scope_snapshot=authorized_scope(),
+        request_rate_per_minute=120,
     )
 
     assert result["issues"] == []
@@ -61,7 +83,8 @@ async def test_safe_dast_does_not_flag_non_reflective_cors_or_missing_schema(mon
 async def test_safe_dast_rejects_out_of_policy_request_rate():
     with pytest.raises(ValueError, match="Request rate"):
         await safe_http_dast.assess_safe_http_dast(
-            "https://staging.example.test", request_rate_per_minute=0,
+            "https://staging.example.test", scope_snapshot=authorized_scope(),
+            request_rate_per_minute=0,
         )
 
 
@@ -95,7 +118,7 @@ async def test_safe_dast_transport_never_follows_redirects_or_reads_body(monkeyp
     writer = Writer()
     monkeypatch.setattr(
         safe_http_dast, "_resolve_public",
-        AsyncMock(return_value=(__import__("ipaddress").ip_address("93.184.216.34"),)),
+        AsyncMock(return_value=(ip_address("93.184.216.34"),)),
     )
     monkeypatch.setattr(
         safe_http_dast.asyncio, "open_connection",
