@@ -13,6 +13,7 @@ from zyron_api.security_testing.catalog import catalogue_payload
 from zyron_api.security_testing.coverage import security_coverage_payload
 from zyron_api.security_testing.models import SourceAnalysisRequest, SourceAnalysisResponse
 from zyron_api.security_testing.sast import analyze_source_files
+from zyron_api.security_testing.sca import analyze_dependency_manifests
 from zyron_api.security_testing.validators import (
     decode_jwt_unverified, review_graphql_document, review_openapi_document,
     validate_oauth_configuration,
@@ -255,3 +256,41 @@ async def review_project_transport(
     )
     return {"project_id": str(project_id), "scope_snapshot_id": snapshot.snapshot_id,
             "result": result, "execution": "authorized-passive-dns-tls"}
+
+
+@router.post("/projects/{project_id}/dependency-analysis")
+async def analyze_project_dependencies(
+    project_id: UUID,
+    payload: SourceAnalysisRequest,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
+) -> dict[str, object]:
+    """Inventory project dependencies offline after owner and authorization checks."""
+    try:
+        project = await get_project(project_id=project_id, owner_id=principal.user_id)
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Project persistence is not configured") from None
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project["authorization_status"] != "attested":
+        raise HTTPException(status_code=403, detail="Project authorization must be attested before analysis")
+    expiry = project.get("authorization_valid_until")
+    if expiry is None or expiry <= datetime.now(UTC):
+        raise HTTPException(status_code=403, detail="Project authorization is missing or expired")
+    try:
+        inventory = analyze_dependency_manifests(payload.files)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    await record_audit_event(
+        actor_id=principal.user_id,
+        action="project.dependency_inventory",
+        resource_type="project",
+        resource_id=str(project_id),
+        outcome="completed",
+        details={
+            "manifests_analyzed": len(inventory["manifests_analyzed"]),
+            "dependency_count": inventory["dependency_count"],
+            "execution": "offline-manifest-inventory",
+            "network_requests": 0,
+        },
+    )
+    return {"project_id": str(project_id), **inventory}
