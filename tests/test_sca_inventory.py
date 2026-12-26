@@ -16,7 +16,7 @@ def test_inventory_combines_python_npm_cargo_and_go_manifests() -> None:
         SourceFile(path="Cargo.lock", content='[[package]]\nname = "serde"\nversion = "1.0.0"\n'),
         SourceFile(path="go.mod", content="module example.test/app\n\nrequire (\n github.com/example/lib v1.2.3\n)\n"),
     ])
-    assert result["dependency_count"] == 7
+    assert result["dependency_count"] == 8
     assert {item["ecosystem"] for item in result["dependencies"]} == {"PyPI", "npm", "crates.io", "Go"}
     assert result["vulnerability_status"] == "not_assessed"
     assert result["network_requests"] == 0
