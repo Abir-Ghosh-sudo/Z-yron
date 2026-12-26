@@ -254,7 +254,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         try:
             if planned.tool_id == "safe_http_dast":
                 dast_result = await assess_safe_http_dast(
-                    planned.target_origin,
+                    planned.target_origin, scope_snapshot=snapshot,
                     request_rate_per_minute=snapshot.request_rate_per_minute,
                 )
                 issues = list(dast_result["issues"])
