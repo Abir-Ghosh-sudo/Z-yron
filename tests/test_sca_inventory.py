@@ -90,3 +90,14 @@ def test_python_requirement_extras_are_parsed_without_losing_name() -> None:
     assert result["dependency_count"] == 1
     assert result["dependencies"][0]["name"] == "uvicorn"
     assert result["dependencies"][0]["version_spec"] == ">=0.30"
+
+
+def test_osv_enrichment_only_accepts_exact_resolved_versions() -> None:
+    from zyron_api.security_testing.router import _resolved_version
+
+    assert _resolved_version("==1.2.3") == "1.2.3"
+    assert _resolved_version("===2.0.0") == "2.0.0"
+    assert _resolved_version("v1.4.2") == "v1.4.2"
+    assert _resolved_version("^1.2.3") is None
+    assert _resolved_version(">=1.2,<2.0") is None
+    assert _resolved_version("*") is None
