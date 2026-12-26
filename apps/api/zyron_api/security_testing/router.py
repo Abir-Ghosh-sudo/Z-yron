@@ -1,6 +1,7 @@
 """Owner-isolated source analysis API; performs no remote target testing."""
 from __future__ import annotations
 from datetime import UTC, datetime
+import re
 from pydantic import BaseModel, ConfigDict, Field
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,6 +14,9 @@ from zyron_api.security_testing.catalog import catalogue_payload
 from zyron_api.security_testing.coverage import security_coverage_payload
 from zyron_api.security_testing.models import SourceAnalysisRequest, SourceAnalysisResponse
 from zyron_api.security_testing.sast import analyze_source_files
+from zyron_api.security_testing.sca import analyze_dependency_manifests
+from zyron_api.vuln_intel.osv import query_osv_batch
+from zyron_api.vuln_intel.versioning import package_is_affected
 from zyron_api.security_testing.validators import (
     decode_jwt_unverified, review_graphql_document, review_openapi_document,
     validate_oauth_configuration,
@@ -26,6 +30,19 @@ from zyron_api.security_testing.runtime_validators import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["security-analysis"])
+
+
+class DependencyAnalysisRequest(SourceAnalysisRequest):
+    query_osv: bool = False
+
+
+def _resolved_version(value: str) -> str | None:
+    candidate = value.strip()
+    if candidate.startswith(("==", "===")):
+        candidate = candidate.lstrip("=").strip()
+    if re.fullmatch(r"v?[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?", candidate):
+        return candidate
+    return None
 
 @router.get("/security-techniques")
 async def get_security_techniques(
@@ -255,3 +272,93 @@ async def review_project_transport(
     )
     return {"project_id": str(project_id), "scope_snapshot_id": snapshot.snapshot_id,
             "result": result, "execution": "authorized-passive-dns-tls"}
+
+
+@router.post("/projects/{project_id}/dependency-analysis")
+async def analyze_project_dependencies(
+    project_id: UUID,
+    payload: DependencyAnalysisRequest,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
+) -> dict[str, object]:
+    """Inventory dependencies and optionally match resolved versions against OSV."""
+    try:
+        project = await get_project(project_id=project_id, owner_id=principal.user_id)
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Project persistence is not configured") from None
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project["authorization_status"] != "attested":
+        raise HTTPException(status_code=403, detail="Project authorization must be attested before analysis")
+    expiry = project.get("authorization_valid_until")
+    if expiry is None or expiry <= datetime.now(UTC):
+        raise HTTPException(status_code=403, detail="Project authorization is missing or expired")
+    try:
+        inventory = analyze_dependency_manifests(payload.files)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    advisory_results: list[dict[str, object]] = []
+    query_count = 0
+    if payload.query_osv:
+        resolved = []
+        for dependency in inventory["dependencies"]:
+            version = _resolved_version(str(dependency["version_spec"]))
+            if version is not None:
+                resolved.append((dependency, version))
+        if len(resolved) > 100:
+            raise HTTPException(status_code=422, detail="OSV enrichment is limited to 100 resolved dependencies per request")
+        if resolved:
+            try:
+                query_count = len(resolved)
+                batches = await query_osv_batch([
+                    {"ecosystem": str(item["ecosystem"]), "name": str(item["name"]), "version": version}
+                    for item, version in resolved
+                ])
+                for (dependency, version), records in zip(resolved, batches, strict=True):
+                    for record in records:
+                        matched = any(
+                            package_is_affected(
+                                ecosystem=str(dependency["ecosystem"]),
+                                package_name=str(dependency["name"]),
+                                installed_version=version,
+                                affected_packages=[affected],
+                            )
+                            for affected in record.affected
+                        )
+                        if matched:
+                            advisory_results.append({
+                                "ecosystem": dependency["ecosystem"],
+                                "package": dependency["name"],
+                                "installed_version": version,
+                                "manifest": dependency["manifest"],
+                                "advisory_id": record.advisory_id,
+                                "title": record.title,
+                                "severity": record.severity,
+                                "cwes": record.cwes,
+                                "references": record.references[:10],
+                                "version_match": True,
+                                "source": "OSV",
+                            })
+            except Exception:
+                raise HTTPException(status_code=503, detail="OSV advisory enrichment is unavailable") from None
+    await record_audit_event(
+        actor_id=principal.user_id,
+        action="project.dependency_inventory",
+        resource_type="project",
+        resource_id=str(project_id),
+        outcome="completed",
+        details={
+            "manifests_analyzed": len(inventory["manifests_analyzed"]),
+            "dependency_count": inventory["dependency_count"],
+            "osv_queries": query_count,
+            "matched_advisories": len(advisory_results),
+            "execution": "manifest-inventory-with-optional-osv-enrichment",
+        },
+    )
+    return {
+        "project_id": str(project_id),
+        **inventory,
+        "osv_queries": query_count,
+        "matched_advisories": advisory_results,
+        "advisory_status": "matched" if payload.query_osv else "not_requested",
+        "note": inventory["note"] + " OSV matches use exact resolved versions and ecosystem/name identity.",
+    }
