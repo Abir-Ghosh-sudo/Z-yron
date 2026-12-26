@@ -345,6 +345,15 @@ async def analyze_project_dependencies(
         raise HTTPException(status_code=422, detail=str(exc)) from None
     advisory_results: list[dict[str, object]] = []
     query_count = 0
+    if payload.query_osv and payload.scan_id is None:
+        raise HTTPException(status_code=422, detail="scan_id is required when OSV advisory enrichment is requested")
+    if payload.scan_id is not None:
+        try:
+            _scan, snapshot, _project = await _authorized_scan_project(payload.scan_id, principal)
+        except DatabaseNotConfigured:
+            raise HTTPException(status_code=503, detail="Scan persistence is not configured") from None
+        if UUID(snapshot.project_id) != project_id:
+            raise HTTPException(status_code=403, detail="Scan scope belongs to a different project")
     if payload.query_osv:
         resolved = []
         for dependency in inventory["dependencies"]:
@@ -387,6 +396,35 @@ async def analyze_project_dependencies(
                             })
             except Exception:
                 raise HTTPException(status_code=503, detail="OSV advisory enrichment is unavailable") from None
+    persisted_advisories = 0
+    if payload.scan_id is not None:
+        for advisory in advisory_results:
+            severity = str(advisory.get("severity", "medium")).lower()
+            if severity not in {"info", "low", "medium", "high", "critical"}:
+                severity = "medium"
+            target = f"package://{advisory['ecosystem']}/{advisory['package']}@{advisory['installed_version']}"
+            persisted_advisories += await record_pipeline_finding(
+                scan_id=payload.scan_id,
+                agent_id="sca:osv",
+                category="Software Composition",
+                severity=severity,
+                confidence=0.69,
+                status="potential",
+                title=f"{advisory['advisory_id']} affects {advisory['package']} {advisory['installed_version']}",
+                target=target,
+                evidence={
+                    "source": "OSV",
+                    "advisory_id": advisory["advisory_id"],
+                    "package": advisory["package"],
+                    "ecosystem": advisory["ecosystem"],
+                    "installed_version": advisory["installed_version"],
+                    "manifest": advisory["manifest"],
+                    "version_match": True,
+                    "references": advisory["references"],
+                    "validation": "exact_version_and_ecosystem_match",
+                },
+                remediation="Review the advisory's affected range and upgrade to a vendor-supported version outside that range.",
+            )
     await record_audit_event(
         actor_id=principal.user_id,
         action="project.dependency_inventory",
@@ -398,6 +436,8 @@ async def analyze_project_dependencies(
             "dependency_count": inventory["dependency_count"],
             "osv_queries": query_count,
             "matched_advisories": len(advisory_results),
+            "findings_persisted": persisted_advisories,
+            "scan_id": str(payload.scan_id) if payload.scan_id else None,
             "execution": "manifest-inventory-with-optional-osv-enrichment",
         },
     )
@@ -406,6 +446,8 @@ async def analyze_project_dependencies(
         **inventory,
         "osv_queries": query_count,
         "matched_advisories": advisory_results,
+        "findings_persisted": persisted_advisories,
+        "scan_id": str(payload.scan_id) if payload.scan_id else None,
         "advisory_status": "matched" if payload.query_osv else "not_requested",
         "note": inventory["note"] + " OSV matches use exact resolved versions and ecosystem/name identity.",
     }
