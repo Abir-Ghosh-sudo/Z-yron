@@ -10,6 +10,7 @@ DECLARE
     project_authorization_ref TEXT;
     project_authorized_by TEXT;
     project_authorization_valid_until TIMESTAMPTZ;
+    project_targets JSONB;
     authorization_owner TEXT;
     authorization_confirmed BOOLEAN;
     authorization_valid_until TIMESTAMPTZ;
@@ -43,9 +44,10 @@ BEGIN
     END IF;
 
     SELECT owner_id, ownership_status, authorization_status, authorization_ref,
-           authorized_by, authorization_valid_until
+           authorized_by, authorization_valid_until, targets
       INTO project_owner, project_ownership_status, project_authorization_status,
-           project_authorization_ref, project_authorized_by, project_authorization_valid_until
+           project_authorization_ref, project_authorized_by, project_authorization_valid_until,
+           project_targets
       FROM projects
      WHERE project_id = NEW.project_id
      FOR SHARE;
@@ -58,6 +60,23 @@ BEGIN
        OR project_authorized_by IS DISTINCT FROM NEW.authorized_by
        OR project_authorization_valid_until IS DISTINCT FROM NEW.valid_until THEN
         RAISE EXCEPTION 'scope snapshot project ownership or authorization is not verified and consistent'
+            USING ERRCODE = '23514';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+          FROM jsonb_array_elements(NEW.snapshot_json -> 'targets') AS requested(target)
+         WHERE NOT EXISTS (
+            SELECT 1
+              FROM jsonb_array_elements(project_targets) AS registered(target)
+             WHERE registered.target ->> 'origin' = requested.target ->> 'origin'
+               AND (
+                    COALESCE((requested.target ->> 'allow_subdomains')::BOOLEAN, FALSE) IS FALSE
+                    OR COALESCE((registered.target ->> 'allow_subdomains')::BOOLEAN, FALSE) IS TRUE
+               )
+         )
+    ) THEN
+        RAISE EXCEPTION 'scope targets or subdomain permissions exceed the verified project registration'
             USING ERRCODE = '23514';
     END IF;
 
