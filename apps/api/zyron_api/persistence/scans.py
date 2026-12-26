@@ -18,13 +18,42 @@ async def create_scan(*, scope_snapshot_id: str, requested_by: str) -> dict[str,
                 INSERT INTO scans (scope_snapshot_id, status, requested_by)
                 SELECT snapshot.snapshot_id, 'queued', %s
                 FROM scope_snapshots AS snapshot
-                JOIN authorization_records AS authorization
-                  ON authorization.authorization_ref = snapshot.authorization_ref
+                JOIN authorization_records AS authz
+                  ON authz.authorization_ref = snapshot.authorization_ref
+                JOIN projects AS project
+                  ON project.project_id = snapshot.project_id
                 WHERE snapshot.snapshot_id = %s
                   AND snapshot.owner_id = %s
+                  AND snapshot.project_id IS NOT NULL
                   AND snapshot.valid_until > NOW()
-                  AND authorization.confirmed = TRUE
-                  AND authorization.valid_until > NOW()
+                  AND authz.confirmed IS TRUE
+                  AND authz.valid_until > NOW()
+                  AND authz.authorized_by = snapshot.authorized_by
+                  AND authz.valid_until = snapshot.valid_until
+                  AND project.owner_id = snapshot.owner_id
+                  AND project.ownership_status = 'verified'
+                  AND project.authorization_status = 'attested'
+                  AND project.authorization_ref = snapshot.authorization_ref
+                  AND project.authorized_by = snapshot.authorized_by
+                  AND project.authorization_valid_until = snapshot.valid_until
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM jsonb_array_elements(snapshot.snapshot_json -> 'targets') AS requested(target)
+                      WHERE NOT EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(project.targets) AS registered(target)
+                          WHERE registered.target ->> 'origin' = requested.target ->> 'origin'
+                            AND (
+                                COALESCE((requested.target ->> 'allow_subdomains')::BOOLEAN, FALSE) IS FALSE
+                                OR COALESCE((registered.target ->> 'allow_subdomains')::BOOLEAN, FALSE) IS TRUE
+                            )
+                      )
+                  )
+                  AND snapshot.snapshot_json ->> 'owner_id' = snapshot.owner_id
+                  AND snapshot.snapshot_json ->> 'project_id' = snapshot.project_id::TEXT
+                  AND snapshot.snapshot_json -> 'authorization' ->> 'authorization_ref' = snapshot.authorization_ref
+                  AND snapshot.snapshot_json -> 'authorization' ->> 'authorized_by' = snapshot.authorized_by
+                  AND NULLIF(snapshot.snapshot_json -> 'authorization' ->> 'valid_until', '')::timestamptz = snapshot.valid_until
                 RETURNING scan_id, scope_snapshot_id, status, requested_by, created_at,
                           started_at, finished_at, error_code
                 """,

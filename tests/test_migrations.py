@@ -60,3 +60,25 @@ def test_migration_discovery_ignores_noncanonical_uppercase_suffix(tmp_path: Pat
 def test_migration_discovery_ignores_unsafe_filename(tmp_path: Path) -> None:
     (tmp_path / "001_Add Users.sql").write_text("SELECT 1;", encoding="utf-8")
     assert discover_migrations(tmp_path) == []
+
+
+
+def test_project_security_migrations_use_unused_monotonic_versions() -> None:
+    root = Path(__file__).resolve().parents[1] / "infra" / "postgres"
+    names = {path.name for path in root.glob("*.sql")}
+    assert "022_project_ownership.sql" in names
+    assert "023_scope_project_binding.sql" in names
+    assert "024_immutable_scope_authorization.sql" in names
+    assert "006_project_ownership.sql" not in names
+    assert "007_scope_project_binding.sql" not in names
+
+
+def test_immutable_scope_migration_checks_owner_project_and_authorization() -> None:
+    root = Path(__file__).resolve().parents[1]
+    sql = (root / "infra" / "postgres" / "024_immutable_scope_authorization.sql").read_text(encoding="utf-8")
+    assert "BEFORE INSERT OR UPDATE OR DELETE ON scope_snapshots" in sql
+    assert "scope snapshots are immutable" in sql
+    assert "NEW.snapshot_json ->> 'owner_id' IS DISTINCT FROM NEW.owner_id" in sql
+    assert "NEW.snapshot_json ->> 'project_id' IS DISTINCT FROM NEW.project_id::TEXT" in sql
+    assert "project_ownership_status" in sql
+    assert "authorization_records" in sql

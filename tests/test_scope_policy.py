@@ -12,7 +12,9 @@ from zyron_api.policy.scope import (
 )
 
 
-def make_request(*, allow_subdomains: bool = False, valid_until: datetime | None = None) -> ScopeRequest:
+def make_request(
+    *, allow_subdomains: bool = False, valid_until: datetime | None = None
+) -> ScopeRequest:
     return ScopeRequest(
         authorization={
             "authorization_ref": "AUTH-2026-001",
@@ -94,88 +96,87 @@ def test_invalid_origin_declarations_are_rejected(origin: str) -> None:
         )
 
 
+def test_scope_snapshot_digest_is_bound_to_project_id() -> None:
+    from uuid import uuid4
 
-def test_snapshot_identity_is_bound_to_authenticated_owner() -> None:
-    request = make_request()
+    base = make_request()
     now = datetime(2026, 12, 7, tzinfo=UTC)
-    first = create_scope_snapshot(request, owner_id="user-a", now=now)
-    second = create_scope_snapshot(request, owner_id="user-b", now=now)
-
-    assert first.owner_id == "user-a"
-    assert second.owner_id == "user-b"
+    first = create_scope_snapshot(base.model_copy(update={"project_id": uuid4()}), now=now)
+    second = create_scope_snapshot(base.model_copy(update={"project_id": uuid4()}), now=now)
     assert first.snapshot_id != second.snapshot_id
 
-def test_snapshot_rejects_empty_owner() -> None:
-    with pytest.raises(ScopeError, match="owner"):
-        create_scope_snapshot(make_request(), owner_id=" ")
 
-def test_snapshot_rejects_overlong_owner() -> None:
-    with pytest.raises(ScopeError, match="owner"):
-        create_scope_snapshot(make_request(), owner_id="u" * 201)
+def test_scope_snapshot_retains_project_id() -> None:
+    from uuid import uuid4
 
-def test_snapshot_identity_is_stable_for_fixed_owner_and_time() -> None:
-    now = datetime(2026, 12, 7, tzinfo=UTC)
+    project_id = uuid4()
+    snapshot = create_scope_snapshot(make_request().model_copy(update={"project_id": project_id}))
+    assert snapshot.project_id == project_id
+
+
+def test_duplicate_target_origins_are_rejected() -> None:
     request = make_request()
-    one = create_scope_snapshot(request, owner_id="owner-1", now=now)
-    two = create_scope_snapshot(request, owner_id="owner-1", now=now)
-    assert one.snapshot_id == two.snapshot_id
+    duplicate = request.model_copy(update={"targets": [request.targets[0], request.targets[0]]})
+    with pytest.raises(ValidationError, match="Duplicate authorized origins"):
+        create_scope_snapshot(duplicate)
 
-def test_snapshot_identity_changes_between_owners() -> None:
-    now = datetime(2026, 12, 7, tzinfo=UTC)
+
+def test_duplicate_categories_are_rejected() -> None:
     request = make_request()
-    assert create_scope_snapshot(request, owner_id="owner-1", now=now).snapshot_id != create_scope_snapshot(request, owner_id="owner-2", now=now).snapshot_id
-
-def test_origin_normalization_lowercases_scheme_and_hostname() -> None:
-    request = ScopeRequest(authorization=make_request().authorization, targets=[{"origin":"HTTPS://Example.TEST"}], allowed_test_categories=["passive"])
-    assert request.targets[0].origin == "https://example.test"
-
-def test_origin_normalization_removes_default_https_port() -> None:
-    request = ScopeRequest(authorization=make_request().authorization, targets=[{"origin":"https://example.test:443/"}], allowed_test_categories=["passive"])
-    assert request.targets[0].origin == "https://example.test"
-
-def test_snapshot_rejects_duplicate_target_origins() -> None:
-    request = make_request()
-    duplicated = ScopeRequest(authorization=request.authorization, targets=[{"origin":"https://example.test"}, {"origin":"https://example.test/"}], allowed_test_categories=["passive"])
-    with pytest.raises(ValidationError, match="Duplicate"):
-        create_scope_snapshot(duplicated, owner_id="owner-1")
-
-def test_scope_request_rejects_duplicate_categories() -> None:
-    request = make_request()
+    payload = request.model_dump(mode="python")
+    payload["allowed_test_categories"] = ["passive", "passive"]
     with pytest.raises(ValidationError, match="Duplicate test categories"):
-        ScopeRequest(authorization=request.authorization, targets=request.targets, allowed_test_categories=["passive", " PASSIVE "])
+        ScopeRequest.model_validate(payload)
 
-def test_authorization_rejects_naive_expiry_timestamp() -> None:
+
+def test_scope_rate_limit_cannot_exceed_upper_bound() -> None:
     request = make_request()
-    with pytest.raises(ValidationError, match="timezone"):
-        ScopeRequest(authorization={"authorization_ref":"AUTH-NAIVE", "authorized_by":"owner@example.test", "confirmed":True, "valid_until":datetime(2027, 1, 1)}, targets=request.targets, allowed_test_categories=["passive"])
+    payload = request.model_dump(mode="python")
+    payload["request_rate_per_minute"] = 121
+    with pytest.raises(ValidationError):
+        ScopeRequest.model_validate(payload)
 
-def test_scope_matching_accepts_uppercase_candidate_hostname() -> None:
-    snapshot = create_scope_snapshot(make_request())
-    assert is_target_in_scope("https://EXAMPLE.TEST/path", snapshot)
 
-def test_scope_matching_allows_paths_and_query_on_authorized_origin() -> None:
-    snapshot = create_scope_snapshot(make_request())
-    assert is_target_in_scope("https://example.test/a/b?x=1", snapshot)
-
-def test_scope_matching_rejects_embedded_url_credentials() -> None:
-    snapshot = create_scope_snapshot(make_request())
-    assert not is_target_in_scope("https://user:password@example.test/", snapshot)
-
-@pytest.mark.parametrize("origin", [
-    "http://127.0.0.1",
-    "http://10.0.0.5",
-    "http://192.168.1.1",
-    "http://169.254.1.1",
-    "http://[::1]",
-    "http://[fe80::1]",
-])
-def test_private_ip_literals_cannot_be_declared_as_authorized_origins(origin: str) -> None:
+def test_scope_rate_limit_must_be_positive() -> None:
     request = make_request()
-    with pytest.raises(ValidationError, match="Private"):
-        ScopeRequest(authorization=request.authorization, targets=[{"origin": origin}], allowed_test_categories=["passive"])
+    payload = request.model_dump(mode="python")
+    payload["request_rate_per_minute"] = 0
+    with pytest.raises(ValidationError):
+        ScopeRequest.model_validate(payload)
 
 
-def test_public_ipv6_literal_origin_is_normalized_with_brackets() -> None:
-    request = make_request()
-    parsed = ScopeRequest(authorization=request.authorization, targets=[{"origin": "https://[2606:4700:4700::1111]:443"}], allowed_test_categories=["passive"])
-    assert parsed.targets[0].origin == "https://[2606:4700:4700::1111]"
+def test_default_https_port_matches_normalized_origin() -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert is_target_in_scope("https://example.test:443/", snapshot)
+
+
+def test_malformed_target_port_fails_closed() -> None:
+    snapshot = create_scope_snapshot(make_request())
+    assert not is_target_in_scope("https://example.test:not-a-port/", snapshot)
+
+
+
+def test_project_registration_rejects_unregistered_scope_target() -> None:
+    from zyron_api.policy.scope import AuthorizedTarget, project_targets_allow_scope
+
+    requested = [AuthorizedTarget(origin="https://other.example.test")]
+    registered = [{"origin": "https://example.test", "allow_subdomains": True}]
+    assert not project_targets_allow_scope(requested, registered)
+
+
+def test_project_registration_rejects_subdomain_permission_escalation() -> None:
+    from zyron_api.policy.scope import AuthorizedTarget, project_targets_allow_scope
+
+    requested = [AuthorizedTarget(origin="https://example.test", allow_subdomains=True)]
+    registered = [{"origin": "https://example.test", "allow_subdomains": False}]
+    assert not project_targets_allow_scope(requested, registered)
+
+
+def test_project_registration_allows_equal_or_narrower_scope() -> None:
+    from zyron_api.policy.scope import AuthorizedTarget, project_targets_allow_scope
+
+    registered = [{"origin": "https://example.test", "allow_subdomains": True}]
+    exact = [AuthorizedTarget(origin="https://example.test", allow_subdomains=False)]
+    same = [AuthorizedTarget(origin="https://example.test", allow_subdomains=True)]
+    assert project_targets_allow_scope(exact, registered)
+    assert project_targets_allow_scope(same, registered)

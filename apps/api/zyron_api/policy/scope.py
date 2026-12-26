@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import Literal
+from uuid import UUID
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -83,6 +85,7 @@ class ScopeSnapshot(BaseModel):
 
     snapshot_id: str
     owner_id: str = Field(default="legacy-unassigned", min_length=1, max_length=200)
+    project_id: UUID | None = None
     created_at: datetime
     authorization: AuthorizationDeclaration
     targets: tuple[AuthorizedTarget, ...] = Field(min_length=1, max_length=100)
@@ -104,6 +107,7 @@ class ScopeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     authorization: AuthorizationDeclaration
+    project_id: UUID | None = None
     targets: list[AuthorizedTarget] = Field(min_length=1, max_length=100)
     allowed_test_categories: list[str] = Field(min_length=1, max_length=30)
     request_rate_per_minute: int = Field(default=30, ge=1, le=120)
@@ -132,6 +136,7 @@ def create_scope_snapshot(
 
     canonical = {
         "owner_id": owner_id,
+        "project_id": str(request.project_id) if request.project_id else None,
         "created_at": current.isoformat(),
         "authorization_ref": request.authorization.authorization_ref,
         "authorized_by": request.authorization.authorized_by,
@@ -147,6 +152,7 @@ def create_scope_snapshot(
     return ScopeSnapshot(
         snapshot_id=f"scope_{digest[:24]}",
         owner_id=owner_id,
+        project_id=request.project_id,
         created_at=current,
         authorization=request.authorization,
         targets=tuple(request.targets),
@@ -154,6 +160,24 @@ def create_scope_snapshot(
         request_rate_per_minute=request.request_rate_per_minute,
     )
 
+
+
+def project_targets_allow_scope(
+    requested: Iterable[AuthorizedTarget], registered: Iterable[Mapping[str, object]]
+) -> bool:
+    """Return whether requested origins and subdomain privileges fit project registration."""
+    permissions = {
+        item.get("origin"): item.get("allow_subdomains", False)
+        for item in registered
+        if isinstance(item.get("origin"), str) and isinstance(item.get("allow_subdomains", False), bool)
+    }
+    for target in requested:
+        registered_subdomains = permissions.get(target.origin)
+        if registered_subdomains is None:
+            return False
+        if target.allow_subdomains and registered_subdomains is not True:
+            return False
+    return True
 
 def is_target_in_scope(target_url: str, snapshot: ScopeSnapshot) -> bool:
     """Check an HTTP(S) URL against the frozen origin allowlist."""

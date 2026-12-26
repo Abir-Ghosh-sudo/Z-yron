@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Literal
 from uuid import UUID
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator, model_validator
 from zyron_api.policy.scope import AuthorizedTarget
 
 class ProjectKind(StrEnum):
@@ -63,6 +63,8 @@ class ProjectRecord(BaseModel):
     repository_url: str | None = None
     targets: list[AuthorizedTarget]
     authorization_status: Literal["unverified", "attested", "expired"]
+    ownership_status: Literal["unverified", "verified"] = "unverified"
+    ownership_verified_at: datetime | None = None
     authorization_ref: str | None = None
     authorized_by: str | None = None
     authorization_valid_until: datetime | None = None
@@ -73,3 +75,32 @@ class ProjectAuthorizationResponse(BaseModel):
     project: ProjectRecord
     notice: str = ("This is a user attestation, not independent proof of ownership. "
                    "No security scan is started by this operation.")
+
+
+class OwnershipChallengeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    method: Literal["github_file", "dns_txt"]
+    domain: str | None = Field(default=None, min_length=3, max_length=253)
+
+    @model_validator(mode="after")
+    def validate_method_fields(self) -> OwnershipChallengeRequest:
+        if self.method == "dns_txt" and not self.domain:
+            raise ValueError("domain is required for DNS TXT verification")
+        if self.method == "github_file" and self.domain is not None:
+            raise ValueError("domain is not accepted for GitHub verification")
+        return self
+
+
+class OwnershipChallengeResponse(BaseModel):
+    challenge_id: UUID
+    method: Literal["github_file", "dns_txt"]
+    resource: str
+    token: str
+    expires_at: datetime
+    instruction: str
+
+
+class OwnershipVerificationResponse(BaseModel):
+    project_id: UUID
+    ownership_status: Literal["unverified", "verified"]
+    verified_at: datetime

@@ -8,7 +8,7 @@ def test_scan_creation_checks_owner_and_authorization_inside_insert():
     source = (ROOT / "apps/api/zyron_api/persistence/scans.py").read_text()
     assert "snapshot.owner_id = %s" in source
     assert "snapshot.valid_until > NOW()" in source
-    assert "authorization.valid_until > NOW()" in source
+    assert "authz.valid_until > NOW()" in source
     assert "await enqueue_event(" in source
     assert "INSERT INTO audit_events" in source
     assert "INSERT INTO scans" in source
