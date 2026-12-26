@@ -14,6 +14,7 @@ from ipaddress import IPv4Address, IPv6Address
 from urllib.parse import urlsplit
 
 from zyron_api.policy.network import validate_resolved_addresses
+from zyron_api.policy.scope import ScopeSnapshot, enforce_scope
 from zyron_api.scans import http_assessment
 
 MAX_RESPONSE_HEADERS = 16_384
@@ -76,7 +77,7 @@ async def _request_headers(
 
 
 async def assess_safe_http_dast(
-    origin: str, *, request_rate_per_minute: int,
+    origin: str, *, scope_snapshot: ScopeSnapshot, request_rate_per_minute: int,
 ) -> dict[str, object]:
     """Run bounded CORS-preflight and public API-schema discovery checks."""
     if not 1 <= request_rate_per_minute <= 120:
@@ -85,6 +86,7 @@ async def assess_safe_http_dast(
     observations: list[dict[str, object]] = []
     issues: set[str] = set()
 
+    enforce_scope(origin, scope_snapshot)
     status, headers, address = await _request_headers(
         origin, method="OPTIONS", path="/",
         extra_headers=(
@@ -95,11 +97,20 @@ async def assess_safe_http_dast(
     )
     allow_origin = headers.get("access-control-allow-origin", "").strip()
     allow_credentials = headers.get("access-control-allow-credentials", "").strip().lower()
-    if allow_origin == PROBE_ORIGIN:
-        issues.add("cors-origin-reflection")
-    elif allow_origin == "*" and allow_credentials == "true":
+    allow_methods = {
+        method.strip().upper()
+        for method in headers.get("access-control-allow-methods", "").split(",")
+        if method.strip()
+    }
+    successful_preflight = 200 <= status < 300
+    if (
+        successful_preflight and allow_origin == PROBE_ORIGIN
+        and allow_credentials == "true" and "GET" in allow_methods
+    ):
+        issues.add("cors-origin-reflection-with-credentials")
+    elif successful_preflight and allow_origin == "*" and allow_credentials == "true":
         issues.add("cors-wildcard-with-credentials")
-    elif allow_origin == "*":
+    elif successful_preflight and allow_origin == "*":
         issues.add("cors-wildcard-origin")
     observations.append({
         "check": "cors-preflight", "http_status": status,
@@ -110,6 +121,7 @@ async def assess_safe_http_dast(
 
     for path in API_SCHEMA_PATHS:
         await asyncio.sleep(delay)
+        enforce_scope(origin, scope_snapshot)
         status, headers, address = await _request_headers(origin, method="GET", path=path)
         content_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
         exposed = status == 200 and (
