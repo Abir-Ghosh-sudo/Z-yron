@@ -9,11 +9,11 @@ DECLARE
     project_authorization_status TEXT;
     project_authorization_ref TEXT;
     project_authorized_by TEXT;
-    project_authorization_valid_until TIMESTAMPTZ;
+    project_authorization_record_valid_until TIMESTAMPTZ;
     project_targets JSONB;
     authorization_owner TEXT;
     authorization_confirmed BOOLEAN;
-    authorization_valid_until TIMESTAMPTZ;
+    authorization_record_valid_until TIMESTAMPTZ;
 BEGIN
     IF TG_OP IN ('UPDATE', 'DELETE') THEN
         RAISE EXCEPTION 'scope snapshots are immutable and cannot be updated or deleted'
@@ -81,7 +81,7 @@ BEGIN
     END IF;
 
     SELECT authorized_by, confirmed, valid_until
-      INTO authorization_owner, authorization_confirmed, authorization_valid_until
+      INTO authorization_owner, authorization_confirmed, authorization_record_valid_until
       FROM authorization_records
      WHERE authorization_ref = NEW.authorization_ref
      FOR SHARE;
@@ -89,7 +89,7 @@ BEGIN
     IF NOT FOUND
        OR authorization_owner IS DISTINCT FROM NEW.authorized_by
        OR authorization_confirmed IS NOT TRUE
-       OR authorization_valid_until IS DISTINCT FROM NEW.valid_until THEN
+       OR authorization_record_valid_until IS DISTINCT FROM NEW.valid_until THEN
         RAISE EXCEPTION 'scope snapshot authorization record is missing or inconsistent'
             USING ERRCODE = '23514';
     END IF;
