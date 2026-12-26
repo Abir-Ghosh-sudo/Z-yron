@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+from unittest.mock import AsyncMock
+
+import pytest
+
+from zyron_api.scans import safe_http_dast
+
+
+@pytest.mark.asyncio
+async def test_safe_dast_detects_reflected_cors_and_public_api_schema(monkeypatch):
+    responses = [
+        (204, {
+            "access-control-allow-origin": safe_http_dast.PROBE_ORIGIN,
+            "access-control-allow-credentials": "true",
+        }, "93.184.216.34"),
+        (200, {"content-type": "application/json"}, "93.184.216.34"),
+        (404, {"content-type": "text/html"}, "93.184.216.34"),
+    ]
+    request = AsyncMock(side_effect=responses)
+    monkeypatch.setattr(safe_http_dast, "_request_headers", request)
+    monkeypatch.setattr(safe_http_dast.asyncio, "sleep", AsyncMock())
+
+    result = await safe_http_dast.assess_safe_http_dast(
+        "https://staging.example.test", request_rate_per_minute=30,
+    )
+
+    assert result["issues"] == ["cors-origin-reflection", "public-api-schema"]
+    assert result["requests_sent"] == 3
+    assert result["redirects_followed"] == 0
+    assert result["response_bodies_read"] == 0
+    assert [call.kwargs["method"] for call in request.await_args_list] == [
+        "OPTIONS", "GET", "GET",
+    ]
+    assert [call.kwargs["path"] for call in request.await_args_list] == [
+        "/", "/openapi.json", "/swagger.json",
+    ]
+    assert request.await_args_list[0].kwargs["extra_headers"][0] == (
+        "Origin", safe_http_dast.PROBE_ORIGIN,
+    )
+
+
+@pytest.mark.asyncio
+async def test_safe_dast_does_not_flag_non_reflective_cors_or_missing_schema(monkeypatch):
+    request = AsyncMock(side_effect=[
+        (204, {"access-control-allow-origin": "https://app.example.test"}, "93.184.216.34"),
+        (404, {"content-type": "text/html"}, "93.184.216.34"),
+        (404, {"content-type": "text/html"}, "93.184.216.34"),
+    ])
+    monkeypatch.setattr(safe_http_dast, "_request_headers", request)
+    monkeypatch.setattr(safe_http_dast.asyncio, "sleep", AsyncMock())
+
+    result = await safe_http_dast.assess_safe_http_dast(
+        "https://staging.example.test", request_rate_per_minute=120,
+    )
+
+    assert result["issues"] == []
+
+
+@pytest.mark.asyncio
+async def test_safe_dast_rejects_out_of_policy_request_rate():
+    with pytest.raises(ValueError, match="Request rate"):
+        await safe_http_dast.assess_safe_http_dast(
+            "https://staging.example.test", request_rate_per_minute=0,
+        )
+
+
+@pytest.mark.asyncio
+async def test_safe_dast_transport_never_follows_redirects_or_reads_body(monkeypatch):
+    class Writer:
+        def __init__(self):
+            self.data = b""
+            self.closed = False
+
+        def write(self, data):
+            self.data += data
+
+        async def drain(self):
+            return None
+
+        def close(self):
+            self.closed = True
+
+        async def wait_closed(self):
+            return None
+
+    class Reader:
+        async def readuntil(self, separator):
+            return (
+                b"HTTP/1.1 302 Found\r\n"
+                b"Location: https://outside.invalid/\r\n"
+                b"Content-Length: 1000\r\n\r\n"
+            )
+
+    writer = Writer()
+    monkeypatch.setattr(
+        safe_http_dast, "_resolve_public",
+        AsyncMock(return_value=(__import__("ipaddress").ip_address("93.184.216.34"),)),
+    )
+    monkeypatch.setattr(
+        safe_http_dast.asyncio, "open_connection",
+        AsyncMock(return_value=(Reader(), writer)),
+    )
+
+    status, headers, address = await safe_http_dast._request_headers(
+        "https://staging.example.test", method="GET", path="/openapi.json",
+    )
+
+    assert status == 302
+    assert headers["location"] == "https://outside.invalid/"
+    assert address == "93.184.216.34"
+    assert b"GET /openapi.json HTTP/1.1" in writer.data
+    assert writer.closed
