@@ -82,3 +82,28 @@ def test_coverage_report_does_not_claim_dynamic_validation() -> None:
     assert report["advanced_observation_ingest_ids"] == [14, 21, 22, 34, 35, 36, 37, 38, 39, 40, 41]
     assert report["advanced_live_collectors_available"] is False
     assert {item["id"] for item in report["techniques"] if item["dynamic_validation"] == "passive_metadata_only"} == {23, 40}
+
+
+def test_sast_scan_finding_mapping_never_auto_confirms() -> None:
+    from zyron_api.security_testing.router import _source_finding_payload
+
+    request = SourceAnalysisRequest(files=[{
+        "path": "src/app.py",
+        "content": "value = eval(user_input)\\n",
+    }])
+    finding = analyze_source_files(request.files)[0]
+    record = _source_finding_payload(finding, "project-123")
+
+    assert record["status"] == "potential"
+    assert record["confidence"] <= 0.69
+    assert record["agent_id"] == f"sast:{finding.rule_id}"
+    assert record["target"] == "source://project-123/src/app.py"
+    assert record["evidence"]["validation"] == "static_indicator_not_runtime_verified"
+    assert record["evidence"]["line"] == 1
+
+
+def test_source_analysis_scan_endpoint_is_registered() -> None:
+    from zyron_api.main import app
+
+    route_paths = {route.path for route in app.routes}
+    assert "/api/v1/scans/{scan_id}/source-analysis" in route_paths
