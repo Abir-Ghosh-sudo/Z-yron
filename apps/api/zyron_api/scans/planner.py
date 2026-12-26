@@ -105,7 +105,7 @@ def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
             ))
             planned_techniques.update(techniques)
             tasks.append(PlannedTask(
-                task_id=f"review-{target_key}-evidence",
+                task_id=f"review-{target_key}-{capability.scanner_id}-evidence",
                 kind="agent",
                 target_origin=target.origin,
                 technique_ids=techniques,
