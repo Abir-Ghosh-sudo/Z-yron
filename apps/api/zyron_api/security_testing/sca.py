@@ -46,8 +46,7 @@ def _clean_name(value: str) -> str:
 def _dependency(ecosystem: str, name: str, version: str, manifest: str) -> Dependency:
     clean = name.strip()
     if ecosystem == "npm" and clean.startswith("@"):
-        parts = clean.split("/")
-        if len(parts) != 2 or not all(_NAME.fullmatch(part) for part in parts):
+        if not re.fullmatch(r"@[A-Za-z0-9][A-Za-z0-9_.-]{0,199}/[A-Za-z0-9][A-Za-z0-9_.-]{0,199}", clean):
             raise ValueError("scoped npm dependency name is invalid")
     else:
         clean = _clean_name(clean)
