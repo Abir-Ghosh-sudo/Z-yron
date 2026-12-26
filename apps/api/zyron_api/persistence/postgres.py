@@ -162,6 +162,19 @@ async def get_scope_snapshot(snapshot_id: str, *, owner_id: str) -> ScopeSnapsho
           AND project.authorization_ref = snapshot.authorization_ref
           AND project.authorized_by = snapshot.authorized_by
           AND project.authorization_valid_until = snapshot.valid_until
+          AND NOT EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(snapshot.snapshot_json -> 'targets') AS requested(target)
+              WHERE NOT EXISTS (
+                  SELECT 1
+                  FROM jsonb_array_elements(project.targets) AS registered(target)
+                  WHERE registered.target ->> 'origin' = requested.target ->> 'origin'
+                    AND (
+                        COALESCE((requested.target ->> 'allow_subdomains')::BOOLEAN, FALSE) IS FALSE
+                        OR COALESCE((registered.target ->> 'allow_subdomains')::BOOLEAN, FALSE) IS TRUE
+                    )
+              )
+          )
           AND snapshot.snapshot_json ->> 'owner_id' = snapshot.owner_id
           AND snapshot.snapshot_json ->> 'project_id' = snapshot.project_id::TEXT
           AND snapshot.snapshot_json -> 'authorization' ->> 'authorization_ref' = snapshot.authorization_ref
