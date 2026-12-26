@@ -118,8 +118,9 @@ def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
     requested = {technique.id for technique in TECHNIQUES
                  if set(technique.modes) & set(modes)}
     unsupported = tuple(sorted(requested - planned_techniques))
+    supported_modes = set().union(*(capability.modes for capability in SCANNER_CAPABILITIES))
     for target in snapshot.targets:
-        for mode in sorted(modes - {"passive"}):
+        for mode in sorted(modes - supported_modes):
             tasks.append(PlannedTask(
                 task_id=f"unsupported-{hashlib.sha256(target.origin.encode()).hexdigest()[:12]}-{mode}",
                 kind="scanner",
