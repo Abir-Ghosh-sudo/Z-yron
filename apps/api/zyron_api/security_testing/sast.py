@@ -140,7 +140,46 @@ RULES: tuple[Rule, ...] = (
 )
 
 
+def _call_name(node: ast.expr) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        parent = _call_name(node.value)
+        return f"{parent}.{node.attr}" if parent else node.attr
+    return ""
+
+
+def _user_controlled_expression(node: ast.expr) -> bool:
+    """Recognize direct request/input-derived expressions without claiming full taint analysis."""
+    if isinstance(node, ast.Name):
+        return node.id.lower().startswith(("user_", "untrusted_", "external_"))
+    if isinstance(node, ast.Call):
+        return _call_name(node.func) in {"input", "request.args.get", "request.form.get"}
+    if isinstance(node, ast.Attribute):
+        return node.attr.lower() in {"url", "host", "path", "filename"} and _user_controlled_expression(node.value)
+    if isinstance(node, ast.Subscript):
+        return _user_controlled_expression(node.value)
+    if isinstance(node, (ast.JoinedStr, ast.BinOp)):
+        return any(_user_controlled_expression(child) for child in ast.iter_child_nodes(node))
+    return False
+
+
+def _ast_finding(source: SourceFile, node: ast.Call, technique_id: int,
+                 rule_id: str, title: str, severity: str, confidence: float,
+                 remediation: str) -> Finding:
+    technique = TECHNIQUE_BY_ID[technique_id]
+    excerpt = ast.get_source_segment(source.content, node) or _call_name(node.func)
+    return Finding(
+        technique_id=technique_id, technique=technique.name, rule_id=rule_id,
+        title=title, severity=severity, confidence=confidence,
+        evidence=Evidence(file=source.path, line=node.lineno,
+                          excerpt=excerpt[:300], rule_id=rule_id),
+        remediation=remediation,
+    )
+
+
 def _python_ast_findings(source: SourceFile) -> list[Finding]:
+    """Inspect Python call structure only; never imports or executes project code."""
     if not source.path.endswith(".py"):
         return []
     try:
@@ -151,16 +190,39 @@ def _python_ast_findings(source: SourceFile) -> list[Finding]:
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        name = node.func.id if isinstance(node.func, ast.Name) else (
-            node.func.attr if isinstance(node.func, ast.Attribute) else ""
-        )
-        if name in {"system", "popen"}:
-            technique = TECHNIQUE_BY_ID[11]
-            found.append(Finding(technique_id=11, technique=technique.name, rule_id="ZY-CMD-AST-001",
-                title="OS command execution API is used", severity="high", confidence=.78,
-                evidence=Evidence(file=source.path, line=node.lineno,
-                    excerpt=ast.get_source_segment(source.content, node) or name, rule_id="ZY-CMD-AST-001"),
-                remediation="Avoid shell command construction; use safe library APIs or subprocess argument arrays with shell=False."))
+        name = _call_name(node.func)
+        keywords = {item.arg: item.value for item in node.keywords if item.arg}
+        if name in {"system", "popen", "os.system", "os.popen"} or (
+            name in {"subprocess.run", "subprocess.Popen", "subprocess.call",
+                     "subprocess.check_output", "subprocess.check_call"}
+            and isinstance(keywords.get("shell"), ast.Constant)
+            and keywords["shell"].value is True
+        ):
+            found.append(_ast_finding(
+                source, node, 11, "ZY-CMD-AST-001",
+                "OS command execution may enable shell interpretation", "critical", .82,
+                "Avoid shell command construction; use safe library APIs or subprocess argument arrays with shell=False.",
+            ))
+        elif name in {"requests.get", "requests.post", "requests.request",
+                      "httpx.get", "httpx.post", "httpx.request",
+                      "urllib.request.urlopen"} and node.args and _user_controlled_expression(node.args[0]):
+            found.append(_ast_finding(
+                source, node, 4, "ZY-SSRF-AST-001",
+                "HTTP client destination appears directly user-controlled", "high", .68,
+                "Use a strict destination allowlist, reject private and link-local addresses after resolution, and revalidate every redirect.",
+            ))
+        elif name in {"yaml.load", "yaml.unsafe_load"}:
+            loader = keywords.get("Loader")
+            unsafe_loader = (
+                name == "yaml.unsafe_load" or loader is None
+                or _call_name(loader) in {"yaml.Loader", "yaml.UnsafeLoader", "Loader", "UnsafeLoader"}
+            )
+            if unsafe_loader:
+                found.append(_ast_finding(
+                    source, node, 13, "ZY-DESER-AST-001",
+                    "YAML deserialization may construct arbitrary objects", "critical", .82,
+                    "Use yaml.safe_load or a SafeLoader and validate the resulting data against a schema.",
+                ))
     return found
 
 
