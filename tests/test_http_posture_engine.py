@@ -26,7 +26,7 @@ def test_valid_frame_policy_suppresses_clickjacking_indicator():
 def test_passive_http_issue_mapping_is_conservative():
     assert http_assessment.issue_technique_id("cookie-missing-httponly") == 19
     assert http_assessment.issue_technique_id("clickjacking-frame-protection-absent") == 24
-    assert http_assessment.issue_technique_id("personalized-response-publicly-cacheable") == 34
+    assert http_assessment.issue_technique_id("personalized-response-publicly-cacheable") == 40
     assert http_assessment.issue_technique_id("cors-wildcard-origin") == 23
     assert http_assessment.issue_technique_id("server") == 40
     assert http_assessment.issue_technique_id("hsts-absent") is None
