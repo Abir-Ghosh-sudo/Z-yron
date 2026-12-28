@@ -321,3 +321,45 @@ def test_python_ast_detects_request_header_session_identifier() -> None:
     }])
     findings = analyze_source_files(request.files)
     assert any(item.rule_id == "ZY-SESSION-FIXATION-AST-001" for item in findings)
+
+
+def test_python_ast_detects_csrf_exempt_decorator_and_flask_config() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "views.py",
+        "content": """from django.views.decorators.csrf import csrf_exempt
+@csrf_exempt
+def update_profile(request):
+    return save(request)
+app.config["WTF_CSRF_ENABLED"] = False
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    matches = [item for item in findings if item.rule_id == "ZY-CSRF-AST-001"]
+    assert len(matches) == 2
+    assert all(item.technique_id == 3 and item.status == "potential" for item in matches)
+
+
+def test_python_ast_detects_qualified_csrf_exemption_but_not_enabled_config() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "views.py",
+        "content": """@django.views.decorators.csrf.csrf_exempt
+def callback(request):
+    return receive(request)
+WTF_CSRF_ENABLED = True
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    matches = [item for item in findings if item.rule_id == "ZY-CSRF-AST-001"]
+    assert len(matches) == 1
+
+
+def test_python_ast_does_not_flag_normal_csrf_protected_view() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "views.py",
+        "content": """def update_profile(request):
+    return save(request)
+WTF_CSRF_ENABLED = True
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    assert not any(item.rule_id == "ZY-CSRF-AST-001" for item in findings)
