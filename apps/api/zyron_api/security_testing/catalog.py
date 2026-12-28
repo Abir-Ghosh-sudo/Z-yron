@@ -51,7 +51,7 @@ TECHNIQUES: tuple[Technique, ...] = (
     Technique(31, "DOM-Based XSS", "Script & Browser Security", ("sast", "dast"), "implemented"),
     Technique(32, "GraphQL Injection", "Injection Detection", ("sast", "api"), "planned"),
     Technique(33, "API Security Exploitation", "API Security", ("sast", "api", "staging"), "planned"),
-    Technique(34, "Web Cache Poisoning", "Infrastructure", ("dast", "staging", "passive"), "planned"),
+    Technique(34, "Web Cache Poisoning", "Infrastructure", ("dast", "staging"), "planned"),
     Technique(35, "Web Cache Deception", "Infrastructure", ("dast", "staging"), "planned"),
     Technique(36, "Subdomain Takeover", "Infrastructure", ("passive", "manual"), "planned"),
     Technique(37, "Race Condition", "Application Logic", ("sast", "staging"), "planned"),
