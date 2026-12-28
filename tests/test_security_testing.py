@@ -87,7 +87,12 @@ def test_coverage_report_does_not_claim_dynamic_validation() -> None:
 def test_python_ast_detects_multiline_shell_true_without_execution() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "worker.py",
-        "content": "import subprocess\\nsubprocess.run(\\n    [\\\"sh\\\", \\\"-c\\\"],\\n    shell=True,\\n)\\n",
+        "content": """import subprocess
+subprocess.run(
+    ["sh", "-c"],
+    shell=True,
+)
+""",
     }])
     findings = analyze_source_files(request.files)
     assert any(item.rule_id == "ZY-CMD-AST-001" and item.technique_id == 11 for item in findings)
@@ -96,7 +101,9 @@ def test_python_ast_detects_multiline_shell_true_without_execution() -> None:
 def test_python_ast_detects_direct_request_url_in_http_client() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "proxy.py",
-        "content": "import requests\\nrequests.get(request.args.get('url'))\\n",
+        "content": """import requests
+requests.get(request.args.get("url"))
+""",
     }])
     findings = analyze_source_files(request.files)
     assert any(item.rule_id == "ZY-SSRF-AST-001" and item.technique_id == 4 for item in findings)
@@ -105,7 +112,10 @@ def test_python_ast_detects_direct_request_url_in_http_client() -> None:
 def test_python_ast_detects_unsafe_yaml_loader_but_not_safe_loader() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "config.py",
-        "content": "import yaml\\nyaml.load(data)\\nyaml.load(data, Loader=yaml.SafeLoader)\\n",
+        "content": """import yaml
+yaml.load(data)
+yaml.load(data, Loader=yaml.SafeLoader)
+""",
     }])
     findings = analyze_source_files(request.files)
     matches = [item for item in findings if item.rule_id == "ZY-DESER-AST-001"]
@@ -125,7 +135,9 @@ def test_python_ast_checks_do_not_flag_non_python_files() -> None:
 def test_python_ast_detects_dynamic_sql_and_request_driven_nosql_filters() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "queries.py",
-        "content": "cursor.execute(f\\"SELECT * FROM users WHERE id={user_id}\\")\\ncollection.find(request.args.get('filter'))\\n",
+        "content": """cursor.execute(f"SELECT * FROM users WHERE id={user_id}")
+collection.find(request.args.get("filter"))
+""",
     }])
     findings = analyze_source_files(request.files)
     assert any(item.rule_id == "ZY-SQL-AST-001" and item.technique_id == 1 for item in findings)
@@ -135,7 +147,9 @@ def test_python_ast_detects_dynamic_sql_and_request_driven_nosql_filters() -> No
 def test_python_ast_detects_user_controlled_template_source() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "templates.py",
-        "content": "from flask import render_template_string\\nrender_template_string(request.args.get('template'))\\n",
+        "content": """from flask import render_template_string
+render_template_string(request.args.get("template"))
+""",
     }])
     findings = analyze_source_files(request.files)
     assert any(item.rule_id == "ZY-SSTI-AST-001" and item.technique_id == 12 for item in findings)
@@ -144,7 +158,9 @@ def test_python_ast_detects_user_controlled_template_source() -> None:
 def test_python_ast_does_not_flag_parameterized_sql_or_trusted_template_source() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "safe.py",
-        "content": "cursor.execute('SELECT * FROM users WHERE id = %s', (user_id,))\\nrender_template_string(TRUSTED_TEMPLATE, value=user_input)\\n",
+        "content": """cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))
+render_template_string(TRUSTED_TEMPLATE, value=user_input)
+""",
     }])
     findings = analyze_source_files(request.files)
     assert not any(item.rule_id in {"ZY-SQL-AST-001", "ZY-SSTI-AST-001"} for item in findings)
@@ -153,7 +169,9 @@ def test_python_ast_does_not_flag_parameterized_sql_or_trusted_template_source()
 def test_python_ast_detects_explicit_unsafe_xml_entity_configuration() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "xml_parser.py",
-        "content": "from lxml import etree\\netree.XMLParser(resolve_entities=True, load_dtd=True)\\n",
+        "content": """from lxml import etree
+etree.XMLParser(resolve_entities=True, load_dtd=True)
+""",
     }])
     findings = analyze_source_files(request.files)
     assert any(item.rule_id == "ZY-XXE-AST-001" and item.technique_id == 9 for item in findings)
@@ -162,7 +180,8 @@ def test_python_ast_detects_explicit_unsafe_xml_entity_configuration() -> None:
 def test_python_ast_detects_request_controlled_object_lookup() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "views.py",
-        "content": "user = db.session.get(User, request.args.get('id'))\\n",
+        "content": """user = db.session.get(User, request.args.get("id"))
+""",
     }])
     findings = analyze_source_files(request.files)
     assert any(item.rule_id == "ZY-IDOR-AST-001" and item.technique_id == 16 for item in findings)
@@ -171,7 +190,8 @@ def test_python_ast_detects_request_controlled_object_lookup() -> None:
 def test_python_ast_detects_disabled_jwt_signature_verification() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "tokens.py",
-        "content": "claims = jwt.decode(token, options={\\"verify_signature\\": False}, algorithms=[\\"HS256\\"])\\n",
+        "content": """claims = jwt.decode(token, options={"verify_signature": False}, algorithms=["HS256"])
+""",
     }])
     findings = analyze_source_files(request.files)
     assert any(item.rule_id == "ZY-JWT-AST-001" and item.technique_id == 21 for item in findings)
@@ -180,7 +200,8 @@ def test_python_ast_detects_disabled_jwt_signature_verification() -> None:
 def test_python_ast_detects_request_controlled_oauth_redirect_uri() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "oauth.py",
-        "content": "client.authorize(redirect_uri=request.args.get('redirect_uri'))\\n",
+        "content": """client.authorize(redirect_uri=request.args.get("redirect_uri"))
+""",
     }])
     findings = analyze_source_files(request.files)
     assert any(item.rule_id == "ZY-OAUTH-AST-001" and item.technique_id == 22 for item in findings)
@@ -189,7 +210,9 @@ def test_python_ast_detects_request_controlled_oauth_redirect_uri() -> None:
 def test_python_ast_does_not_flag_hardened_xml_and_verified_jwt_calls() -> None:
     request = SourceAnalysisRequest(files=[{
         "path": "safe_auth.py",
-        "content": "etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)\\njwt.decode(token, key, algorithms=[\\"RS256\\"])\\n",
+        "content": """etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)
+jwt.decode(token, key, algorithms=["RS256"])
+""",
     }])
     findings = analyze_source_files(request.files)
     assert not any(item.rule_id in {"ZY-XXE-AST-001", "ZY-JWT-AST-001"} for item in findings)
