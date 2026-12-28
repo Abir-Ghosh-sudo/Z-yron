@@ -253,6 +253,8 @@ def issue_technique_id(issue: str) -> int | None:
         return 19
     if issue.startswith("clickjacking-") or issue == "duplicate-security-header:x-frame-options":
         return 24
+    if issue == "public-api-schema":
+        return 40
     if issue == "personalized-response-publicly-cacheable":
         return 34
     if issue in {"server", "x-powered-by", "x-aspnet-version"}:
