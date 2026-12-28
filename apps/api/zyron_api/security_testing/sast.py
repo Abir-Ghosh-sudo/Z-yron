@@ -180,6 +180,15 @@ def _ast_finding(source: SourceFile, node: ast.Call, technique_id: int,
     )
 
 
+def _dynamic_expression(node: ast.expr) -> bool:
+    """Return true for syntactically dynamic SQL/template expressions, not taint proof."""
+    if isinstance(node, (ast.JoinedStr, ast.BinOp)):
+        return True
+    if isinstance(node, ast.Call):
+        return _call_name(node.func).endswith(".format") or _call_name(node.func) in {"format"}
+    return False
+
+
 def _python_ast_findings(source: SourceFile) -> list[Finding]:
     """Inspect Python call structure only; never imports or executes project code."""
     if not source.path.endswith(".py"):
@@ -194,7 +203,25 @@ def _python_ast_findings(source: SourceFile) -> list[Finding]:
             continue
         name = _call_name(node.func)
         keywords = {item.arg: item.value for item in node.keywords if item.arg}
-        if name in {"system", "popen", "os.system", "os.popen"} or (
+        if name in {"execute", "executemany", "cursor.execute", "cursor.executemany"} and node.args and _dynamic_expression(node.args[0]):
+            found.append(_ast_finding(
+                source, node, 1, "ZY-SQL-AST-001",
+                "SQL execution receives a dynamically constructed query", "high", .72,
+                "Use parameterized queries and keep SQL structure separate from user-controlled values.",
+            ))
+        elif name in {"find", "find_one", "update_one", "update_many", "delete_one", "delete_many"} and node.args and _user_controlled_expression(node.args[0]):
+            found.append(_ast_finding(
+                source, node, 10, "ZY-NOSQL-AST-001",
+                "NoSQL query filter appears directly request-controlled", "high", .66,
+                "Validate scalar fields against a strict schema; construct query operators server-side and reject client-supplied operator objects.",
+            ))
+        elif name in {"render_template_string", "jinja2.Template", "Template"} and node.args and _user_controlled_expression(node.args[0]):
+            found.append(_ast_finding(
+                source, node, 12, "ZY-SSTI-AST-001",
+                "Template source appears directly user-controlled", "high", .7,
+                "Keep template source trusted; pass untrusted values only as escaped template context.",
+            ))
+        elif name in {"system", "popen", "os.system", "os.popen"} or (
             name in {"subprocess.run", "subprocess.Popen", "subprocess.call",
                      "subprocess.check_output", "subprocess.check_call"}
             and isinstance(keywords.get("shell"), ast.Constant)
