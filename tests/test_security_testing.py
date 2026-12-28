@@ -269,3 +269,30 @@ user = User(name=validated_name)
     }])
     findings = analyze_source_files(request.files)
     assert not any(item.rule_id in {"ZY-GQL-AST-001", "ZY-SESSION-AST-001", "ZY-MASSASSIGN-AST-001"} for item in findings)
+
+
+def test_python_ast_detects_session_identifier_assignment_without_rotation() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "auth.py",
+        "content": """def login(user):
+    session_id = create_session(user)
+    session["sid"] = session_id
+    return session_id
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-SESSION-FIXATION-AST-001" and item.technique_id == 20 for item in findings)
+
+
+def test_python_ast_does_not_flag_session_identifier_assignment_with_rotation() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "auth.py",
+        "content": """def login(user):
+    session.regenerate()
+    session_id = create_session(user)
+    session["sid"] = session_id
+    return session_id
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    assert not any(item.rule_id == "ZY-SESSION-FIXATION-AST-001" for item in findings)

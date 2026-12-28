@@ -339,6 +339,56 @@ def _python_ast_findings(source: SourceFile) -> list[Finding]:
     return found
 
 
+
+def _python_session_fixation_findings(source: SourceFile) -> list[Finding]:
+    """Flag session identifier assignment in authentication handlers without visible rotation."""
+    if not source.path.endswith(".py"):
+        return []
+    try:
+        tree = ast.parse(source.content, filename=source.path)
+    except (SyntaxError, ValueError):
+        return []
+    findings: list[Finding] = []
+    auth_names = {"login", "authenticate", "sign_in", "signin"}
+    rotation_calls = {"regenerate", "rotate", "renew", "cycle_key", "new_session_id", "rotate_session"}
+    for function in ast.walk(tree):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) or function.name.lower() not in auth_names:
+            continue
+        has_rotation = any(
+            isinstance(node, ast.Call) and _call_name(node.func).rsplit(".", 1)[-1].lower() in rotation_calls
+            for node in ast.walk(function)
+        )
+        if has_rotation:
+            continue
+        for node in ast.walk(function):
+            if not isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            assigned_session_id = False
+            for target in targets:
+                for child in ast.walk(target):
+                    if isinstance(child, ast.Name) and child.id.lower() in {"session_id", "sessionid"}:
+                        assigned_session_id = True
+                    elif isinstance(child, ast.Attribute) and child.attr.lower() in {"session_id", "sid"}:
+                        assigned_session_id = True
+                    elif isinstance(child, ast.Subscript) and isinstance(child.slice, ast.Constant) and str(child.slice.value).lower() in {"sid", "session_id"}:
+                        assigned_session_id = True
+            if not assigned_session_id:
+                continue
+            excerpt = ast.get_source_segment(source.content, node) or "session identifier assignment"
+            findings.append(Finding(
+                technique_id=20, technique=TECHNIQUE_BY_ID[20].name,
+                rule_id="ZY-SESSION-FIXATION-AST-001",
+                title="Authentication handler assigns a session identifier without visible rotation",
+                severity="medium", confidence=.56,
+                evidence=Evidence(file=source.path, line=node.lineno,
+                                  excerpt=excerpt[:300], rule_id="ZY-SESSION-FIXATION-AST-001"),
+                remediation="Regenerate or rotate the session identifier after successful authentication and privilege changes; verify the framework's session lifecycle.",
+            ))
+            break
+    return findings
+
+
 def analyze_source_files(files: list[SourceFile]) -> list[Finding]:
     """Analyze source text only; never import, execute, compile, or contact project code."""
     findings: list[Finding] = []
@@ -356,6 +406,7 @@ def analyze_source_files(files: list[SourceFile]) -> list[Finding]:
                     confidence=rule.confidence, evidence=Evidence(file=source.path, line=line_number,
                     excerpt=excerpt, rule_id=rule.rule_id), remediation=rule.remediation))
         findings.extend(_python_ast_findings(source))
+        findings.extend(_python_session_fixation_findings(source))
     # Stable de-duplication for repeated rules on the same line.
     unique: dict[tuple[str, str, int], Finding] = {}
     for item in findings:
