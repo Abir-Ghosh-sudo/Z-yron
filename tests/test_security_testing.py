@@ -216,3 +216,56 @@ jwt.decode(token, key, algorithms=["RS256"])
     }])
     findings = analyze_source_files(request.files)
     assert not any(item.rule_id in {"ZY-XXE-AST-001", "ZY-JWT-AST-001"} for item in findings)
+
+
+def test_python_ast_detects_request_controlled_graphql_query() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "graphql_api.py",
+        "content": """from graphql import graphql_sync
+result = graphql_sync(schema, request.args.get("query"))
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-GQL-AST-001" and item.technique_id == 32 for item in findings)
+
+
+def test_python_ast_detects_dynamic_graphql_schema_execution() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "graphql_api.py",
+        "content": """result = schema.execute(f"{{ user(id: {user_id}) {{ id }} }}")
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-GQL-AST-001" and item.technique_id == 32 for item in findings)
+
+
+def test_python_ast_detects_explicitly_unsafe_session_cookie_flags() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "sessions.py",
+        "content": """response.set_cookie("session", token, secure=False, httponly=False)
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-SESSION-AST-001" and item.technique_id == 19 for item in findings)
+
+
+def test_python_ast_detects_request_mapping_mass_assignment() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "users.py",
+        "content": """user = User(**request.json)
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-MASSASSIGN-AST-001" and item.technique_id == 28 for item in findings)
+
+
+def test_python_ast_does_not_flag_parameterized_graphql_or_hardened_session_cookie() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "safe_api.py",
+        "content": """graphql_sync(schema, "query User($id: ID!) { user(id: $id) { id } }", variable_values={"id": user_id})
+response.set_cookie("session", token, secure=True, httponly=True, samesite="lax")
+user = User(name=validated_name)
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    assert not any(item.rule_id in {"ZY-GQL-AST-001", "ZY-SESSION-AST-001", "ZY-MASSASSIGN-AST-001"} for item in findings)
