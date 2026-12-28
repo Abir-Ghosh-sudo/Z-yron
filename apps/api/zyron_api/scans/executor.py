@@ -274,7 +274,9 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                     },
                 )
                 for issue in issues:
-                    technique_id = 23 if issue.startswith("cors-") else 40
+                    technique_id = http_assessment.issue_technique_id(issue)
+                    if technique_id is None:
+                        continue
                     normalized = normalize_evidence(
                         scan_id=str(scan_id), target_origin=planned.target_origin,
                         check_id=f"ZY-DAST-{technique_id}-{issue[:48]}",
@@ -320,7 +322,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 },
             )
             for issue in issues:
-                technique_id = 23 if issue.startswith("cors-") else 40 if issue in {"server", "x-powered-by", "x-aspnet-version"} else None
+                technique_id = http_assessment.issue_technique_id(issue)
                 if technique_id is None:
                     continue
                 base_remediation = remediation_for(technique_id)
