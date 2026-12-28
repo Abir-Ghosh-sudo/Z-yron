@@ -120,3 +120,31 @@ def test_python_ast_checks_do_not_flag_non_python_files() -> None:
     }])
     findings = analyze_source_files(request.files)
     assert not any(item.rule_id.endswith("-AST-001") for item in findings)
+
+
+def test_python_ast_detects_dynamic_sql_and_request_driven_nosql_filters() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "queries.py",
+        "content": "cursor.execute(f\\"SELECT * FROM users WHERE id={user_id}\\")\\ncollection.find(request.args.get('filter'))\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-SQL-AST-001" and item.technique_id == 1 for item in findings)
+    assert any(item.rule_id == "ZY-NOSQL-AST-001" and item.technique_id == 10 for item in findings)
+
+
+def test_python_ast_detects_user_controlled_template_source() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "templates.py",
+        "content": "from flask import render_template_string\\nrender_template_string(request.args.get('template'))\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-SSTI-AST-001" and item.technique_id == 12 for item in findings)
+
+
+def test_python_ast_does_not_flag_parameterized_sql_or_trusted_template_source() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "safe.py",
+        "content": "cursor.execute('SELECT * FROM users WHERE id = %s', (user_id,))\\nrender_template_string(TRUSTED_TEMPLATE, value=user_input)\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    assert not any(item.rule_id in {"ZY-SQL-AST-001", "ZY-SSTI-AST-001"} for item in findings)
