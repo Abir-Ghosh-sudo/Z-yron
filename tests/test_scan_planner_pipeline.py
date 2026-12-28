@@ -33,7 +33,7 @@ def test_passive_scope_plans_real_scanner_and_dependent_agent_review():
     scanner = next(task for task in plan.tasks if task.kind == "scanner" and task.status == "planned")
     reviewer = next(task for task in plan.tasks if task.kind == "agent" and task.status == "planned")
     assert scanner.tool_id == "passive_http_metadata"
-    assert set(scanner.technique_ids) == {23, 40}
+    assert set(scanner.technique_ids) == {19, 23, 24, 40}
     assert reviewer.tool_id == "local_evidence_review"
     assert reviewer.depends_on == (scanner.task_id,)
     assert plan.coverage["planned_tasks"] == 2
