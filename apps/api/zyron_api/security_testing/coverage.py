@@ -53,7 +53,7 @@ def security_coverage_payload() -> dict[str, Any]:
             "Session cookie review and provisioned-identity comparisons are validation primitives; no credentials or test identities are created automatically.",
             "JavaScript/TypeScript, Java and Go AST parsing requires the optional Tree-sitter language pack; without it parser_unavailable is reported.",
             "DNS/TLS inspection is a separate single-authorized-host check; subdomain enumeration and cloud account posture are not implemented.",
-            "Only CORS response-header indicators and information-disclosure header indicators have a passive runtime adapter; this is not full DAST.",
+            "Passive HTTP metadata also checks session-cookie attributes, anti-framing policy and personalized cache directives; this is limited header posture analysis, not full DAST or exploit validation.",
             "Advanced technique adapters accept sanitized observations through an authenticated staging-scope API; this is evidence intake, not live collection.",
             "Advanced live collectors and authenticated independent-verifier identities are not yet deployed.",
             "A technique is not dynamically implemented merely because a static rule exists.",
