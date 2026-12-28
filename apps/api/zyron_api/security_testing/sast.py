@@ -390,6 +390,59 @@ def _python_session_fixation_findings(source: SourceFile) -> list[Finding]:
     return findings
 
 
+
+def _python_csrf_findings(source: SourceFile) -> list[Finding]:
+    """Flag explicit Python CSRF opt-outs; this is configuration evidence, not exploit proof."""
+    if not source.path.endswith(".py"):
+        return []
+    try:
+        tree = ast.parse(source.content, filename=source.path)
+    except (SyntaxError, ValueError):
+        return []
+    findings: list[Finding] = []
+    seen: set[tuple[int, str]] = set()
+
+    def add(line: int, excerpt: str) -> None:
+        key = (line, excerpt)
+        if key in seen:
+            return
+        seen.add(key)
+        rule_id = "ZY-CSRF-AST-001"
+        findings.append(Finding(
+            technique_id=3, technique=TECHNIQUE_BY_ID[3].name,
+            rule_id=rule_id,
+            title="Python endpoint or application explicitly opts out of CSRF protection",
+            severity="medium", confidence=.72,
+            evidence=Evidence(file=source.path, line=line,
+                              excerpt=excerpt[:300], rule_id=rule_id),
+            remediation="Keep CSRF protection enabled for cookie-authenticated state changes. If an endpoint must be exempt (for example, a signed webhook), isolate it and verify an independent signature and replay protection.",
+        ))
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for decorator in node.decorator_list:
+                target = decorator.func if isinstance(decorator, ast.Call) else decorator
+                if _call_name(target).rsplit(".", 1)[-1].lower() == "csrf_exempt":
+                    add(decorator.lineno, ast.get_source_segment(source.content, decorator) or "@csrf_exempt")
+        elif isinstance(node, ast.Call):
+            call_name = _call_name(node.func).lower()
+            if call_name.endswith(".csrf.exempt") or call_name.endswith(".csrf_exempt"):
+                add(node.lineno, ast.get_source_segment(source.content, node) or call_name)
+        elif isinstance(node, ast.Assign):
+            disabled = isinstance(node.value, ast.Constant) and node.value.value is False
+            if not disabled:
+                continue
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "WTF_CSRF_ENABLED":
+                    add(node.lineno, ast.get_source_segment(source.content, node) or "WTF_CSRF_ENABLED = False")
+                elif (
+                    isinstance(target, ast.Subscript)
+                    and isinstance(target.slice, ast.Constant)
+                    and target.slice.value == "WTF_CSRF_ENABLED"
+                ):
+                    add(node.lineno, ast.get_source_segment(source.content, node) or "config['WTF_CSRF_ENABLED'] = False")
+    return findings
+
 def analyze_source_files(files: list[SourceFile]) -> list[Finding]:
     """Analyze source text only; never import, execute, compile, or contact project code."""
     findings: list[Finding] = []
@@ -407,6 +460,7 @@ def analyze_source_files(files: list[SourceFile]) -> list[Finding]:
                     confidence=rule.confidence, evidence=Evidence(file=source.path, line=line_number,
                     excerpt=excerpt, rule_id=rule.rule_id), remediation=rule.remediation))
         findings.extend(_python_ast_findings(source))
+        findings.extend(_python_csrf_findings(source))
         findings.extend(_python_session_fixation_findings(source))
     # Stable de-duplication for repeated rules on the same line.
     unique: dict[tuple[str, str, int], Finding] = {}
