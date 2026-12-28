@@ -82,3 +82,41 @@ def test_coverage_report_does_not_claim_dynamic_validation() -> None:
     assert report["advanced_observation_ingest_ids"] == [14, 21, 22, 34, 35, 36, 37, 38, 39, 40, 41]
     assert report["advanced_live_collectors_available"] is False
     assert {item["id"] for item in report["techniques"] if item["dynamic_validation"] == "passive_metadata_only"} == {19, 23, 24, 40}
+
+
+def test_python_ast_detects_multiline_shell_true_without_execution() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "worker.py",
+        "content": "import subprocess\\nsubprocess.run(\\n    [\\\"sh\\\", \\\"-c\\\"],\\n    shell=True,\\n)\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-CMD-AST-001" and item.technique_id == 11 for item in findings)
+
+
+def test_python_ast_detects_direct_request_url_in_http_client() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "proxy.py",
+        "content": "import requests\\nrequests.get(request.args.get('url'))\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-SSRF-AST-001" and item.technique_id == 4 for item in findings)
+
+
+def test_python_ast_detects_unsafe_yaml_loader_but_not_safe_loader() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "config.py",
+        "content": "import yaml\\nyaml.load(data)\\nyaml.load(data, Loader=yaml.SafeLoader)\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    matches = [item for item in findings if item.rule_id == "ZY-DESER-AST-001"]
+    assert len(matches) == 1
+    assert matches[0].technique_id == 13
+
+
+def test_python_ast_checks_do_not_flag_non_python_files() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "sample.js",
+        "content": "subprocess.run(command, shell=True)",
+    }])
+    findings = analyze_source_files(request.files)
+    assert not any(item.rule_id.endswith("-AST-001") for item in findings)
