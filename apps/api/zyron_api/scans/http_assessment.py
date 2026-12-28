@@ -256,7 +256,7 @@ def issue_technique_id(issue: str) -> int | None:
     if issue == "public-api-schema":
         return 40
     if issue == "personalized-response-publicly-cacheable":
-        return 34
+        return 40
     if issue in {"server", "x-powered-by", "x-aspnet-version"}:
         return 40
     return None
