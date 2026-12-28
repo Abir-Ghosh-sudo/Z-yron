@@ -227,13 +227,47 @@ def missing_security_headers(headers: dict[str, str], scheme: str) -> list[str]:
     return [name for name in required if name not in headers]
 
 
+def frame_protection_issues(headers: dict[str, str]) -> list[str]:
+    """Assess anti-framing policy without loading or rendering the response body."""
+    x_frame = headers.get("x-frame-options", "").strip().lower()
+    directives: dict[str, list[str]] = {}
+    for item in headers.get("content-security-policy", "").split(";"):
+        parts = item.strip().lower().split()
+        if parts:
+            directives.setdefault(parts[0], []).extend(parts[1:])
+    ancestors = directives.get("frame-ancestors")
+    if x_frame == "allowall":
+        return ["clickjacking-x-frame-options-allowall"]
+    if ancestors and "*" in ancestors:
+        return ["clickjacking-frame-ancestors-wildcard"]
+    if not x_frame and not ancestors:
+        return ["clickjacking-frame-protection-absent"]
+    return []
+
+
+def issue_technique_id(issue: str) -> int | None:
+    """Map passive HTTP observations to conservative catalogue technique IDs."""
+    if issue.startswith("cors-"):
+        return 23
+    if issue.startswith("cookie-"):
+        return 19
+    if issue.startswith("clickjacking-") or issue == "duplicate-security-header:x-frame-options":
+        return 24
+    if issue == "personalized-response-publicly-cacheable":
+        return 34
+    if issue in {"server", "x-powered-by", "x-aspnet-version"}:
+        return 40
+    return None
+
+
 def assessment_issues(headers: dict[str, str], scheme: str, status_code: int) -> list[str]:
     """Aggregate passive checks into stable, de-duplicated issue identifiers."""
     checks = (server_disclosure(headers) + cookie_issues(headers)
               + cache_issues(headers) + csp_issues(headers)
               + cors_issues(headers) + hsts_issues(headers, scheme)
               + referrer_policy_issues(headers)
-              + permissions_policy_issues(headers) + status_issues(status_code))
+              + permissions_policy_issues(headers)
+              + frame_protection_issues(headers) + status_issues(status_code))
     return sorted(set(checks))
 
 
