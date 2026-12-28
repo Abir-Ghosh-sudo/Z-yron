@@ -154,7 +154,7 @@ def _user_controlled_expression(node: ast.expr) -> bool:
     if isinstance(node, ast.Name):
         return node.id.lower().startswith(("user_", "untrusted_", "external_"))
     if isinstance(node, ast.Call):
-        return _call_name(node.func) in {"input", "request.args.get", "request.form.get"}
+        return _call_name(node.func) in {"input", "request.args.get", "request.form.get", "request.cookies.get", "request.headers.get"}
     if isinstance(node, ast.Attribute):
         if node.attr.lower() in {"args", "form", "json", "query_params", "headers"}:
             return _call_name(node.value) in {"request", "flask.request"}
@@ -373,17 +373,18 @@ def _python_session_fixation_findings(source: SourceFile) -> list[Finding]:
                         assigned_session_id = True
                     elif isinstance(child, ast.Subscript) and isinstance(child.slice, ast.Constant) and str(child.slice.value).lower() in {"sid", "session_id"}:
                         assigned_session_id = True
-            if not assigned_session_id:
+            value = node.value
+            if not assigned_session_id or not _user_controlled_expression(value):
                 continue
-            excerpt = ast.get_source_segment(source.content, node) or "session identifier assignment"
+            excerpt = ast.get_source_segment(source.content, node) or "request-controlled session identifier assignment"
             findings.append(Finding(
                 technique_id=20, technique=TECHNIQUE_BY_ID[20].name,
                 rule_id="ZY-SESSION-FIXATION-AST-001",
-                title="Authentication handler assigns a session identifier without visible rotation",
-                severity="medium", confidence=.56,
+                title="Authentication handler assigns a request-controlled session identifier without visible rotation",
+                severity="medium", confidence=.68,
                 evidence=Evidence(file=source.path, line=node.lineno,
                                   excerpt=excerpt[:300], rule_id="ZY-SESSION-FIXATION-AST-001"),
-                remediation="Regenerate or rotate the session identifier after successful authentication and privilege changes; verify the framework's session lifecycle.",
+                remediation="Never accept a client-selected session identifier as the authenticated session. Generate a fresh server-side identifier and rotate it after authentication and privilege changes.",
             ))
             break
     return findings
