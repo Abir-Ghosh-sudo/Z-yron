@@ -78,7 +78,7 @@ def test_coverage_report_does_not_claim_dynamic_validation() -> None:
     assert report["techniques_without_static_rules"] == [41]
     assert report["dynamic_validation_available"] is True
     assert report["full_dast_available"] is False
-    assert report["operational_passive_technique_ids"] == [23, 40]
+    assert report["operational_passive_technique_ids"] == [19, 23, 24, 34, 40]
     assert report["advanced_observation_ingest_ids"] == [14, 21, 22, 34, 35, 36, 37, 38, 39, 40, 41]
     assert report["advanced_live_collectors_available"] is False
-    assert {item["id"] for item in report["techniques"] if item["dynamic_validation"] == "passive_metadata_only"} == {23, 40}
+    assert {item["id"] for item in report["techniques"] if item["dynamic_validation"] == "passive_metadata_only"} == {19, 23, 24, 34, 40}
