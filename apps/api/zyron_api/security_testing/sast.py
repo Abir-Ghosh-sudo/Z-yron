@@ -253,6 +253,54 @@ def _python_ast_findings(source: SourceFile) -> list[Finding]:
                     "YAML deserialization may construct arbitrary objects", "critical", .82,
                     "Use yaml.safe_load or a SafeLoader and validate the resulting data against a schema.",
                 ))
+        elif leaf == "XMLParser" and (
+            isinstance(keywords.get("resolve_entities"), ast.Constant)
+            and keywords["resolve_entities"].value is True
+            or isinstance(keywords.get("load_dtd"), ast.Constant)
+            and keywords["load_dtd"].value is True
+        ):
+            found.append(_ast_finding(
+                source, node, 9, "ZY-XXE-AST-001",
+                "XML parser explicitly enables external entity or DTD loading", "high", .8,
+                "Disable entity and DTD loading, disable network access, and use hardened parser defaults.",
+            ))
+        elif leaf == "decode" and name.endswith(("jwt.decode", "jwt.api_jwt.decode")):
+            options = keywords.get("options")
+            algorithms = keywords.get("algorithms")
+            disabled_signature = False
+            if isinstance(options, ast.Dict):
+                disabled_signature = any(
+                    isinstance(key, ast.Constant) and key.value == "verify_signature"
+                    and isinstance(value, ast.Constant) and value.value is False
+                    for key, value in zip(options.keys, options.values)
+                )
+            none_algorithm = isinstance(algorithms, (ast.List, ast.Tuple)) and any(
+                isinstance(item, ast.Constant) and str(item.value).lower() == "none"
+                for item in algorithms.elts
+            )
+            if disabled_signature or none_algorithm:
+                found.append(_ast_finding(
+                    source, node, 21, "ZY-JWT-AST-001",
+                    "JWT decode configuration disables or weakens signature verification", "critical", .86,
+                    "Require signature verification with a pinned algorithm allowlist; validate issuer, audience, expiry and token type.",
+                ))
+        elif leaf in {"get", "filter_by", "find", "find_one"}:
+            lookup_exprs = list(node.args[1:]) if leaf == "get" else list(node.args)
+            lookup_exprs.extend(value for value in keywords.values())
+            if any(_user_controlled_expression(expr) for expr in lookup_exprs):
+                found.append(_ast_finding(
+                    source, node, 16, "ZY-IDOR-AST-001",
+                    "Database object lookup uses a request-controlled identifier", "medium", .64,
+                    "Bind object lookups to the authenticated principal and enforce object-level authorization before returning data.",
+                ))
+        elif any(key in keywords for key in {"redirect_uri", "callback_url"}) and any(
+            _user_controlled_expression(keywords[key]) for key in {"redirect_uri", "callback_url"} if key in keywords
+        ):
+            found.append(_ast_finding(
+                source, node, 22, "ZY-OAUTH-AST-001",
+                "OAuth redirect URI appears request-controlled", "high", .7,
+                "Use exact pre-registered redirect URI matching and PKCE; never trust a client-supplied callback destination.",
+            ))
     return found
 
 
