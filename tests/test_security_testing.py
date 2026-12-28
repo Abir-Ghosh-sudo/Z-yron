@@ -275,7 +275,7 @@ def test_python_ast_detects_session_identifier_assignment_without_rotation() -> 
     request = SourceAnalysisRequest(files=[{
         "path": "auth.py",
         "content": """def login(user):
-    session_id = create_session(user)
+    session_id = request.cookies.get("session_id")
     session["sid"] = session_id
     return session_id
 """,
@@ -296,3 +296,28 @@ def test_python_ast_does_not_flag_session_identifier_assignment_with_rotation() 
     }])
     findings = analyze_source_files(request.files)
     assert not any(item.rule_id == "ZY-SESSION-FIXATION-AST-001" for item in findings)
+
+
+def test_python_ast_does_not_flag_server_generated_session_identifier() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "auth.py",
+        "content": """def login(user):
+    session_id = create_session(user)
+    session["sid"] = session_id
+    return session_id
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    assert not any(item.rule_id == "ZY-SESSION-FIXATION-AST-001" for item in findings)
+
+
+def test_python_ast_detects_request_header_session_identifier() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "auth.py",
+        "content": """def authenticate(user):
+    session_id = request.headers.get("X-Session-ID")
+    session["sid"] = session_id
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-SESSION-FIXATION-AST-001" for item in findings)
