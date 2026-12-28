@@ -216,7 +216,7 @@ def _python_ast_findings(source: SourceFile) -> list[Finding]:
                 "NoSQL query filter appears directly request-controlled", "high", .66,
                 "Validate scalar fields against a strict schema; construct query operators server-side and reject client-supplied operator objects.",
             ))
-        elif name in {"render_template_string", "jinja2.Template", "Template"} and node.args and _user_controlled_expression(node.args[0]):
+        elif leaf in {"render_template_string", "Template"} and node.args and _user_controlled_expression(node.args[0]):
             found.append(_ast_finding(
                 source, node, 12, "ZY-SSTI-AST-001",
                 "Template source appears directly user-controlled", "high", .7,
