@@ -156,6 +156,8 @@ def _user_controlled_expression(node: ast.expr) -> bool:
     if isinstance(node, ast.Call):
         return _call_name(node.func) in {"input", "request.args.get", "request.form.get"}
     if isinstance(node, ast.Attribute):
+        if node.attr.lower() in {"args", "form", "json", "query_params", "headers"}:
+            return _call_name(node.value) in {"request", "flask.request"}
         return node.attr.lower() in {"url", "host", "path", "filename"} and _user_controlled_expression(node.value)
     if isinstance(node, ast.Subscript):
         return _user_controlled_expression(node.value)
