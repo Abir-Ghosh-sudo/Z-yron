@@ -148,3 +148,48 @@ def test_python_ast_does_not_flag_parameterized_sql_or_trusted_template_source()
     }])
     findings = analyze_source_files(request.files)
     assert not any(item.rule_id in {"ZY-SQL-AST-001", "ZY-SSTI-AST-001"} for item in findings)
+
+
+def test_python_ast_detects_explicit_unsafe_xml_entity_configuration() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "xml_parser.py",
+        "content": "from lxml import etree\\netree.XMLParser(resolve_entities=True, load_dtd=True)\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-XXE-AST-001" and item.technique_id == 9 for item in findings)
+
+
+def test_python_ast_detects_request_controlled_object_lookup() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "views.py",
+        "content": "user = db.session.get(User, request.args.get('id'))\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-IDOR-AST-001" and item.technique_id == 16 for item in findings)
+
+
+def test_python_ast_detects_disabled_jwt_signature_verification() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "tokens.py",
+        "content": "claims = jwt.decode(token, options={\\"verify_signature\\": False}, algorithms=[\\"HS256\\"])\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-JWT-AST-001" and item.technique_id == 21 for item in findings)
+
+
+def test_python_ast_detects_request_controlled_oauth_redirect_uri() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "oauth.py",
+        "content": "client.authorize(redirect_uri=request.args.get('redirect_uri'))\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    assert any(item.rule_id == "ZY-OAUTH-AST-001" and item.technique_id == 22 for item in findings)
+
+
+def test_python_ast_does_not_flag_hardened_xml_and_verified_jwt_calls() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "safe_auth.py",
+        "content": "etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)\\njwt.decode(token, key, algorithms=[\\"RS256\\"])\\n",
+    }])
+    findings = analyze_source_files(request.files)
+    assert not any(item.rule_id in {"ZY-XXE-AST-001", "ZY-JWT-AST-001"} for item in findings)
