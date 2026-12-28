@@ -204,7 +204,42 @@ def _python_ast_findings(source: SourceFile) -> list[Finding]:
         name = _call_name(node.func)
         leaf = name.rsplit(".", 1)[-1]
         keywords = {item.arg: item.value for item in node.keywords if item.arg}
-        if leaf in {"execute", "executemany"} and node.args and _dynamic_expression(node.args[0]):
+        if name in {"graphql", "graphql_sync", "graphql_async", "graphqlcore.graphql", "graphqlcore.graphql_sync"} and len(node.args) >= 2:
+            query_expr = node.args[1]
+            if _user_controlled_expression(query_expr) or _dynamic_expression(query_expr):
+                found.append(_ast_finding(
+                    source, node, 32, "ZY-GQL-AST-001",
+                    "GraphQL execution receives a dynamically constructed or request-controlled query",
+                    "high", .7,
+                    "Use parameterized GraphQL variables, enforce query depth and complexity limits, and authorize every resolver.",
+                ))
+        elif leaf == "execute" and name.rsplit(".", 1)[0].lower().endswith("schema") and node.args:
+            query_expr = node.args[0]
+            if _user_controlled_expression(query_expr) or _dynamic_expression(query_expr):
+                found.append(_ast_finding(
+                    source, node, 32, "ZY-GQL-AST-001",
+                    "GraphQL schema execution receives a dynamic query document",
+                    "high", .7,
+                    "Use GraphQL variables, enforce query depth and complexity limits, and authorize every resolver.",
+                ))
+        elif leaf == "set_cookie" and any(
+            isinstance(keywords.get(flag), ast.Constant) and keywords[flag].value is False
+            for flag in ("secure", "httponly")
+        ):
+            found.append(_ast_finding(
+                source, node, 19, "ZY-SESSION-AST-001",
+                "Session cookie explicitly disables Secure or HttpOnly protection",
+                "medium", .72,
+                "Set Secure and HttpOnly on session cookies and choose a deliberate SameSite policy.",
+            ))
+        elif any(item.arg is None and _user_controlled_expression(item.value) for item in node.keywords):
+            found.append(_ast_finding(
+                source, node, 28, "ZY-MASSASSIGN-AST-001",
+                "Model construction expands request-controlled fields",
+                "high", .68,
+                "Use an explicit allowlist/schema for writable fields; never pass an untrusted mapping directly into model construction.",
+            ))
+        elif leaf in {"execute", "executemany"} and node.args and _dynamic_expression(node.args[0]):
             found.append(_ast_finding(
                 source, node, 1, "ZY-SQL-AST-001",
                 "SQL execution receives a dynamically constructed query", "high", .72,
