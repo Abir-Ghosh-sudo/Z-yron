@@ -202,14 +202,15 @@ def _python_ast_findings(source: SourceFile) -> list[Finding]:
         if not isinstance(node, ast.Call):
             continue
         name = _call_name(node.func)
+        leaf = name.rsplit(".", 1)[-1]
         keywords = {item.arg: item.value for item in node.keywords if item.arg}
-        if name in {"execute", "executemany", "cursor.execute", "cursor.executemany"} and node.args and _dynamic_expression(node.args[0]):
+        if leaf in {"execute", "executemany"} and node.args and _dynamic_expression(node.args[0]):
             found.append(_ast_finding(
                 source, node, 1, "ZY-SQL-AST-001",
                 "SQL execution receives a dynamically constructed query", "high", .72,
                 "Use parameterized queries and keep SQL structure separate from user-controlled values.",
             ))
-        elif name in {"find", "find_one", "update_one", "update_many", "delete_one", "delete_many"} and node.args and _user_controlled_expression(node.args[0]):
+        elif leaf in {"find", "find_one", "update_one", "update_many", "delete_one", "delete_many"} and node.args and _user_controlled_expression(node.args[0]):
             found.append(_ast_finding(
                 source, node, 10, "ZY-NOSQL-AST-001",
                 "NoSQL query filter appears directly request-controlled", "high", .66,
