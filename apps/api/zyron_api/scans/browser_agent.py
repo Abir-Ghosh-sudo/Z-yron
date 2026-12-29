@@ -119,6 +119,7 @@ async def run_browser_assessment(
         ) from exc
 
     result = BrowserAssessmentResult()
+    cookie_metadata: list[dict[str, Any]] = []
     origin = urlsplit(target_origin)
     queue: deque[str] = deque([target_origin])
     seen: set[str] = set()
@@ -159,7 +160,7 @@ async def run_browser_assessment(
             if login:
                 required = {"username_selector", "password_selector", "submit_selector",
                             "username", "password"}
-                if set(login) < required or len(login["username"]) > 512 or len(login["password"]) > 1024:
+                if not required.issubset(login) or len(login["username"]) > 512 or len(login["password"]) > 1024:
                     raise ValueError("Login configuration is incomplete or exceeds limits")
                 result.login_attempted = True
                 await page.goto(target_origin, wait_until="domcontentloaded", timeout=timeout_ms)
@@ -212,8 +213,22 @@ async def run_browser_assessment(
                         "url": url[:2048], "error": type(exc).__name__,
                     })
         finally:
-            await context.close()
-            await browser.close()
+            try:
+                cookie_metadata = [
+                    {
+                        "name": cookie.get("name", "")[:256],
+                        "domain": cookie.get("domain", "")[:256],
+                        "path": cookie.get("path", "")[:256],
+                        "expires": cookie.get("expires"),
+                        "http_only": bool(cookie.get("httpOnly")),
+                        "secure": bool(cookie.get("secure")),
+                        "same_site": cookie.get("sameSite"),
+                    }
+                    for cookie in await context.cookies()
+                ]
+            finally:
+                await context.close()
+                await browser.close()
 
     return {
         "visited_pages": result.visited_pages,
@@ -223,6 +238,8 @@ async def run_browser_assessment(
         "blocked_requests": result.blocked_requests[:100],
         "login_attempted": result.login_attempted,
         "login_success": result.login_success,
+        "cookies_observed": cookie_metadata[:100],
+        "cookie_values_exposed": False,
         "session_persisted": False,
         "limitations": [
             "Only in-scope browser requests are allowed; off-scope redirects and subresources are blocked.",
