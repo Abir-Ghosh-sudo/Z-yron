@@ -88,3 +88,38 @@ async def record_audit_event(
                     json.dumps(sanitize_audit_details(details)),
                 ),
             )
+
+async def list_scan_audit_events(
+    *, scan_id: str, requested_by: str, limit: int = 200,
+) -> list[dict[str, Any]]:
+    """Return the scan's immutable audit trail, scoped to its owning principal."""
+    if not 1 <= limit <= 500:
+        raise ValueError("limit must be between 1 and 500")
+    async with connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute(
+                """
+                SELECT e.event_id, e.actor_id, e.action, e.resource_type,
+                       e.resource_id, e.outcome, e.details, e.created_at
+                FROM audit_events AS e
+                WHERE (
+                    (e.resource_type IN ('scan', 'scan_evidence')
+                     AND e.resource_id = %s)
+                    OR
+                    (e.resource_type = 'finding' AND EXISTS (
+                        SELECT 1 FROM findings AS f
+                        WHERE f.finding_id::text = e.resource_id
+                          AND f.scan_id = %s::uuid
+                    ))
+                )
+                AND EXISTS (
+                    SELECT 1 FROM scans AS s
+                    WHERE s.scan_id = %s::uuid AND s.requested_by = %s
+                )
+                ORDER BY e.event_id ASC
+                LIMIT %s
+                """,
+                (scan_id, scan_id, scan_id, requested_by, limit),
+            )
+            return [dict(row) for row in await cursor.fetchall()]
+
