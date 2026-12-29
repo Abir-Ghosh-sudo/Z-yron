@@ -41,6 +41,9 @@ def mutate_query(url: str, changes: dict[str, str | None]) -> str:
     """Return a GET-only query mutation without changing the original URL."""
     if len(changes) > 12:
         raise ValueError("At most 12 query mutations are allowed")
+    if any(not key or len(key) > 128 or (value is not None and len(value) > 2048)
+           for key, value in changes.items()):
+        raise ValueError("Query mutation keys or values exceed configured limits")
     parsed = urlsplit(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ValueError("A valid HTTP(S) URL is required")
@@ -167,7 +170,7 @@ async def run_browser_assessment(
                 await page.locator(login["username_selector"]).fill(login["username"])
                 await page.locator(login["password_selector"]).fill(login["password"])
                 await page.locator(login["submit_selector"]).click()
-                await page.wait_for_load_state("domcontentloaded", timeout=timeout_ms)
+                await page.wait_for_timeout(300)
                 if login.get("success_selector"):
                     try:
                         await page.locator(login["success_selector"]).wait_for(
