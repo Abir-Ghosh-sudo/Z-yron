@@ -60,10 +60,10 @@ endpoint can execute.
 
 ## Scan workflow integration
 
-When an immutable scope explicitly includes the `browser` or
-`authenticated_testing` category, the planner adds a
-`browser_surface_discovery` scanner task followed by the normal evidence-review
-task. The worker uses the same Chromium runtime and per-request scope guard as the
+When an immutable scope explicitly includes both `browser` and `staging`, the
+planner adds a `browser_surface_discovery` scanner task followed by the normal
+evidence-review task. Credentialed login through the browser API requires both
+`authenticated_testing` (or `browser`) and `staging` authorization. The worker uses the same Chromium runtime and per-request scope guard as the
 browser API. It crawls at most ten pages, records bounded request/response metadata,
 and discovers in-scope links, resource URLs, and API-like responses. It does not
 submit forms or replay state-changing methods. Scan-workflow discovery is
