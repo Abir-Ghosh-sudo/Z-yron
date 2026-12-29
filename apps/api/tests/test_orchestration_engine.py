@@ -58,7 +58,7 @@ def test_engine_runs_dependencies_in_order_and_passes_upstream_results() -> None
 def test_engine_times_out_agent_and_records_terminal_failure() -> None:
     async def scenario() -> None:
         async def slow(task, results, scope_id):
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(1.05)
             return {"unexpected": True}
 
         state = await OrchestrationEngine({"agent-a": slow}).run(
