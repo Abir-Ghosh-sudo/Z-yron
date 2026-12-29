@@ -363,3 +363,16 @@ WTF_CSRF_ENABLED = True
     }])
     findings = analyze_source_files(request.files)
     assert not any(item.rule_id == "ZY-CSRF-AST-001" for item in findings)
+
+
+def test_python_ast_detects_annotated_and_mapping_csrf_opt_outs() -> None:
+    request = SourceAnalysisRequest(files=[{
+        "path": "settings.py",
+        "content": """WTF_CSRF_ENABLED: bool = False
+app.config.update({"WTF_CSRF_ENABLED": False})
+""",
+    }])
+    findings = analyze_source_files(request.files)
+    matches = [item for item in findings if item.rule_id == "ZY-CSRF-AST-001"]
+    assert len(matches) == 2
+    assert all(item.status == "potential" for item in matches)
