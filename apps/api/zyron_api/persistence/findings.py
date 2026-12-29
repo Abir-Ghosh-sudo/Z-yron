@@ -1,6 +1,7 @@
 """Owner-scoped finding persistence, atomic audit and deterministic report aggregation."""
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 from uuid import UUID
@@ -98,8 +99,13 @@ async def record_pipeline_finding(
         raise ValueError("Pipeline findings must remain potential until independent verification")
     if severity not in {"info", "low", "medium", "high", "critical"}:
         raise ValueError("Unsupported finding severity")
-    if not isinstance(confidence, (int, float)) or isinstance(confidence, bool) or not math.isfinite(confidence) or not 0 <= confidence <= 0.69:
-        raise ValueError("Unverified findings must have confidence at or below 0.69")
+    if (
+        not isinstance(confidence, (int, float))
+        or isinstance(confidence, bool)
+        or not math.isfinite(confidence)
+        or not 0 <= confidence <= 1
+    ):
+        raise ValueError("Finding confidence must be finite and between 0 and 1")
     if not all(isinstance(value, str) and value.strip() for value in (agent_id, category, title, target, remediation)):
         raise ValueError("Finding identity and remediation are required")
     encoded = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -107,6 +113,8 @@ async def record_pipeline_finding(
         raise ValueError("Finding evidence exceeds 64 KB")
     check_id = str(evidence.get("check_id") or evidence.get("scanner") or category)[:100]
     independently_verified = evidence.get("independently_verified") is True
+    if not independently_verified and confidence > 0.69:
+        raise ValueError("Unverified findings must have confidence at or below 0.69")
     collector = IndependentEvidenceCollector()
     async with connection() as conn:
         async with conn.cursor() as cursor:
@@ -127,13 +135,21 @@ async def record_pipeline_finding(
                 ON CONFLICT (scan_id, evidence_hash) DO NOTHING
                 RETURNING observation_id
                 """,
-                (scan_id, finding_key, __import__("hashlib").sha256(
-                    json.dumps({
-                        "finding": finding_key, "source": agent_id[:80],
-                        "check": check_id, "outcome": "supports",
-                        "evidence": evidence,
-                    }, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
-                       allow_nan=False).encode()).hexdigest(),
+                (scan_id, finding_key, hashlib.sha256(
+                    json.dumps(
+                        {
+                            "finding": finding_key,
+                            "source": agent_id[:80],
+                            "check": check_id,
+                            "outcome": "supports",
+                            "evidence": evidence,
+                        },
+                        sort_keys=True,
+                        separators=(",", ":"),
+                        ensure_ascii=True,
+                        allow_nan=False,
+                    ).encode()
+                ).hexdigest(),
                  category[:100], target[:2048], title[:500], agent_id[:80],
                  check_id, confidence, independently_verified, encoded),
             )
