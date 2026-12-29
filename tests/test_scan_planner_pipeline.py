@@ -92,10 +92,14 @@ def test_browser_scope_plans_playwright_surface_discovery_and_review():
     )
 
 
-def test_authenticated_testing_scope_plans_browser_surface_discovery():
+def test_authenticated_testing_requires_explicit_login_workflow_not_implicit_scan():
     plan = build_scan_plan(scope(("authenticated_testing",)))
-    assert any(
+    assert not any(
         task.tool_id == "browser_surface_discovery" and task.status == "planned"
+        for task in plan.tasks
+    )
+    assert any(
+        task.status == "unsupported" and "authenticated_testing" in task.tool_id
         for task in plan.tasks
     )
 
