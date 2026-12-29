@@ -136,11 +136,24 @@ async def append_agent_message(
                 """INSERT INTO agent_messages
                    (workflow_id, owner_id, sender_task_id, recipient_task_id, message_type, payload)
                    SELECT %s,%s,%s,%s,%s,%s::jsonb
-                    WHERE EXISTS (SELECT 1 FROM agent_workflows
-                                   WHERE workflow_id=%s AND owner_id=%s)
+                    WHERE EXISTS (
+                        SELECT 1 FROM agent_workflows AS workflow
+                         WHERE workflow.workflow_id=%s AND workflow.owner_id=%s
+                           AND EXISTS (
+                               SELECT 1 FROM jsonb_array_elements(workflow.plan_json->'tasks') AS task
+                                WHERE task->>'task_id'=%s
+                           )
+                           AND (
+                               %s IS NULL OR EXISTS (
+                                   SELECT 1 FROM jsonb_array_elements(workflow.plan_json->'tasks') AS task
+                                    WHERE task->>'task_id'=%s
+                               )
+                           )
+                    )
                    RETURNING message_id""",
                 (workflow_id, owner_id, sender_task_id, recipient_task_id,
-                 message_type, _json_object(payload, limit=16_384), workflow_id, owner_id),
+                 message_type, _json_object(payload, limit=16_384), workflow_id, owner_id,
+                 sender_task_id, recipient_task_id, recipient_task_id),
             )
             row = await cur.fetchone()
             if row is None:
