@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from zyron_api.auth.dependencies import Principal, require_permissions
@@ -25,6 +27,14 @@ class LoginConfiguration(BaseModel):
     password: SecretStr
 
 
+class ReplayRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=8, max_length=2048)
+    method: Literal["GET", "HEAD", "OPTIONS"] = "GET"
+    query_changes: dict[str, str | None] = Field(default_factory=dict, max_length=12)
+    headers: dict[str, str] = Field(default_factory=dict, max_length=20)
+
+
 class BrowserAssessmentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope_snapshot_id: str = Field(min_length=10, max_length=80)
@@ -32,6 +42,7 @@ class BrowserAssessmentRequest(BaseModel):
     max_pages: int = Field(default=8, ge=1, le=10)
     timeout_ms: int = Field(default=15_000, ge=3_000, le=30_000)
     login: LoginConfiguration | None = None
+    replay_requests: list[ReplayRequest] = Field(default_factory=list, max_length=10)
 
 
 @router.post("/assess")
@@ -78,6 +89,7 @@ async def assess_browser_application(
             max_pages=payload.max_pages,
             timeout_ms=payload.timeout_ms,
             login=login,
+            replay_requests=[item.model_dump() for item in payload.replay_requests],
         )
     except ScopeError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from None
