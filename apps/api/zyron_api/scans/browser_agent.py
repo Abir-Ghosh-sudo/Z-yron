@@ -420,7 +420,9 @@ async def run_browser_assessment(
         "authenticated_context_confirmed": result.login_success is True,
         "form_observations": result.form_observations[:100],
         "cookies_observed": cookie_metadata[:100],
-        "cookie_security_findings": _analyze_cookie_metadata(\n            cookie_metadata, https_origin=urlsplit(target_origin).scheme == "https",\n        ),
+        "cookie_security_findings": _analyze_cookie_metadata(
+            cookie_metadata, https_origin=urlsplit(target_origin).scheme == "https",
+        ),
         "response_header_findings": _analyze_response_security_headers(result.responses),
         "replay_results": replay_results,
         "cookie_values_exposed": False,
