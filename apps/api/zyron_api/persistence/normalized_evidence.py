@@ -38,4 +38,29 @@ async def record_normalized_evidence(*, scan_id: UUID,
                  evidence.confidence, evidence.status,
                  evidence.independent_verification, provenance),
             )
-            return cursor.rowcount == 1
+            inserted = cursor.rowcount == 1
+            if inserted:
+                # Evidence insertion and its audit event share this transaction.
+                await cursor.execute(
+                    """
+                    INSERT INTO audit_events (
+                        actor_id, action, resource_type, resource_id, outcome, details
+                    ) VALUES (
+                        'system:evidence-collector', 'evidence.recorded',
+                        'scan_evidence', %s, 'completed', %s::jsonb
+                    )
+                    """,
+                    (
+                        str(scan_id),
+                        json.dumps({
+                            "evidence_hash": evidence.evidence_hash,
+                            "check_id": evidence.check_id,
+                            "outcome": evidence.outcome,
+                            "confidence": evidence.confidence,
+                            "validation_status": evidence.status,
+                            "independent_verification": evidence.independent_verification,
+                            "provenance": provenance,
+                        }, sort_keys=True, separators=(",", ":")),
+                    ),
+                )
+            return inserted
