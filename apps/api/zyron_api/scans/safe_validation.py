@@ -110,9 +110,11 @@ def validate_idor_observations(
         return _result("ZY-AC-IDOR-PAIR-001", "idor", "potential", 0.45,
                        ["non_owner_received_success_response", "resource_equivalence_unproven"],
                        evidence)
-    return _result("ZY-AC-IDOR-PAIR-001", "idor", "confirmed", 0.9,
-                   ["independent_owner_assertion", "distinct_authenticated_principals",
-                    "same_resource_fingerprint", "non_owner_received_success_response"],
+    return _result("ZY-AC-IDOR-PAIR-001", "idor", "potential", 0.69,
+                   ["distinct_authenticated_principals", "same_resource_fingerprint",
+                    "non_owner_received_success_response",
+                    "fingerprint_equality_is_not_proof_of_sensitive_data_equivalence",
+                    "independent_authorization_oracle_required"],
                    evidence)
 
 
