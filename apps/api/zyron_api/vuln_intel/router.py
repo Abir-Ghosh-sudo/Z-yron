@@ -74,6 +74,12 @@ async def query_packages(payload: list[PackageQuery], _principal: Principal = De
         persisted = await upsert_advisories(records)
         await record_feed_result(source="osv", seen=len(records), upserted=persisted)
     except Exception:
+        try:
+            await record_feed_result(
+                source="osv", seen=0, upserted=0, error_code="OSV_QUERY_FAILED",
+            )
+        except Exception:
+            pass
         raise HTTPException(503, "OSV query or persistence service is unavailable") from None
     return {"results": [{"package": item.model_dump(), "advisories": [record.model_dump(mode="json") for record in records]} for item, records in zip(payload, results, strict=True)], "records_persisted": persisted}
 @router.post("/finding-context")
