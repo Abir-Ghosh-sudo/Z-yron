@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from zyron_api.scans.browser_agent import mutate_query, validate_replay_method
+from zyron_api.scans.browser_agent import _safe_url, mutate_query, validate_replay_method
 
 
 @pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS", "get"])
@@ -39,3 +39,16 @@ def test_query_mutation_rejects_non_http_urls() -> None:
 def test_query_mutation_is_bounded() -> None:
     with pytest.raises(ValueError, match="12"):
         mutate_query("https://example.test/", {str(i): "x" for i in range(13)})
+
+
+
+def test_safe_url_redacts_sensitive_query_parameters() -> None:
+    safe = _safe_url(
+        "https://example.test/callback?state=abc&access_token=secret&code=123&view=compact"
+    )
+    assert "secret" not in safe
+    assert "123" not in safe
+    assert "access_token=%5BREDACTED%5D" in safe
+    assert "code=%5BREDACTED%5D" in safe
+    assert "view=compact" in safe
+    assert "#" not in safe
