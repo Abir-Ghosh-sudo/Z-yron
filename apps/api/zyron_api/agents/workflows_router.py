@@ -18,7 +18,7 @@ from zyron_api.orchestration.models import AgentTask, WorkflowPlan
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.workflows import (
     append_agent_message, checkpoint_workflow_progress, create_workflow_checkpoint,
-    save_workflow_checkpoint,
+    list_agent_messages, load_workflow_checkpoint, save_workflow_checkpoint,
 )
 from zyron_api.persistence.agent_tasks import (
     cancel_agent_task, create_agent_task, get_agent_task,
@@ -59,6 +59,30 @@ class AgentTaskFailure(RuntimeError):
     def __init__(self, error_code: str) -> None:
         self.error_code = error_code
         super().__init__(error_code)
+
+
+@router.get("/workflows/{workflow_id}")
+async def get_workflow(
+    workflow_id: UUID,
+    principal: Principal = Depends(require_permissions(Permission.AGENT_MANAGE)),
+) -> dict[str, object]:
+    """Return the durable workflow snapshot and its owner-scoped coordination transcript."""
+    workflow = await load_workflow_checkpoint(
+        workflow_id=workflow_id, owner_id=principal.user_id,
+    )
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    messages = await list_agent_messages(
+        workflow_id=workflow_id, owner_id=principal.user_id, limit=200,
+    )
+    return {
+        "workflow_id": str(workflow_id),
+        "scope_snapshot_id": workflow["scope_snapshot_id"],
+        "status": workflow["status"],
+        "version": workflow["version"],
+        "state": workflow["state_json"],
+        "messages": messages,
+    }
 
 
 @router.post("/workflows/execute")
