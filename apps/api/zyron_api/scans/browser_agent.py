@@ -29,6 +29,7 @@ class BrowserAssessmentResult:
     blocked_requests: list[str] = field(default_factory=list)
     login_attempted: bool = False
     login_success: bool | None = None
+    form_observations: list[dict[str, Any]] = field(default_factory=list)
 
 
 def validate_replay_method(method: str) -> str:
@@ -73,6 +74,21 @@ def _safe_header_snapshot(headers: dict[str, str]) -> dict[str, str]:
     return {
         key: value[:512] for key, value in headers.items()
         if not any(term in key.lower() for term in sensitive) and len(key) <= 128
+    }
+
+
+def _classify_form_metadata(form: dict[str, Any]) -> dict[str, Any]:
+    """Classify bounded form metadata without retaining field values."""
+    method = str(form.get("method", "get")).lower()
+    names = [str(name).lower() for name in form.get("field_names", [])[:100]]
+    csrf_markers = ("csrf", "xsrf", "authenticity", "requestverificationtoken")
+    has_csrf_field = any(any(marker in name for marker in csrf_markers) for name in names)
+    has_password = any(str(kind).lower() == "password" for kind in form.get("field_types", [])[:100])
+    return {
+        "method": method if method in {"get", "post"} else "other",
+        "has_password_field": has_password,
+        "has_csrf_field_name": has_csrf_field,
+        "review_required": method == "post" and not has_csrf_field,
     }
 
 
@@ -249,6 +265,27 @@ async def run_browser_assessment(
                 try:
                     await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
                     result.visited_pages.append(_safe_url(page.url))
+                    raw_forms = await page.locator("form").evaluate_all(
+                        """(forms) => forms.slice(0, 50).map((form) => ({
+                            action: form.action || location.href,
+                            method: (form.method || "get").toLowerCase(),
+                            field_names: Array.from(form.elements).slice(0, 100)
+                                .map((field) => field.name || field.id || ""),
+                            field_types: Array.from(form.elements).slice(0, 100)
+                                .map((field) => field.type || "")
+                        }))"""
+                    )
+                    for form in raw_forms:
+                        try:
+                            enforce_scope(form["action"], scope_snapshot)
+                        except ScopeError:
+                            continue
+                        if len(result.form_observations) < 100:
+                            result.form_observations.append({
+                                "page": _safe_url(page.url),
+                                "action": _safe_url(form["action"]),
+                                **_classify_form_metadata(form),
+                            })
                     for link in await page.locator("a[href]").evaluate_all(
                         "(nodes) => nodes.map((n) => n.href).slice(0, 100)"
                     ):
@@ -331,6 +368,8 @@ async def run_browser_assessment(
         "blocked_requests": result.blocked_requests[:100],
         "login_attempted": result.login_attempted,
         "login_success": result.login_success,
+        "authenticated_context_confirmed": result.login_success is True,
+        "form_observations": result.form_observations[:100],
         "cookies_observed": cookie_metadata[:100],
         "replay_results": replay_results,
         "cookie_values_exposed": False,
