@@ -6,6 +6,7 @@ import pytest
 from zyron_api.scans.browser_agent import (
     _safe_header_snapshot,
     _safe_url,
+    _classify_form_metadata,
     mutate_query,
     validate_replay_method,
 )
@@ -69,3 +70,29 @@ def test_safe_header_snapshot_removes_credential_and_api_key_headers() -> None:
         "Set-Cookie": "sid=hidden",
     })
     assert safe == {"content-type": "application/json"}
+
+
+
+def test_form_metadata_flags_post_without_csrf_field_name() -> None:
+    result = _classify_form_metadata({
+        "method": "post",
+        "field_names": ["email", "password"],
+        "field_types": ["email", "password"],
+    })
+    assert result == {
+        "method": "post",
+        "has_password_field": True,
+        "has_csrf_field_name": False,
+        "review_required": True,
+    }
+
+
+def test_form_metadata_recognizes_csrf_field_without_exposing_values() -> None:
+    result = _classify_form_metadata({
+        "method": "post",
+        "field_names": ["email", "csrf_token"],
+        "field_types": ["email", "hidden"],
+    })
+    assert result["has_csrf_field_name"] is True
+    assert result["review_required"] is False
+    assert "value" not in result
