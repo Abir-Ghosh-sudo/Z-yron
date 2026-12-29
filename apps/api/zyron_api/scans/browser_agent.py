@@ -68,9 +68,11 @@ def _safe_url(url: str) -> str:
 
 def _safe_header_snapshot(headers: dict[str, str]) -> dict[str, str]:
     """Remove credential-bearing headers from observable evidence."""
-    sensitive = {"authorization", "cookie", "set-cookie", "proxy-authorization"}
-    return {key: value[:512] for key, value in headers.items()
-            if key.lower() not in sensitive and len(key) <= 128}
+    sensitive = ("authorization", "cookie", "set-cookie", "token", "secret", "api-key", "apikey")
+    return {
+        key: value[:512] for key, value in headers.items()
+        if not any(term in key.lower() for term in sensitive) and len(key) <= 128
+    }
 
 
 async def replay_request(
@@ -107,7 +109,7 @@ async def replay_request(
     except ValueError:
         body_size = None
     return {
-        "url": target,
+        "url": _safe_url(target),
         "method": normalized,
         "status": response.status,
         "headers": _safe_header_snapshot(response_headers),
