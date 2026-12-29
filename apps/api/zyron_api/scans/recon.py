@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import socket
-from collections.abc import Iterable
 from urllib.parse import urlsplit
 
 from zyron_api.policy.network import validate_resolved_addresses
@@ -88,7 +87,7 @@ async def run_recon(origin: str, *, scope_snapshot: ScopeSnapshot) -> dict[str, 
         writer.close()
         await writer.wait_closed()
         port_state = "open"
-    except (OSError, asyncio.TimeoutError):
+    except (OSError, TimeoutError):
         port_state = "closed_or_filtered"
 
     technology: dict[str, object] = {
