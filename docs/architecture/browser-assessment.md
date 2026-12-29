@@ -87,3 +87,13 @@ password field exists, and whether a field name resembles a CSRF token. POST for
 without a recognizable CSRF field are marked for manual review, not reported as
 confirmed CSRF vulnerabilities. Input values, credentials, and cookie values are
 never collected or persisted.
+
+
+## Browser security posture evidence
+
+For each captured response, the browser assessment summarizes missing CSP,
+X-Content-Type-Options, and Referrer-Policy headers, plus HSTS on HTTPS origins.
+Cookie metadata is inspected for Secure (on HTTPS), HttpOnly, and SameSite
+attributes. Only cookie names and attribute flags are retained; cookie values are
+never included. Missing attributes are review signals, not automatic vulnerability
+confirmation, because cookie purpose and application context affect severity.
