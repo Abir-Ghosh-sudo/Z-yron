@@ -1,10 +1,10 @@
 from zyron_api.agents.registry import AGENT_PROFILES, get_agent_profile, list_agent_profiles
 
 
-def test_registry_contains_18_unique_agents() -> None:
+def test_registry_contains_21_unique_agents() -> None:
     ids = [profile.agent_id for profile in AGENT_PROFILES]
 
-    assert len(ids) == 18
+    assert len(ids) == 21
     assert len(ids) == len(set(ids))
 
 
