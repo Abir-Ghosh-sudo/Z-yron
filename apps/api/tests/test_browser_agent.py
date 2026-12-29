@@ -143,3 +143,14 @@ def test_response_header_analysis_is_bounded_and_marks_review() -> None:
         ],
         "review_required": True,
     }]
+
+
+
+def test_http_cookie_analysis_does_not_require_secure_attribute() -> None:
+    findings = _analyze_cookie_metadata([{
+        "name": "staging-cookie",
+        "secure": False,
+        "http_only": True,
+        "same_site": "Lax",
+    }], https_origin=False)
+    assert findings == []
