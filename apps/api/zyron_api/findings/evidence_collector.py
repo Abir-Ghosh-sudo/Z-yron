@@ -53,7 +53,12 @@ class IndependentEvidenceCollector:
     def add(self, *, category: str, target: str, title: str, source_id: str,
             check_id: str, outcome: str, confidence: float,
             evidence: Mapping[str, Any], independently_verified: bool = False) -> str:
-        if not isinstance(confidence, (int, float)) or isinstance(confidence, bool) or not math.isfinite(confidence) or not 0 <= confidence <= 1:
+        if (
+            not isinstance(confidence, (int, float))
+            or isinstance(confidence, bool)
+            or not math.isfinite(confidence)
+            or not 0 <= confidence <= 1
+        ):
             raise EvidenceValidationError("Confidence must be finite and between 0 and 1")
         if not isinstance(evidence, Mapping):
             raise EvidenceValidationError("Evidence must be an object")
@@ -89,7 +94,11 @@ class IndependentEvidenceCollector:
             by_source: dict[str, dict[str, Any]] = {}
             for item in items:
                 current = by_source.get(item["source_id"])
-                if current is None or item["confidence"] > current["confidence"]:
+                if current is None or (
+                    item["independently_verified"], item["confidence"]
+                ) > (
+                    current["independently_verified"], current["confidence"]
+                ):
                     by_source[item["source_id"]] = item
             sources = list(by_source.values())
             supporting = [item for item in sources if item["outcome"] == "supports"]
