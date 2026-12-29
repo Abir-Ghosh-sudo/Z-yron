@@ -56,3 +56,19 @@ URLs. It does not claim that a login succeeded unless an explicit
 `success_selector` becomes visible. Browser runs are bounded to ten pages and
 ten replay requests. Chromium must be installed in the worker image before this
 endpoint can execute.
+
+
+## Scan workflow integration
+
+When an immutable scope explicitly includes the `browser` or
+`authenticated_testing` category, the planner adds a
+`browser_surface_discovery` scanner task followed by the normal evidence-review
+task. The worker uses the same Chromium runtime and per-request scope guard as the
+browser API. It crawls at most ten pages, records bounded request/response metadata,
+and discovers in-scope links, resource URLs, and API-like responses. It does not
+submit forms or replay state-changing methods. Scan-workflow discovery is
+unauthenticated by default; credentialed login remains an explicit caller-supplied
+browser API action, not an implicit scan behavior.
+
+Sensitive query parameters are redacted in stored evidence URLs. The API and scan
+worker Docker image install the optional Playwright dependency and Chromium runtime.
