@@ -150,7 +150,7 @@ class OrchestrationEngine:
                         "event": "task.blocked", "task_id": task_id,
                         "error_code": "DEPENDENCY_FAILED",
                     })
-                    await self._notify(state)
+                    await notify()
                     progress = True
                     continue
                 dependencies_succeeded = all(
@@ -167,7 +167,7 @@ class OrchestrationEngine:
                     "agent_id": task.agent_id,
                     "attempt": attempts[task_id],
                 })
-                await self._notify(state)
+                await notify()
                 future = asyncio.create_task(execute(task))
                 running[future] = task_id
                 pending.remove(task_id)
@@ -197,7 +197,7 @@ class OrchestrationEngine:
                             "task_id": task_id,
                             "attempt": result.attempt,
                         })
-                        await self._notify(state)
+                        await notify()
                     else:
                         decision = decide_retry(
                             error_code=result.error_code or "AGENT_ERROR",
@@ -214,7 +214,7 @@ class OrchestrationEngine:
                                 "delay_seconds": decision.delay_seconds,
                                 "error_code": result.error_code,
                             })
-                            await self._notify(state)
+                            await notify()
                         else:
                             state.results[task_id] = result
                             state.events.append({
@@ -223,7 +223,7 @@ class OrchestrationEngine:
                                 "attempt": result.attempt,
                                 "error_code": decision.terminal_code,
                             })
-                            await self._notify(state)
+                            await notify()
                 continue
 
             if pending and not progress:
@@ -253,5 +253,5 @@ class OrchestrationEngine:
             "failed": sum(r.status == TaskStatus.FAILED for r in state.results.values()),
             "blocked": sum(r.status == TaskStatus.BLOCKED for r in state.results.values()),
         })
-        await self._notify(state)
+        await notify()
         return state
