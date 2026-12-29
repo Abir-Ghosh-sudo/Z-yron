@@ -22,6 +22,7 @@ class BrowserAssessmentResult:
 
     visited_pages: list[str] = field(default_factory=list)
     discovered_endpoints: set[str] = field(default_factory=set)
+    api_endpoints: set[str] = field(default_factory=set)
     requests: list[dict[str, Any]] = field(default_factory=list)
     responses: list[dict[str, Any]] = field(default_factory=list)
     blocked_requests: list[str] = field(default_factory=list)
@@ -87,14 +88,20 @@ async def replay_request(
         timeout=10_000,
         fail_on_status_code=False,
     )
-    body = await response.body()
+    response_headers = await response.all_headers()
+    declared_length = response_headers.get("content-length")
+    try:
+        body_size = max(0, int(declared_length)) if declared_length is not None else None
+    except ValueError:
+        body_size = None
     return {
         "url": target,
         "method": normalized,
         "status": response.status,
-        "headers": _safe_header_snapshot(await response.all_headers()),
-        "body_bytes": min(len(body), _MAX_RESPONSE_BYTES),
-        "body_truncated": len(body) > _MAX_RESPONSE_BYTES,
+        "headers": _safe_header_snapshot(response_headers),
+        "body_bytes": min(body_size, _MAX_RESPONSE_BYTES) if body_size is not None else None,
+        "body_truncated": body_size is not None and body_size > _MAX_RESPONSE_BYTES,
+        "body_captured": False,
     }
 
 
@@ -153,11 +160,21 @@ async def run_browser_assessment(
 
         await context.route("**/*", guard_route)
         page = await context.new_page()
-        page.on("response", lambda response: result.responses.append({
-            "url": response.url[:2048],
-            "status": response.status,
-            "headers": _safe_header_snapshot(response.headers),
-        }) if len(result.responses) < 250 else None)
+        def record_response(response: Any) -> None:
+            if len(result.responses) < 250:
+                headers = response.headers
+                result.responses.append({
+                    "url": response.url[:2048],
+                    "status": response.status,
+                    "headers": _safe_header_snapshot(headers),
+                })
+                path = urlsplit(response.url).path.lower()
+                content_type = headers.get("content-type", "").lower()
+                if ("json" in content_type or path.startswith(("/api/", "/graphql", "/rest/"))
+                        or "/openapi" in path or "/swagger" in path):
+                    result.api_endpoints.add(response.url[:2048])
+
+        page.on("response", record_response)
 
         try:
             if login:
@@ -251,6 +268,7 @@ async def run_browser_assessment(
     return {
         "visited_pages": result.visited_pages,
         "discovered_endpoints": sorted(result.discovered_endpoints),
+        "api_endpoints": sorted(result.api_endpoints),
         "requests": result.requests[:500],
         "responses": result.responses[:500],
         "blocked_requests": result.blocked_requests[:100],
