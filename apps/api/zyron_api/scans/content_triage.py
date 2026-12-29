@@ -26,27 +26,27 @@ _PATTERNS: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {
     ),
     "ssti": (
         ("template_engine_error_disclosure", re.compile(
-            r"(?:TemplateSyntaxError|TemplateNotFound|Jinja2? .*Error|Twig\\Error|"
-            r"freemarker\\.core\\.TemplateException|VelocityException)",
+            r"(?:TemplateSyntaxError|TemplateNotFound|Jinja2? .*Error|Twig.{0,10}Error|"
+            r"freemarker\.core\.TemplateException|VelocityException)",
             re.IGNORECASE,
         )),
     ),
     "lfi": (
         ("local_path_error_disclosure", re.compile(
             r"(?:No such file or directory|failed to open stream|"
-            r"include\\(\\).*failed|java\\.io\\.FileNotFoundException)",
+            r"include\(\).*failed|java\.io\.FileNotFoundException)",
             re.IGNORECASE,
         )),
         ("sensitive_file_shape_disclosure", re.compile(
-            r"(?m)^(?:root|daemon|www-data):[^\\n]{1,200}:/",
+            r"(?m)^(?:root|daemon|www-data):[^\n]{1,200}:/",
             re.IGNORECASE,
         )),
     ),
     "rce": (
         ("runtime_or_command_error_disclosure", re.compile(
-            r"(?:java\\.lang\\.RuntimeException|ProcessBuilder|"
-            r"child_process\\.(?:exec|spawn)|subprocess\\.(?:Popen|run)|"
-            r"system\\(\\): .*failed)",
+            r"(?:java\.lang\.RuntimeException|ProcessBuilder|"
+            r"child_process\.(?:exec|spawn)|subprocess\.(?:Popen|run)|"
+            r"system\(\): .*failed)",
             re.IGNORECASE,
         )),
     ),
