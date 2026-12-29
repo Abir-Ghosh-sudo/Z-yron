@@ -92,7 +92,9 @@ def _classify_form_metadata(form: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _analyze_cookie_metadata(cookies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _analyze_cookie_metadata(
+    cookies: list[dict[str, Any]], *, https_origin: bool = True,
+) -> list[dict[str, Any]]:
     """Report cookie attribute concerns without retaining cookie values."""
     findings: list[dict[str, Any]] = []
     for cookie in cookies[:100]:
@@ -101,7 +103,7 @@ def _analyze_cookie_metadata(cookies: list[dict[str, Any]]) -> list[dict[str, An
         http_only = bool(cookie.get("http_only"))
         same_site = str(cookie.get("same_site") or "").lower()
         issues: list[str] = []
-        if not secure:
+        if https_origin and not secure:
             issues.append("secure-attribute-absent")
         if not http_only:
             issues.append("httponly-attribute-absent")
@@ -418,7 +420,7 @@ async def run_browser_assessment(
         "authenticated_context_confirmed": result.login_success is True,
         "form_observations": result.form_observations[:100],
         "cookies_observed": cookie_metadata[:100],
-        "cookie_security_findings": _analyze_cookie_metadata(cookie_metadata),
+        "cookie_security_findings": _analyze_cookie_metadata(\n            cookie_metadata, https_origin=urlsplit(target_origin).scheme == "https",\n        ),
         "response_header_findings": _analyze_response_security_headers(result.responses),
         "replay_results": replay_results,
         "cookie_values_exposed": False,
