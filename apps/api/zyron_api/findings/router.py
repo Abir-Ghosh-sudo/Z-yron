@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.evidence import list_scan_evidence
+from zyron_api.persistence.audit import list_scan_audit_events
 from zyron_api.persistence.findings import (
     list_scan_findings,
     summarize_findings,
@@ -120,3 +121,31 @@ async def get_scan_report(
             "A reached record limit means additional records may be omitted from this response.",
         ],
     }
+
+@router.get("/scans/{scan_id}/audit")
+async def get_scan_audit_trail(
+    scan_id: UUID,
+    limit: int = Query(default=200, ge=1, le=500),
+    principal: Principal = Depends(require_permissions(Permission.FINDING_READ)),
+) -> dict[str, Any]:
+    """Expose the append-only scan evidence and finding audit history to its owner."""
+    try:
+        scan = await get_scan(scan_id=scan_id, requested_by=principal.user_id)
+        if scan is None:
+            raise HTTPException(status_code=404, detail="Scan not found")
+        events = await list_scan_audit_events(
+            scan_id=str(scan_id), requested_by=principal.user_id, limit=limit,
+        )
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Audit persistence is not configured") from None
+    return {
+        "scan_id": str(scan_id),
+        "event_count": len(events),
+        "limit": limit,
+        "events": [
+            {**event, "created_at": event["created_at"].isoformat()}
+            for event in events
+        ],
+        "append_only": True,
+    }
+
