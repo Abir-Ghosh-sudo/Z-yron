@@ -74,3 +74,16 @@ browser API action, not an implicit scan behavior.
 
 Sensitive query parameters are redacted in stored evidence URLs. The API and scan
 worker Docker image install the optional Playwright dependency and Chromium runtime.
+
+
+## Authenticated form inspection
+
+The explicit browser API login flow keeps the Playwright context ephemeral. When a
+caller supplies a post-login success selector, the API reports authentication as
+confirmed only if that selector becomes visible; otherwise the login result remains
+unknown or failed. During the bounded crawl, forms are inspected without submission.
+Evidence contains only the in-scope form action, GET/POST classification, whether a
+password field exists, and whether a field name resembles a CSRF token. POST forms
+without a recognizable CSRF field are marked for manual review, not reported as
+confirmed CSRF vulnerabilities. Input values, credentials, and cookie values are
+never collected or persisted.
