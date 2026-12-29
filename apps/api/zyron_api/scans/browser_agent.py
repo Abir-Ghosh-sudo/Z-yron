@@ -162,15 +162,17 @@ async def run_browser_assessment(
             try:
                 enforce_scope(request.url, scope_snapshot)
             except ScopeError:
-                result.blocked_requests.append(_safe_url(request.url))
+                if len(result.blocked_requests) < 100:
+                    result.blocked_requests.append(_safe_url(request.url))
                 await route.abort("blockedbyclient")
                 return
-            result.requests.append({
-                "url": _safe_url(request.url),
-                "method": request.method,
-                "resource_type": request.resource_type,
-                "headers": _safe_header_snapshot(await request.all_headers()),
-            })
+            if len(result.requests) < 500:
+                result.requests.append({
+                    "url": _safe_url(request.url),
+                    "method": request.method,
+                    "resource_type": request.resource_type,
+                    "headers": _safe_header_snapshot(await request.all_headers()),
+                })
             await route.continue_()
 
         await context.route("**/*", guard_route)
@@ -187,7 +189,8 @@ async def run_browser_assessment(
                 content_type = headers.get("content-type", "").lower()
                 if ("json" in content_type or path.startswith(("/api/", "/graphql", "/rest/"))
                         or "/openapi" in path or "/swagger" in path):
-                    result.api_endpoints.add(_safe_url(response.url))
+                    if len(result.api_endpoints) < 500:
+                        result.api_endpoints.add(_safe_url(response.url))
 
         page.on("response", record_response)
 
@@ -241,7 +244,7 @@ async def run_browser_assessment(
                             enforce_scope(resource, scope_snapshot)
                         except ScopeError:
                             continue
-                        if urlsplit(resource).path:
+                        if urlsplit(resource).path and len(result.discovered_endpoints) < 1000:
                             result.discovered_endpoints.add(_safe_url(resource))
                 except Exception as exc:  # browser errors are recorded without leaking page content
                     result.responses.append({
