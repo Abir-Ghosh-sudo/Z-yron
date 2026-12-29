@@ -89,8 +89,9 @@ async def replay_request(
     target = mutate_query(url, query_changes or {}) if query_changes else url
     enforce_scope(target, scope_snapshot)
     safe_headers = headers or {}
-    forbidden = {"authorization", "cookie", "host", "content-length", "connection"}
-    if any(key.lower() in forbidden for key in safe_headers):
+    forbidden = ("authorization", "cookie", "host", "content-length", "connection",
+                 "token", "secret", "api-key", "apikey")
+    if any(any(term in key.lower() for term in forbidden) for key in safe_headers):
         raise ValueError("Credential, routing, and transport headers cannot be overridden")
     if len(safe_headers) > 20 or any(len(k) > 128 or len(v) > 2048 for k, v in safe_headers.items()):
         raise ValueError("Request headers exceed configured limits")
