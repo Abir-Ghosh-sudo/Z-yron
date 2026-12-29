@@ -232,8 +232,11 @@ async def execute_scan(scan: dict[str, Any]) -> None:
             depends_on=task.depends_on,
             required_capabilities=(task.tool_id,),
             timeout_seconds=(
-                max(45, int(3 * 60 / snapshot.request_rate_per_minute + 15))
-                if task.kind == "scanner" and task_lookup[task.task_id].tool_id in {"safe_http_dast", "browser_surface_discovery"}
+                180 if task.kind == "scanner"
+                and task_lookup[task.task_id].tool_id == "browser_surface_discovery"
+                else max(45, int(3 * 60 / snapshot.request_rate_per_minute + 15))
+                if task.kind == "scanner"
+                and task_lookup[task.task_id].tool_id == "safe_http_dast"
                 else 45 if task.kind == "scanner" else 90
             ),
             max_attempts=1,
