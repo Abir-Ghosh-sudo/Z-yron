@@ -244,8 +244,9 @@ async def execute_workflow(
         action="agent.workflow.complete",
         resource_type="agent_workflow",
         resource_id=workflow_id,
-        outcome=workflow_status,
+        outcome="completed" if workflow_status == "completed" else "failed",
         details={
+            "workflow_status": workflow_status,
             "succeeded": succeeded_count,
             "failed": failed_count,
             "blocked": blocked_count,
