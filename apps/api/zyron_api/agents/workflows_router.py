@@ -16,7 +16,9 @@ from zyron_api.agents.permissions import UnknownAgentCapability, permissions_for
 from zyron_api.orchestration.engine import OrchestrationEngine
 from zyron_api.orchestration.models import AgentTask, WorkflowPlan
 from zyron_api.persistence.audit import record_audit_event
-from zyron_api.persistence.workflows import create_workflow_checkpoint, save_workflow_checkpoint
+from zyron_api.persistence.workflows import (
+    append_workflow_events, create_workflow_checkpoint, save_workflow_checkpoint,
+)
 from zyron_api.persistence.agent_tasks import (
     cancel_agent_task, create_agent_task, get_agent_task,
 )
@@ -266,6 +268,11 @@ async def execute_workflow(
         },
         "events": state.events[-500:],
     }
+    await append_workflow_events(
+        workflow_id=UUID(workflow_id),
+        owner_id=principal.user_id,
+        events=state.events[-500:],
+    )
     await save_workflow_checkpoint(
         workflow_id=UUID(workflow_id),
         owner_id=principal.user_id,
