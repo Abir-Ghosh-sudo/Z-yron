@@ -97,3 +97,9 @@ Cookie metadata is inspected for Secure (on HTTPS), HttpOnly, and SameSite
 attributes. Only cookie names and attribute flags are retained; cookie values are
 never included. Missing attributes are review signals, not automatic vulnerability
 confirmation, because cookie purpose and application context affect severity.
+
+
+The crawler also inspects rendered DOM metadata without executing test payloads. It
+counts inline event-handler attributes and `javascript:` URL attributes, retaining
+only counts and page URLs. These are triage signals for manual DOM-XSS review; they
+are not proof that an exploitable XSS path exists.
