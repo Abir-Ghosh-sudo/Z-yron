@@ -101,8 +101,24 @@ class IndependentEvidenceCollector:
                 ):
                     by_source[item["source_id"]] = item
             sources = list(by_source.values())
-            supporting = [item for item in sources if item["outcome"] == "supports"]
-            refuting = [item for item in sources if item["outcome"] == "refutes"]
+            # Keep one strongest observation per source *and outcome*. A source that
+            # reports both support and refutation must remain a conflict, not have one
+            # side silently discarded by confidence ordering.
+            per_outcome: dict[str, dict[str, dict[str, Any]]] = {
+                "supports": {}, "refutes": {}
+            }
+            for item in items:
+                if item["outcome"] not in per_outcome:
+                    continue
+                current = per_outcome[item["outcome"]].get(item["source_id"])
+                if current is None or (
+                    item["independently_verified"], item["confidence"]
+                ) > (
+                    current["independently_verified"], current["confidence"]
+                ):
+                    per_outcome[item["outcome"]][item["source_id"]] = item
+            supporting = list(per_outcome["supports"].values())
+            refuting = list(per_outcome["refutes"].values())
             verified_support = [item for item in supporting if item["independently_verified"]]
             verified_refutation = [item for item in refuting if item["independently_verified"]]
 
