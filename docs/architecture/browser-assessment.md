@@ -103,3 +103,27 @@ The crawler also inspects rendered DOM metadata without executing test payloads.
 counts inline event-handler attributes and `javascript:` URL attributes, retaining
 only counts and page URLs. These are triage signals for manual DOM-XSS review; they
 are not proof that an exploitable XSS path exists.
+
+
+## Conservative validation primitives
+
+`zyron_api.scans.safe_validation` provides deterministic, side-effect-free
+evaluators for observations collected by authorized adapters:
+
+- IDOR/access-control comparisons require two distinct authenticated principals,
+  an explicit ownership assertion, a successful owner baseline, and matching
+  response fingerprints before a result can be marked confirmed. A successful
+  non-owner response without resource equivalence is only potential.
+- Authentication-boundary checks distinguish anonymous denial from a confirmed
+  authenticated control session. A 2xx anonymous response is a review signal,
+  not proof that protected data was disclosed.
+- Business-logic invariant checks compare caller-supplied expected outcomes and
+  before/after state hashes. Stateful operations require explicit approval.
+- Safe-PoC evaluation requires scope revalidation, no detected side effects, and
+  repeatable observations across independent runs. Even then, a marker remains
+  potential pending independent security review.
+
+These are validation primitives, not network adapters. They do not perform IDOR,
+authentication, business-logic, XXE, SSTI, LFI, RCE, or API exploit probes. The
+planner must continue to report those techniques as unsupported until a separately
+reviewed, scope-enforcing adapter and end-to-end tests are wired into the worker.
