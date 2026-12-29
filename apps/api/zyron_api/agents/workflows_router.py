@@ -248,35 +248,48 @@ async def execute_workflow(
         outcome="allowed",
         details={"task_count": len(tasks), "scope_snapshot_id": payload.scope_snapshot_id},
     )
-    state = await OrchestrationEngine(executors).run(plan)
+    checkpoint_version = 0
+
+    def serialize_state(current_state) -> dict[str, object]:
+        return {
+            "results": {
+                key: {
+                    "agent_id": result.agent_id,
+                    "status": result.status.value,
+                    "attempt": result.attempt,
+                    "output": result.output,
+                    "error_code": result.error_code,
+                    "duration_ms": result.duration_ms,
+                }
+                for key, result in current_state.results.items()
+            },
+            "events": current_state.events[-500:],
+        }
+
+    async def persist_progress(current_state) -> None:
+        nonlocal checkpoint_version
+        newest_event = current_state.events[-1:]
+        checkpoint_version = await checkpoint_workflow_progress(
+            workflow_id=UUID(workflow_id),
+            owner_id=principal.user_id,
+            expected_version=checkpoint_version,
+            state=serialize_state(current_state),
+            events=newest_event,
+        )
+
+    state = await OrchestrationEngine(
+        executors, on_state_change=persist_progress,
+    ).run(plan)
     succeeded_count = sum(result.status.value == "succeeded" for result in state.results.values())
     failed_count = sum(result.status.value == "failed" for result in state.results.values())
     blocked_count = sum(result.status.value == "blocked" for result in state.results.values())
     workflow_status = ("completed" if failed_count == 0 and blocked_count == 0
                        else "partial" if succeeded_count else "failed")
-    checkpoint_state = {
-        "results": {
-            key: {
-                "agent_id": result.agent_id,
-                "status": result.status.value,
-                "attempt": result.attempt,
-                "output": result.output,
-                "error_code": result.error_code,
-                "duration_ms": result.duration_ms,
-            }
-            for key, result in state.results.items()
-        },
-        "events": state.events[-500:],
-    }
-    await append_workflow_events(
-        workflow_id=UUID(workflow_id),
-        owner_id=principal.user_id,
-        events=state.events[-500:],
-    )
+    checkpoint_state = serialize_state(state)
     await save_workflow_checkpoint(
         workflow_id=UUID(workflow_id),
         owner_id=principal.user_id,
-        expected_version=0,
+        expected_version=checkpoint_version,
         state=checkpoint_state,
         status=workflow_status,
     )
