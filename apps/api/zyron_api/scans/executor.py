@@ -281,6 +281,8 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                         "login_success": browser_result["login_success"],
                         "authenticated_context_confirmed": browser_result["authenticated_context_confirmed"],
                         "form_observations": browser_result["form_observations"],
+                        "cookie_security_findings": browser_result["cookie_security_findings"],
+                        "response_header_findings": browser_result["response_header_findings"],
                         "session_persisted": False,
                         "non_destructive": True,
                     },
@@ -299,6 +301,8 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                     "login_success": browser_result["login_success"],
                     "authenticated_context_confirmed": browser_result["authenticated_context_confirmed"],
                     "form_observations": browser_result["form_observations"],
+                    "cookie_security_findings": browser_result["cookie_security_findings"],
+                    "response_header_findings": browser_result["response_header_findings"],
                     "session_persisted": False,
                     "technique_ids": list(planned.technique_ids),
                 }
