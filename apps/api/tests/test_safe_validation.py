@@ -18,7 +18,7 @@ STATE_A = hashlib.sha256(b"before").hexdigest()
 STATE_B = hashlib.sha256(b"after").hexdigest()
 
 
-def test_idor_requires_two_authenticated_distinct_principals_and_owner_assertion():
+def test_idor_matching_hashes_remain_potential_without_authorization_oracle():
     result = validate_idor_observations(
         resource_key="order-123", owner_principal="user-a",
         requester_principal="user-b", owner_authenticated=True,
@@ -26,7 +26,7 @@ def test_idor_requires_two_authenticated_distinct_principals_and_owner_assertion
         owner_body_sha256=OWNER_HASH, requester_body_sha256=OWNER_HASH,
         expected_owner="user-a",
     )
-    assert result.status == "confirmed"
+    assert result.status == "potential"
     assert result.category == "idor"
     assert result.evidence["raw_response_bodies_stored"] is False
 
