@@ -241,3 +241,22 @@ async def checkpoint_workflow_progress(
                     ],
                 )
             return version
+
+async def list_agent_messages(
+    *, workflow_id: UUID, owner_id: str, limit: int = 100,
+) -> list[dict[str, Any]]:
+    """Read an ordered, bounded coordination transcript for its workflow owner."""
+    if not 1 <= limit <= 500:
+        raise ValueError("message limit must be between 1 and 500")
+    async with connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """SELECT message_id, sender_task_id, recipient_task_id,
+                          message_type, payload, created_at
+                     FROM agent_messages
+                    WHERE workflow_id=%s AND owner_id=%s
+                    ORDER BY created_at, message_id
+                    LIMIT %s""",
+                (workflow_id, owner_id, limit),
+            )
+            return [dict(row) for row in await cur.fetchall()]
