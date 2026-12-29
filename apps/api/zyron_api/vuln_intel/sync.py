@@ -44,19 +44,52 @@ async def sync_nvd(*, max_pages: int = 10) -> dict[str, int]:
         await record_feed_result(source="nvd", seen=seen, upserted=saved, error_code="NVD_SYNC_FAILED")
         raise
 async def sync_cisa_kev() -> dict[str, int]:
-    payload = await fetch_cisa_kev()
-    items = payload["vulnerabilities"]
-    records = []
-    for item in items[:20000]:
-        if not isinstance(item, dict) or not isinstance(item.get("cveID"), str):
-            continue
-        cve = item["cveID"].upper()
-        raw = json.dumps(item, sort_keys=True, separators=(",", ":"))
-        reference = f"https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext={cve}"
-        records.append(AdvisoryRecord(advisory_id=cve, source="cisa_kev", aliases=[], title=f"{cve}: {str(item.get('vulnerabilityName') or 'Known exploited vulnerability')[:450]}", summary=str(item.get("shortDescription") or "")[:12000], details=f"Known Exploited Vulnerabilities catalog entry. Vendor: {item.get('vendorProject','unknown')}; product: {item.get('product','unknown')}; required action: {item.get('requiredAction','')}", severity="high", cwes=[], affected=[{"ecosystem":"cpe","name":f"{item.get('vendorProject','unknown')}:{item.get('product','unknown')}","ranges":[],"versions":[],"fixed_versions":[]}], references=[reference], raw_digest=hashlib.sha256(raw.encode()).hexdigest()))
-    saved = await upsert_advisories(records)
-    await record_feed_result(source="cisa_kev", seen=len(items), upserted=saved)
-    return {"records_seen": len(items), "records_upserted": saved}
+    seen = 0
+    saved = 0
+    try:
+        payload = await fetch_cisa_kev()
+        items = payload["vulnerabilities"]
+        if not isinstance(items, list):
+            raise ValueError("Invalid CISA KEV vulnerability list")
+        seen = len(items)
+        records = []
+        for item in items[:20000]:
+            if not isinstance(item, dict) or not isinstance(item.get("cveID"), str):
+                continue
+            cve = item["cveID"].upper()
+            raw = json.dumps(item, sort_keys=True, separators=(",", ":"))
+            reference = f"https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext={cve}"
+            records.append(AdvisoryRecord(
+                advisory_id=cve, source="cisa_kev", aliases=[],
+                title=f"{cve}: {str(item.get('vulnerabilityName') or 'Known exploited vulnerability')[:450]}",
+                summary=str(item.get("shortDescription") or "")[:12000],
+                details=(
+                    "Known Exploited Vulnerabilities catalog entry. "
+                    f"Vendor: {item.get('vendorProject','unknown')}; "
+                    f"product: {item.get('product','unknown')}; "
+                    f"required action: {item.get('requiredAction','')}"
+                ),
+                severity="high", cwes=[],
+                affected=[{
+                    "ecosystem": "cpe",
+                    "name": f"{item.get('vendorProject','unknown')}:{item.get('product','unknown')}",
+                    "ranges": [], "versions": [], "fixed_versions": [],
+                }],
+                references=[reference],
+                raw_digest=hashlib.sha256(raw.encode()).hexdigest(),
+            ))
+        if seen > 20000:
+            raise RuntimeError("CISA_KEV_PAGE_BUDGET_EXCEEDED")
+        saved = await upsert_advisories(records)
+        await record_feed_result(source="cisa_kev", seen=seen, upserted=saved)
+        return {"records_seen": seen, "records_upserted": saved}
+    except Exception:
+        logger.exception("CISA KEV feed synchronization failed")
+        await record_feed_result(
+            source="cisa_kev", seen=seen, upserted=saved,
+            error_code="CISA_KEV_SYNC_FAILED",
+        )
+        raise
 async def run_vulnerability_intelligence_worker(*, interval_seconds: int = 21600) -> None:
     if not 300 <= interval_seconds <= 86400:
         raise ValueError("interval_seconds must be between 300 and 86400")
