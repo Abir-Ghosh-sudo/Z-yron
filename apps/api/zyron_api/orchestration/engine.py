@@ -145,9 +145,17 @@ class OrchestrationEngine:
                     break
 
             if running:
-                done, _ = await asyncio.wait(
-                    running, timeout=0.25, return_when=asyncio.FIRST_COMPLETED
-                )
+                try:
+                    done, _ = await asyncio.wait(
+                        running, timeout=0.25, return_when=asyncio.FIRST_COMPLETED
+                    )
+                except asyncio.CancelledError:
+                    # A caller shutdown/cancellation must not orphan live agent tasks.
+                    for active in running:
+                        active.cancel()
+                    await asyncio.gather(*running, return_exceptions=True)
+                    running.clear()
+                    raise
                 for future in done:
                     task_id = running.pop(future)
                     result = await future
