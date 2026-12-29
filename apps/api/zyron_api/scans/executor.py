@@ -23,6 +23,7 @@ from zyron_api.policy.network import validate_resolved_addresses
 from zyron_api.policy.scope import ScopeError, enforce_scope
 from zyron_api.scans import http_assessment
 from zyron_api.scans.safe_http_dast import assess_safe_http_dast
+from zyron_api.scans.browser_agent import run_browser_assessment
 from zyron_api.scans.planner import build_scan_plan
 from zyron_api.scans.evidence import normalize_evidence, calculate_confidence
 from zyron_api.scans.remediation import remediation_for, remediation_with_rag
@@ -232,7 +233,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
             required_capabilities=(task.tool_id,),
             timeout_seconds=(
                 max(45, int(3 * 60 / snapshot.request_rate_per_minute + 15))
-                if task.kind == "scanner" and task_lookup[task.task_id].tool_id == "safe_http_dast"
+                if task.kind == "scanner" and task_lookup[task.task_id].tool_id in {"safe_http_dast", "browser_surface_discovery"}
                 else 45 if task.kind == "scanner" else 90
             ),
             max_attempts=1,
@@ -242,7 +243,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
     async def scanner_executor(task: AgentTask, _results: dict[str, Any], _scope_id: str) -> dict[str, Any]:
         nonlocal last_scan_at
         planned = task_lookup[task.task_id]
-        if planned.tool_id not in {"passive_http_metadata", "safe_http_dast"}:
+        if planned.tool_id not in {"passive_http_metadata", "safe_http_dast", "browser_surface_discovery"}:
             raise RuntimeError("SCANNER_ADAPTER_NOT_REGISTERED")
         enforce_scope(planned.target_origin, snapshot)
         loop = asyncio.get_running_loop()
@@ -252,6 +253,46 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         last_scan_at = loop.time()
 
         try:
+            if planned.tool_id == "browser_surface_discovery":
+                browser_result = await run_browser_assessment(
+                    planned.target_origin,
+                    scope_snapshot=snapshot,
+                    max_pages=10,
+                    timeout_ms=15_000,
+                )
+                await record_scan_evidence(
+                    scan_id=scan_id,
+                    target_origin=planned.target_origin,
+                    check_id="ZY-BROWSER-SURFACE-001",
+                    outcome="observed",
+                    details={
+                        "scope_snapshot_id": snapshot.snapshot_id,
+                        "scanner": planned.tool_id,
+                        "visited_pages": browser_result["visited_pages"],
+                        "discovered_endpoints": browser_result["discovered_endpoints"],
+                        "api_endpoints": browser_result["api_endpoints"],
+                        "request_count": len(browser_result["requests"]),
+                        "response_count": len(browser_result["responses"]),
+                        "blocked_request_count": len(browser_result["blocked_requests"]),
+                        "login_attempted": False,
+                        "session_persisted": False,
+                        "non_destructive": True,
+                    },
+                )
+                return {
+                    "target_origin": planned.target_origin,
+                    "scanner": planned.tool_id,
+                    "issues": [],
+                    "visited_pages": browser_result["visited_pages"],
+                    "discovered_endpoints": browser_result["discovered_endpoints"],
+                    "api_endpoints": browser_result["api_endpoints"],
+                    "request_count": len(browser_result["requests"]),
+                    "response_count": len(browser_result["responses"]),
+                    "blocked_request_count": len(browser_result["blocked_requests"]),
+                    "login_attempted": False,
+                    "session_persisted": False,
+                    "technique_ids": list(planned.technique_ids),
+                }
             if planned.tool_id == "safe_http_dast":
                 dast_result = await assess_safe_http_dast(
                     planned.target_origin, scope_snapshot=snapshot,
@@ -370,15 +411,15 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 "independent_verification": "not_available",
             }
         except (OSError, TimeoutError, ValueError, asyncio.LimitOverrunError) as exc:
-            dast_mode = planned.tool_id == "safe_http_dast"
+            dast_mode = planned.tool_id in {"safe_http_dast", "browser_surface_discovery"}
             await record_scan_evidence(
                 scan_id=scan_id, target_origin=planned.target_origin,
-                check_id="ZY-SAFE-HTTP-DAST-001" if dast_mode else CHECK_ID,
+                check_id="ZY-BROWSER-SURFACE-001" if planned.tool_id == "browser_surface_discovery" else "ZY-SAFE-HTTP-DAST-001" if dast_mode else CHECK_ID,
                 outcome="error",
                 details={"error_code": type(exc).__name__},
             )
             raise RuntimeError(
-                "SAFE_HTTP_DAST_FAILED" if dast_mode else "PASSIVE_HTTP_CHECK_FAILED"
+                "BROWSER_SURFACE_DISCOVERY_FAILED" if planned.tool_id == "browser_surface_discovery" else "SAFE_HTTP_DAST_FAILED" if dast_mode else "PASSIVE_HTTP_CHECK_FAILED"
             ) from None
 
     async def reviewer_executor(task: AgentTask, results: dict[str, Any], _scope_id: str) -> dict[str, Any]:
@@ -455,6 +496,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
     engine = OrchestrationEngine({
         "scanner:passive_http_metadata": scanner_executor,
         "scanner:safe_http_dast": scanner_executor,
+        "scanner:browser_surface_discovery": scanner_executor,
         "agent:local_evidence_review": reviewer_executor,
     })
     workflow = WorkflowPlan(
