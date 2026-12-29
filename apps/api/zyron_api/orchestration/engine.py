@@ -64,7 +64,7 @@ class OrchestrationEngine:
 
         async def notify() -> None:
             try:
-                await notify()
+                await self._notify(state)
             except BaseException:
                 active = tuple(running)
                 for future in active:
