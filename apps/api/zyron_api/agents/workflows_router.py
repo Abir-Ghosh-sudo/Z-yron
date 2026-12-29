@@ -17,7 +17,7 @@ from zyron_api.orchestration.engine import OrchestrationEngine
 from zyron_api.orchestration.models import AgentTask, WorkflowPlan
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.workflows import (
-    append_workflow_events, create_workflow_checkpoint, save_workflow_checkpoint,
+    checkpoint_workflow_progress, create_workflow_checkpoint, save_workflow_checkpoint,
 )
 from zyron_api.persistence.agent_tasks import (
     cancel_agent_task, create_agent_task, get_agent_task,
