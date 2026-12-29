@@ -90,6 +90,7 @@ async def record_pipeline_finding(
     *, scan_id: UUID, agent_id: str, category: str, severity: str,
     confidence: float, status: str, title: str, target: str,
     evidence: dict[str, Any], remediation: str,
+    evidence_outcome: str = "supports",
 ) -> bool:
     """Persist one source observation and recompute the scan-wide finding atomically."""
     import math
@@ -97,6 +98,8 @@ async def record_pipeline_finding(
 
     if status != "potential":
         raise ValueError("Pipeline findings must remain potential until independent verification")
+    if evidence_outcome not in {"supports", "refutes", "inconclusive"}:
+        raise ValueError("Unsupported evidence outcome")
     if severity not in {"info", "low", "medium", "high", "critical"}:
         raise ValueError("Unsupported finding severity")
     if (
@@ -131,7 +134,7 @@ async def record_pipeline_finding(
                     scan_id, finding_key, evidence_hash, category, target, title,
                     source_id, check_id, outcome, confidence,
                     independently_verified, evidence
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'supports', %s, %s, %s::jsonb)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
                 ON CONFLICT (scan_id, evidence_hash) DO NOTHING
                 RETURNING observation_id
                 """,
@@ -141,7 +144,7 @@ async def record_pipeline_finding(
                             "finding": finding_key,
                             "source": agent_id[:80],
                             "check": check_id,
-                            "outcome": "supports",
+                            "outcome": evidence_outcome,
                             "evidence": evidence,
                         },
                         sort_keys=True,
@@ -151,7 +154,7 @@ async def record_pipeline_finding(
                     ).encode()
                 ).hexdigest(),
                  category[:100], target[:2048], title[:500], agent_id[:80],
-                 check_id, confidence, independently_verified, encoded),
+                 check_id, evidence_outcome, confidence, independently_verified, encoded),
             )
             inserted = cursor.fetchone() is not None
             await cursor.execute(
@@ -217,7 +220,7 @@ async def record_pipeline_finding(
                     """,
                     (agent_id[:200], str(scan_id), json.dumps({
                         "finding_key": finding_key, "check_id": check_id,
-                        "outcome": "supports", "confidence": confidence,
+                        "outcome": evidence_outcome, "confidence": confidence,
                         "independently_verified": independently_verified,
                     }, separators=(",", ":"))),
                 )
