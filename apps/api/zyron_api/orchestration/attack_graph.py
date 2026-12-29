@@ -8,8 +8,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 
 _ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _ALLOWED_RELATIONS = frozenset({
