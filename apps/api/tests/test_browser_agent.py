@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import pytest
 
-from zyron_api.scans.browser_agent import _safe_url, mutate_query, validate_replay_method
+from zyron_api.scans.browser_agent import (
+    _safe_header_snapshot,
+    _safe_url,
+    mutate_query,
+    validate_replay_method,
+)
 
 
 @pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS", "get"])
@@ -52,3 +57,15 @@ def test_safe_url_redacts_sensitive_query_parameters() -> None:
     assert "code=%5BREDACTED%5D" in safe
     assert "view=compact" in safe
     assert "#" not in safe
+
+
+
+def test_safe_header_snapshot_removes_credential_and_api_key_headers() -> None:
+    safe = _safe_header_snapshot({
+        "content-type": "application/json",
+        "Authorization": "Bearer hidden",
+        "X-API-Key": "hidden",
+        "X-Session-Token": "hidden",
+        "Set-Cookie": "sid=hidden",
+    })
+    assert safe == {"content-type": "application/json"}
