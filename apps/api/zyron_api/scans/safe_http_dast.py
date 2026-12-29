@@ -32,7 +32,7 @@ async def _request_headers(
     origin: str, *, method: str, path: str, extra_headers: tuple[tuple[str, str], ...] = (),
 ) -> tuple[int, dict[str, str], str]:
     """Send a single bounded HTTP request and return headers only."""
-    if method not in {"GET", "OPTIONS"} or path not in {"/", *API_SCHEMA_PATHS}:
+    if method not in {"GET", "OPTIONS"} or path not in {"/", *API_SCHEMA_PATHS, "/robots.txt", "/sitemap.xml", "/.well-known/security.txt"}:
         raise ValueError("Unsupported safe assessment request")
     parsed = urlsplit(origin)
     hostname = parsed.hostname
