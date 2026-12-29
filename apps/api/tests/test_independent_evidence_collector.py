@@ -45,7 +45,9 @@ def test_conflicting_verified_evidence_remains_potential():
 def test_verified_refutation_without_support_is_false_positive():
     collector = IndependentEvidenceCollector()
     add(collector, "validator-b", outcome="refutes", confidence=0.95, verified=True)
-    assert collector.findings()[0]["status"] == "false_positive"
+    result = collector.findings()[0]
+    assert result["status"] == "false_positive"
+    assert result["confidence"] == 0.95
 
 
 def test_rejects_non_finite_confidence_and_unsupported_outcome():
