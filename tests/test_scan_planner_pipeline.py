@@ -72,6 +72,34 @@ def test_combined_passive_and_dast_modes_have_unique_task_ids():
     } == {"passive_http_metadata", "safe_http_dast"}
 
 
+def test_browser_scope_plans_playwright_surface_discovery_and_review():
+    plan = build_scan_plan(scope(("browser",)))
+    scanner = next(
+        task for task in plan.tasks
+        if task.kind == "scanner" and task.status == "planned"
+    )
+    reviewer = next(
+        task for task in plan.tasks
+        if task.kind == "agent" and task.status == "planned"
+    )
+    assert scanner.tool_id == "browser_surface_discovery"
+    assert scanner.technique_ids == ()
+    assert scanner.depends_on == ()
+    assert reviewer.depends_on == (scanner.task_id,)
+    assert not any(
+        task.status == "unsupported" and "browser" in task.tool_id
+        for task in plan.tasks
+    )
+
+
+def test_authenticated_testing_scope_plans_browser_surface_discovery():
+    plan = build_scan_plan(scope(("authenticated_testing",)))
+    assert any(
+        task.tool_id == "browser_surface_discovery" and task.status == "planned"
+        for task in plan.tasks
+    )
+
+
 def test_unimplemented_mode_is_reported_not_silently_scanned():
     plan = build_scan_plan(scope(("sast",)))
     assert not any(task.status == "planned" for task in plan.tasks)
