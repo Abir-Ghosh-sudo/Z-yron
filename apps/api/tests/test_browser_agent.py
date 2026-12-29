@@ -7,6 +7,8 @@ from zyron_api.scans.browser_agent import (
     _safe_header_snapshot,
     _safe_url,
     _classify_form_metadata,
+    _analyze_cookie_metadata,
+    _analyze_response_security_headers,
     mutate_query,
     validate_replay_method,
 )
@@ -96,3 +98,48 @@ def test_form_metadata_recognizes_csrf_field_without_exposing_values() -> None:
     assert result["has_csrf_field_name"] is True
     assert result["review_required"] is False
     assert "value" not in result
+
+
+
+def test_cookie_security_analysis_never_exposes_cookie_values() -> None:
+    findings = _analyze_cookie_metadata([{
+        "name": "sessionid",
+        "value": "must-not-appear",
+        "secure": False,
+        "http_only": False,
+        "same_site": "",
+    }])
+    assert findings == [{
+        "cookie_name": "sessionid",
+        "issues": [
+            "httponly-attribute-absent",
+            "samesite-attribute-absent",
+            "secure-attribute-absent",
+        ],
+        "review_required": True,
+    }]
+    assert "must-not-appear" not in str(findings)
+
+
+def test_cookie_samesite_none_requires_secure() -> None:
+    findings = _analyze_cookie_metadata([{
+        "name": "cross-site",
+        "secure": False,
+        "http_only": True,
+        "same_site": "None",
+    }])
+    assert findings[0]["issues"] == ["samesite-none-without-secure", "secure-attribute-absent"]
+
+
+def test_response_header_analysis_is_bounded_and_marks_review() -> None:
+    findings = _analyze_response_security_headers([{
+        "url": "https://staging.example.test/account",
+        "headers": {"x-content-type-options": "nosniff"},
+    }])
+    assert findings == [{
+        "url": "https://staging.example.test/account",
+        "missing_headers": [
+            "content-security-policy", "referrer-policy", "strict-transport-security",
+        ],
+        "review_required": True,
+    }]
