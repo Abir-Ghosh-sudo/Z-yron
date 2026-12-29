@@ -66,6 +66,11 @@ async def assess_browser_application(
             status_code=403,
             detail="Browser assessment is not authorized by this immutable scope",
         )
+    if payload.login is not None and "staging" not in snapshot.allowed_test_categories:
+        raise HTTPException(
+            status_code=403,
+            detail="Credentialed browser testing requires an explicitly authorized staging scope",
+        )
     try:
         enforce_scope(payload.target_origin, snapshot)
     except ScopeError as exc:
