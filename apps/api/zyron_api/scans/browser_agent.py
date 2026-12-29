@@ -5,7 +5,6 @@ and every browser request is checked against the immutable authorization snapsho
 """
 from __future__ import annotations
 
-import asyncio
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
@@ -168,9 +167,17 @@ async def run_browser_assessment(
                 await page.locator(login["password_selector"]).fill(login["password"])
                 await page.locator(login["submit_selector"]).click()
                 await page.wait_for_load_state("domcontentloaded", timeout=timeout_ms)
-                result.login_success = page.url != target_origin or await page.locator(
-                    login.get("success_selector", "body")
-                ).count() > 0
+                if login.get("success_selector"):
+                    try:
+                        await page.locator(login["success_selector"]).wait_for(
+                            state="visible", timeout=min(timeout_ms, 5_000)
+                        )
+                        result.login_success = True
+                    except Exception:
+                        result.login_success = False
+                else:
+                    # Without an explicit post-login marker, do not claim authentication succeeded.
+                    result.login_success = None
                 # Credentials are not copied into result, logs, traces, or storage state.
             while queue and len(seen) < max_pages:
                 url = queue.popleft()
