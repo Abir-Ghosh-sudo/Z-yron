@@ -181,3 +181,50 @@ async def append_workflow_events(
                 ],
             )
     return len(normalized)
+
+async def checkpoint_workflow_progress(
+    *,
+    workflow_id: UUID,
+    owner_id: str,
+    expected_version: int,
+    state: dict[str, Any],
+    events: list[dict[str, Any]],
+) -> int:
+    """Atomically persist a workflow snapshot and its newest lifecycle events."""
+    if not 0 <= len(events) <= 20:
+        raise ValueError("workflow progress batch must contain at most 20 events")
+    normalized: list[tuple[str, str]] = []
+    for event in events:
+        if not isinstance(event, dict):
+            raise ValueError("workflow events must be objects")
+        event_type = event.get("event")
+        if not isinstance(event_type, str) or not 1 <= len(event_type) <= 80:
+            raise ValueError("workflow event type is invalid")
+        payload = {key: value for key, value in event.items() if key != "event"}
+        normalized.append((event_type, _json_object(payload, limit=16_384)))
+
+    async with connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """UPDATE agent_workflows
+                      SET state_json=%s::jsonb, version=version+1, updated_at=NOW()
+                    WHERE workflow_id=%s AND owner_id=%s AND version=%s
+                      AND status IN ('pending','running')
+                    RETURNING version""",
+                (_json_object(state), workflow_id, owner_id, expected_version),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                raise RuntimeError("WORKFLOW_CHECKPOINT_CONFLICT_OR_NOT_FOUND")
+            version = int(row["version"])
+            if normalized:
+                await cur.executemany(
+                    """INSERT INTO agent_workflow_events
+                       (workflow_id, owner_id, event_type, payload)
+                       VALUES (%s,%s,%s,%s::jsonb)""",
+                    [
+                        (workflow_id, owner_id, event_type, payload)
+                        for event_type, payload in normalized
+                    ],
+                )
+            return version
