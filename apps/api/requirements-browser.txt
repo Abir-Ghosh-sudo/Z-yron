@@ -1,0 +1,2 @@
+# Optional browser assessment runtime. Install separately from the API base.
+playwright>=1.48,<2
