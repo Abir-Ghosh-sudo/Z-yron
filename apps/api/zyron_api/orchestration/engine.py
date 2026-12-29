@@ -62,6 +62,18 @@ class OrchestrationEngine:
         running: dict[asyncio.Task[TaskResult], str] = {}
         retry_at: dict[str, float] = {}
 
+        async def notify() -> None:
+            try:
+                await notify()
+            except BaseException:
+                active = tuple(running)
+                for future in active:
+                    future.cancel()
+                if active:
+                    await asyncio.gather(*active, return_exceptions=True)
+                running.clear()
+                raise
+
         async def execute(task: AgentTask) -> TaskResult:
             executor = self._executors.get(task.agent_id)
             if executor is None:
