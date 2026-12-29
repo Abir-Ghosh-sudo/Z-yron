@@ -84,7 +84,7 @@ def test_engine_blocks_dependents_after_failed_prerequisite() -> None:
             "agent-b": should_not_run,
         }).run(_plan((
             AgentTask("a", "agent-a", "first", max_attempts=1),
-            AgentTask("b", "agent-b", "second", depends_on=("a",,), max_attempts=1),
+            AgentTask("b", "agent-b", "second", depends_on=("a",), max_attempts=1),
         )))
         assert state.results["a"].status == TaskStatus.FAILED
         assert state.results["a"].error_code == "AGENT_ERROR"
