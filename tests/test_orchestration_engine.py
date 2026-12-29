@@ -127,3 +127,59 @@ async def test_retrying_parent_does_not_stall_dependent_task():
     assert state.results["parent"].status == TaskStatus.SUCCEEDED
     assert state.results["child"].status == TaskStatus.SUCCEEDED
     assert completed == [TaskStatus.SUCCEEDED]
+
+@pytest.mark.asyncio
+async def test_engine_persists_state_after_each_task_transition():
+    checkpoints = []
+
+    async def executor(task, results, scope_id):
+        return {"task": task.task_id}
+
+    async def observer(state):
+        checkpoints.append({
+            "events": [event["event"] for event in state.events],
+            "results": {
+                key: value.status.value for key, value in state.results.items()
+            },
+        })
+
+    state = await OrchestrationEngine(
+        {"worker": executor}, on_state_change=observer,
+    ).run(plan([
+        AgentTask("a", "worker", "first"),
+        AgentTask("b", "worker", "second", depends_on=("a",)),
+    ]))
+
+    assert state.results["a"].status == TaskStatus.SUCCEEDED
+    assert state.results["b"].status == TaskStatus.SUCCEEDED
+    assert any("task.started" in item["events"] for item in checkpoints)
+    assert any(
+        item["results"].get("a") == "succeeded"
+        and "task.succeeded" in item["events"]
+        for item in checkpoints
+    )
+    assert any(
+        item["results"].get("b") == "succeeded"
+        and "workflow.completed" in item["events"]
+        for item in checkpoints
+    )
+
+
+@pytest.mark.asyncio
+async def test_engine_observer_failure_stops_workflow():
+    calls = []
+
+    async def executor(task, results, scope_id):
+        calls.append(task.task_id)
+        return {"ok": True}
+
+    async def failing_observer(state):
+        if any(event["event"] == "task.started" for event in state.events):
+            raise RuntimeError("checkpoint unavailable")
+
+    with pytest.raises(RuntimeError, match="checkpoint unavailable"):
+        await OrchestrationEngine(
+            {"worker": executor}, on_state_change=failing_observer,
+        ).run(plan([AgentTask("a", "worker", "first")]))
+
+    assert calls == []
