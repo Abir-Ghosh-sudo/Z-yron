@@ -183,3 +183,31 @@ async def test_engine_observer_failure_stops_workflow():
         ).run(plan([AgentTask("a", "worker", "first")]))
 
     assert calls == []
+
+@pytest.mark.asyncio
+async def test_checkpoint_failure_cancels_other_running_agents():
+    slow_cancelled = asyncio.Event()
+
+    async def executor(task, results, scope_id):
+        if task.task_id == "a-fast":
+            await asyncio.sleep(0.01)
+            return {"ok": True}
+        try:
+            await asyncio.sleep(5)
+            return {"ok": True}
+        finally:
+            slow_cancelled.set()
+
+    async def observer(state):
+        if any(event["event"] == "task.succeeded" for event in state.events):
+            raise RuntimeError("durable store unavailable")
+
+    with pytest.raises(RuntimeError, match="durable store unavailable"):
+        await OrchestrationEngine(
+            {"worker": executor}, on_state_change=observer,
+        ).run(plan([
+            AgentTask("a-fast", "worker", "fast"),
+            AgentTask("b-slow", "worker", "slow"),
+        ], concurrency=2))
+
+    assert slow_cancelled.is_set()
