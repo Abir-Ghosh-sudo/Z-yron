@@ -122,17 +122,26 @@ class IndependentEvidenceCollector:
             verified_support = [item for item in supporting if item["independently_verified"]]
             verified_refutation = [item for item in refuting if item["independently_verified"]]
 
-            # Independent source confidence uses noisy-OR, but unverified evidence
-            # is capped below the confirmation threshold.
-            confidence = 1.0 - math.prod(1.0 - item["confidence"] for item in supporting)
-            if not verified_support:
-                confidence = min(confidence, 0.69)
-            if verified_support and not verified_refutation:
-                status = "confirmed" if confidence >= 0.8 else "potential"
-            elif verified_refutation and not supporting:
+            # Confidence follows the adjudicated direction. Refutation-only
+            # evidence must not be reported with zero confidence merely because
+            # there are no supporting observations.
+            support_confidence = 1.0 - math.prod(
+                1.0 - item["confidence"] for item in supporting
+            )
+            refutation_confidence = 1.0 - math.prod(
+                1.0 - item["confidence"] for item in refuting
+            )
+            if verified_refutation and not supporting:
+                confidence = refutation_confidence
                 status = "false_positive"
             else:
-                status = "potential"
+                confidence = support_confidence
+                if not verified_support:
+                    confidence = min(confidence, 0.69)
+                if verified_support and not verified_refutation:
+                    status = "confirmed" if confidence >= 0.8 else "potential"
+                else:
+                    status = "potential"
 
             exemplar = items[0]
             output.append({
