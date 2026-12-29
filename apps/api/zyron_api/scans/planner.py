@@ -78,6 +78,14 @@ SCANNER_CAPABILITIES: tuple[ScannerCapability, ...] = (
         techniques=frozenset({23, 40}),
         safe_by_default=True,
     ),
+    ScannerCapability(
+        scanner_id="browser_surface_discovery",
+        display_name="Scope-enforced Playwright browser and API surface discovery",
+        modes=frozenset({"browser", "authenticated_testing"}),
+        techniques=frozenset(),
+        safe_by_default=True,
+        requires_staging=True,
+    ),
 )
 
 
