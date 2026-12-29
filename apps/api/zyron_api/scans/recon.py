@@ -46,7 +46,7 @@ async def _ptr(address: str) -> str | None:
             timeout=2.0,
         )
         return result[0][:253]
-    except (OSError, asyncio.TimeoutError):
+    except (OSError, TimeoutError):
         return None
 
 
