@@ -17,6 +17,7 @@ from zyron_api.orchestration.models import (
 from zyron_api.orchestration.recovery import decide_retry
 
 AgentExecutor = Callable[[AgentTask, Mapping[str, TaskResult], str], Awaitable[dict[str, Any]]]
+StateObserver = Callable[[WorkflowState], Awaitable[None]]
 
 
 class OrchestrationError(RuntimeError):
@@ -39,8 +40,18 @@ def _bounded_output(value: dict[str, Any]) -> dict[str, Any]:
 class OrchestrationEngine:
     """Run a validated DAG with bounded concurrency, deadlines and retry recovery."""
 
-    def __init__(self, executors: Mapping[str, AgentExecutor]) -> None:
+    def __init__(
+        self,
+        executors: Mapping[str, AgentExecutor],
+        *,
+        on_state_change: StateObserver | None = None,
+    ) -> None:
         self._executors = dict(executors)
+        self._on_state_change = on_state_change
+
+    async def _notify(self, state: WorkflowState) -> None:
+        if self._on_state_change is not None:
+            await self._on_state_change(state)
 
     async def run(self, plan: WorkflowPlan) -> WorkflowState:
         state = WorkflowState(plan.workflow_id, plan.scope_snapshot_id)
@@ -102,6 +113,8 @@ class OrchestrationEngine:
                     state.results[task_id] = TaskResult(
                         task_id, task.agent_id, TaskStatus.CANCELLED, attempts[task_id]
                     )
+                    state.events.append({"event": "task.cancelled", "task_id": task_id})
+                await self._notify(state)
                 break
 
             progress = False
@@ -121,6 +134,11 @@ class OrchestrationEngine:
                         attempts[task_id], error_code="DEPENDENCY_FAILED",
                     )
                     pending.remove(task_id)
+                    state.events.append({
+                        "event": "task.blocked", "task_id": task_id,
+                        "error_code": "DEPENDENCY_FAILED",
+                    })
+                    await self._notify(state)
                     progress = True
                     continue
                 dependencies_succeeded = all(
@@ -137,6 +155,7 @@ class OrchestrationEngine:
                     "agent_id": task.agent_id,
                     "attempt": attempts[task_id],
                 })
+                await self._notify(state)
                 future = asyncio.create_task(execute(task))
                 running[future] = task_id
                 pending.remove(task_id)
@@ -166,6 +185,7 @@ class OrchestrationEngine:
                             "task_id": task_id,
                             "attempt": result.attempt,
                         })
+                        await self._notify(state)
                     else:
                         decision = decide_retry(
                             error_code=result.error_code or "AGENT_ERROR",
@@ -182,6 +202,7 @@ class OrchestrationEngine:
                                 "delay_seconds": decision.delay_seconds,
                                 "error_code": result.error_code,
                             })
+                            await self._notify(state)
                         else:
                             state.results[task_id] = result
                             state.events.append({
@@ -190,6 +211,7 @@ class OrchestrationEngine:
                                 "attempt": result.attempt,
                                 "error_code": decision.terminal_code,
                             })
+                            await self._notify(state)
                 continue
 
             if pending and not progress:
@@ -219,4 +241,5 @@ class OrchestrationEngine:
             "failed": sum(r.status == TaskStatus.FAILED for r in state.results.values()),
             "blocked": sum(r.status == TaskStatus.BLOCKED for r in state.results.values()),
         })
+        await self._notify(state)
         return state
