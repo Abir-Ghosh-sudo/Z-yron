@@ -65,3 +65,17 @@ def test_rejects_non_finite_confidence_and_unsupported_outcome():
         pass
     else:
         raise AssertionError("Unsupported outcomes must be rejected")
+
+def test_same_source_verified_support_and_refutation_remain_conflicted():
+    collector = IndependentEvidenceCollector()
+    add(collector, "validator", outcome="supports", confidence=0.95, verified=True)
+    collector.add(
+        category="Injection", target="https://example.test/search",
+        title="SQL injection", source_id="validator", check_id="sqli-recheck",
+        outcome="refutes", confidence=0.9, evidence={"signal": "no differential"},
+        independently_verified=True,
+    )
+    result = collector.findings()[0]
+    assert result["status"] == "potential"
+    assert result["supporting_source_count"] == 1
+    assert result["refuting_source_count"] == 1
