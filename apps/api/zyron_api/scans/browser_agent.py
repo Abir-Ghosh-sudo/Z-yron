@@ -273,6 +273,21 @@ async def run_browser_assessment(
                     })
             for item in (replay_requests or [])[:10]:
                 try:
+                    async with browser_request_lock:
+                        if browser_request_count >= max_browser_requests:
+                            replay_results.append({
+                                "url": _safe_url(str(item.get("url", ""))),
+                                "error": "RequestBudgetExceeded",
+                            })
+                            continue
+                        loop = asyncio.get_running_loop()
+                        if last_browser_request_at is not None:
+                            elapsed = loop.time() - last_browser_request_at
+                            await asyncio.sleep(
+                                max(0.0, 60 / scope_snapshot.request_rate_per_minute - elapsed)
+                            )
+                        last_browser_request_at = loop.time()
+                        browser_request_count += 1
                     replay_results.append(await replay_request(
                         context,
                         url=item["url"],
