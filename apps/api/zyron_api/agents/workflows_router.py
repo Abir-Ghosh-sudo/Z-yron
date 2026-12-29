@@ -127,14 +127,48 @@ async def execute_workflow(
         ],
         "max_concurrency": payload.max_concurrency,
     }
+    approval_pending = any(not item.approval_confirmed for item in payload.tasks)
     await create_workflow_checkpoint(
         workflow_id=UUID(workflow_id),
         owner_id=principal.user_id,
         scope_snapshot_id=payload.scope_snapshot_id,
         plan=checkpoint_plan,
-        state={"results": {}, "events": []},
-        status="running" if all(item.approval_confirmed for item in payload.tasks) else "waiting_approval",
+        state={
+            "results": {},
+            "events": [{
+                "event": "workflow.waiting_approval" if approval_pending else "workflow.started",
+                "task_ids": [item.task_id for item in payload.tasks if not item.approval_confirmed],
+            }],
+        },
+        status="waiting_approval" if approval_pending else "running",
     )
+    if approval_pending:
+        await record_audit_event(
+            actor_id=principal.user_id,
+            action="agent.workflow.waiting_approval",
+            resource_type="agent_workflow",
+            resource_id=workflow_id,
+            outcome="allowed",
+            details={
+                "task_count": len(tasks),
+                "pending_task_ids": [
+                    item.task_id for item in payload.tasks if not item.approval_confirmed
+                ],
+                "scope_snapshot_id": payload.scope_snapshot_id,
+            },
+        )
+        return {
+            "workflow_id": workflow_id,
+            "scope_snapshot_id": payload.scope_snapshot_id,
+            "status": "waiting_approval",
+            "results": {},
+            "events": [{
+                "event": "workflow.waiting_approval",
+                "task_ids": [
+                    item.task_id for item in payload.tasks if not item.approval_confirmed
+                ],
+            }],
+        }
 
     async def live_agent_executor(task: AgentTask, results, scope_id: str) -> dict[str, object]:
         connection_id = UUID(task.agent_id)
