@@ -109,8 +109,18 @@ async def record_pipeline_finding(
         or not 0 <= confidence <= 1
     ):
         raise ValueError("Finding confidence must be finite and between 0 and 1")
-    if not all(isinstance(value, str) and value.strip() for value in (agent_id, category, title, target, remediation)):
+    if not all(
+        isinstance(value, str) and value.strip()
+        for value in (agent_id, category, title, target, remediation)
+    ):
         raise ValueError("Finding identity and remediation are required")
+    if (
+        len(agent_id) > 80 or len(category) > 100 or len(title) > 500
+        or len(target) > 2048 or len(remediation) > 4000
+    ):
+        raise ValueError("Finding fields exceed their persistence limits")
+    if not isinstance(evidence, dict):
+        raise ValueError("Finding evidence must be a JSON object")
     encoded = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
     if len(encoded.encode()) > 64_000:
         raise ValueError("Finding evidence exceeds 64 KB")
