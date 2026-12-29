@@ -100,6 +100,8 @@ def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
         for capability in SCANNER_CAPABILITIES:
             if not capability.safe_by_default or not (capability.modes & modes):
                 continue
+            if capability.requires_staging and "staging" not in modes:
+                continue
             techniques = tuple(sorted(capability.techniques))
             scanner_task_id = f"scan-{target_key}-{capability.scanner_id}"
             tasks.append(PlannedTask(
@@ -126,7 +128,7 @@ def build_scan_plan(snapshot: ScopeSnapshot) -> ScanPlan:
     requested = {technique.id for technique in TECHNIQUES
                  if set(technique.modes) & set(modes)}
     unsupported = tuple(sorted(requested - planned_techniques))
-    supported_modes = set().union(*(capability.modes for capability in SCANNER_CAPABILITIES))
+    supported_modes = set().union(*(capability.modes for capability in SCANNER_CAPABILITIES)) | {"staging"}
     for target in snapshot.targets:
         for mode in sorted(modes - supported_modes):
             tasks.append(PlannedTask(
