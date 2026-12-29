@@ -92,6 +92,53 @@ def _classify_form_metadata(form: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _analyze_cookie_metadata(cookies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Report cookie attribute concerns without retaining cookie values."""
+    findings: list[dict[str, Any]] = []
+    for cookie in cookies[:100]:
+        name = str(cookie.get("name", ""))[:256]
+        secure = bool(cookie.get("secure"))
+        http_only = bool(cookie.get("http_only"))
+        same_site = str(cookie.get("same_site") or "").lower()
+        issues: list[str] = []
+        if not secure:
+            issues.append("secure-attribute-absent")
+        if not http_only:
+            issues.append("httponly-attribute-absent")
+        if same_site not in {"strict", "lax", "none"}:
+            issues.append("samesite-attribute-absent")
+        elif same_site == "none" and not secure:
+            issues.append("samesite-none-without-secure")
+        if issues:
+            findings.append({
+                "cookie_name": name,
+                "issues": sorted(set(issues)),
+                "review_required": True,
+            })
+    return findings
+
+
+def _analyze_response_security_headers(responses: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Summarize missing browser security headers from captured response metadata."""
+    findings: list[dict[str, Any]] = []
+    for response in responses[:250]:
+        headers = response.get("headers")
+        if not isinstance(headers, dict):
+            continue
+        url = str(response.get("url", ""))
+        required = ["content-security-policy", "x-content-type-options", "referrer-policy"]
+        if url.startswith("https://"):
+            required.append("strict-transport-security")
+        missing = [key for key in required if key not in headers]
+        if missing:
+            findings.append({
+                "url": url,
+                "missing_headers": missing,
+                "review_required": True,
+            })
+    return findings
+
+
 async def replay_request(
     context: Any,
     *,
@@ -371,6 +418,8 @@ async def run_browser_assessment(
         "authenticated_context_confirmed": result.login_success is True,
         "form_observations": result.form_observations[:100],
         "cookies_observed": cookie_metadata[:100],
+        "cookie_security_findings": _analyze_cookie_metadata(cookie_metadata),
+        "response_header_findings": _analyze_response_security_headers(result.responses),
         "replay_results": replay_results,
         "cookie_values_exposed": False,
         "session_persisted": False,
