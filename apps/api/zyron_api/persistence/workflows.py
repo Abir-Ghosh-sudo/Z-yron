@@ -56,10 +56,13 @@ async def save_workflow_checkpoint(
                    SET state_json=%s::jsonb, status=%s, version=version+1,
                        updated_at=NOW(),
                        completed_at=CASE WHEN %s IN ('completed','partial','failed','cancelled')
-                                         THEN NOW() ELSE NULL END
+                                         THEN NOW() ELSE NULL END,
+                       lease_until=CASE WHEN %s IN ('completed','partial','failed','cancelled')
+                                        THEN NULL ELSE lease_until END
                  WHERE workflow_id=%s AND owner_id=%s AND version=%s
+                   AND status NOT IN ('completed','partial','failed','cancelled')
                  RETURNING version""",
-                (_json_object(state), status, status, workflow_id, owner_id, expected_version),
+                (_json_object(state), status, status, status, workflow_id, owner_id, expected_version),
             )
             row = await cur.fetchone()
             if row is None:
