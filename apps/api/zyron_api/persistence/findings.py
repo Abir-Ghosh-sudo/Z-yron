@@ -90,29 +90,119 @@ async def record_pipeline_finding(
     confidence: float, status: str, title: str, target: str,
     evidence: dict[str, Any], remediation: str,
 ) -> bool:
-    """Persist a normalized potential finding idempotently; never auto-confirm."""
+    """Persist one source observation and recompute the scan-wide finding atomically."""
+    import math
+    from zyron_api.findings.evidence_collector import IndependentEvidenceCollector
+
     if status != "potential":
         raise ValueError("Pipeline findings must remain potential until independent verification")
     if severity not in {"info", "low", "medium", "high", "critical"}:
         raise ValueError("Unsupported finding severity")
-    if not 0 <= confidence <= 0.69:
+    if not isinstance(confidence, (int, float)) or isinstance(confidence, bool) or not math.isfinite(confidence) or not 0 <= confidence <= 0.69:
         raise ValueError("Unverified findings must have confidence at or below 0.69")
-    if not all((agent_id, category, title, target, remediation)):
+    if not all(isinstance(value, str) and value.strip() for value in (agent_id, category, title, target, remediation)):
         raise ValueError("Finding identity and remediation are required")
     encoded = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
     if len(encoded.encode()) > 64_000:
         raise ValueError("Finding evidence exceeds 64 KB")
+    check_id = str(evidence.get("check_id") or evidence.get("scanner") or category)[:100]
+    independently_verified = evidence.get("independently_verified") is True
+    collector = IndependentEvidenceCollector()
     async with connection() as conn:
         async with conn.cursor() as cursor:
+            # Serialize recomputation for this stable finding identity across workers.
+            from zyron_api.findings.evidence_collector import finding_identity
+            finding_key = finding_identity(category=category, target=target, title=title)
+            await cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                (f"{scan_id}:{finding_key}",),
+            )
+            await cursor.execute(
+                """
+                INSERT INTO finding_evidence_observations (
+                    scan_id, finding_key, evidence_hash, category, target, title,
+                    source_id, check_id, outcome, confidence,
+                    independently_verified, evidence
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'supports', %s, %s, %s::jsonb)
+                ON CONFLICT (scan_id, evidence_hash) DO NOTHING
+                RETURNING observation_id
+                """,
+                (scan_id, finding_key, __import__("hashlib").sha256(
+                    json.dumps({
+                        "finding": finding_key, "source": agent_id[:80],
+                        "check": check_id, "outcome": "supports",
+                        "evidence": evidence,
+                    }, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                       allow_nan=False).encode()).hexdigest(),
+                 category[:100], target[:2048], title[:500], agent_id[:80],
+                 check_id, confidence, independently_verified, encoded),
+            )
+            inserted = cursor.fetchone() is not None
+            await cursor.execute(
+                """
+                SELECT source_id, check_id, outcome, confidence,
+                       independently_verified, evidence
+                FROM finding_evidence_observations
+                WHERE scan_id = %s AND finding_key = %s
+                ORDER BY observation_id
+                """,
+                (scan_id, finding_key),
+            )
+            for row in await cursor.fetchall():
+                collector.add(
+                    category=category, target=target, title=title,
+                    source_id=row["source_id"], check_id=row["check_id"],
+                    outcome=row["outcome"], confidence=float(row["confidence"]),
+                    evidence=row["evidence"],
+                    independently_verified=row["independently_verified"],
+                )
+            adjudicated = collector.findings()[0]
             await cursor.execute(
                 """
                 INSERT INTO findings (
                     scan_id, agent_id, category, severity, confidence, status,
                     title, target, evidence, remediation
-                ) VALUES (%s, %s, %s, %s, %s, 'potential', %s, %s, %s::jsonb, %s)
-                ON CONFLICT (scan_id, agent_id, target, title) DO NOTHING
+                ) VALUES (%s, 'evidence-collector', %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                ON CONFLICT (scan_id, agent_id, target, title)
+                DO UPDATE SET
+                    confidence = EXCLUDED.confidence,
+                    status = CASE
+                        WHEN findings.status IN ('accepted_risk', 'false_positive')
+                        THEN findings.status ELSE EXCLUDED.status END,
+                    evidence = EXCLUDED.evidence,
+                    severity = CASE
+                        WHEN CASE EXCLUDED.severity
+                            WHEN 'critical' THEN 5 WHEN 'high' THEN 4
+                            WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END
+                        > CASE findings.severity
+                            WHEN 'critical' THEN 5 WHEN 'high' THEN 4
+                            WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END
+                        THEN EXCLUDED.severity ELSE findings.severity END,
+                    remediation = EXCLUDED.remediation
                 """,
-                (scan_id, agent_id[:100], category[:100], severity, confidence,
-                 title[:500], target[:2048], encoded, remediation[:4000]),
+                (scan_id, category[:100], severity, adjudicated["confidence"],
+                 adjudicated["status"], title[:500], target[:2048],
+                 json.dumps({
+                     "finding_key": finding_key,
+                     "independent_source_count": adjudicated["independent_source_count"],
+                     "supporting_source_count": adjudicated["supporting_source_count"],
+                     "refuting_source_count": adjudicated["refuting_source_count"],
+                     "observations": adjudicated["evidence"],
+                 }, sort_keys=True, separators=(",", ":"), allow_nan=False),
+                 remediation[:4000]),
             )
-            return cursor.rowcount == 1
+            if inserted:
+                await cursor.execute(
+                    """
+                    INSERT INTO audit_events (
+                        actor_id, action, resource_type, resource_id, outcome, details
+                    ) VALUES (%s, 'finding.evidence_recorded', 'scan', %s,
+                              'completed', %s::jsonb)
+                    """,
+                    (agent_id[:200], str(scan_id), json.dumps({
+                        "finding_key": finding_key, "check_id": check_id,
+                        "outcome": "supports", "confidence": confidence,
+                        "independently_verified": independently_verified,
+                    }, separators=(",", ":"))),
+                )
+            return inserted
