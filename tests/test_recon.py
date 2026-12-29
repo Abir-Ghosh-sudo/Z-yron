@@ -44,6 +44,17 @@ async def test_recon_returns_dns_service_fingerprint_and_asset_graph(monkeypatch
     monkeypatch.setattr(recon, "_resolve", resolve)
     monkeypatch.setattr(recon, "_ptr", ptr)
     monkeypatch.setattr(recon, "_request_headers", request)
+    class _Writer:
+        def close(self) -> None:
+            pass
+
+        async def wait_closed(self) -> None:
+            pass
+
+    async def open_connection(*args, **kwargs):
+        return None, _Writer()
+
+    monkeypatch.setattr(recon.asyncio, "open_connection", open_connection)
     result = await recon.run_recon("https://example.com", scope_snapshot=_scope())
 
     assert result["dns"]["a_aaaa"] == ["93.184.216.34"]
@@ -69,6 +80,17 @@ async def test_recon_does_not_probe_subdomains_without_explicit_permission(monke
     monkeypatch.setattr(recon, "_resolve", resolve)
     monkeypatch.setattr(recon, "_ptr", ptr)
     monkeypatch.setattr(recon, "_request_headers", request)
+    class _Writer:
+        def close(self) -> None:
+            pass
+
+        async def wait_closed(self) -> None:
+            pass
+
+    async def open_connection(*args, **kwargs):
+        return None, _Writer()
+
+    monkeypatch.setattr(recon.asyncio, "open_connection", open_connection)
     result = await recon.run_recon("https://example.com", scope_snapshot=_scope())
 
     assert result["subdomains"] == []
