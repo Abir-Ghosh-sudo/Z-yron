@@ -127,3 +127,24 @@ These are validation primitives, not network adapters. They do not perform IDOR,
 authentication, business-logic, XXE, SSTI, LFI, RCE, or API exploit probes. The
 planner must continue to report those techniques as unsupported until a separately
 reviewed, scope-enforcing adapter and end-to-end tests are wired into the worker.
+
+
+## Passive response-content triage and confidence policy
+
+The `zyron_api.scans.content_triage` module can classify bounded response excerpts
+already collected by an authorized adapter for XML parser, template engine, local
+file and command/runtime error disclosure. It does not create requests, submit
+payloads, resolve entities, execute templates, access files or run commands.
+It stores only a SHA-256 fingerprint and low-confidence potential signals.
+
+A matching response fingerprint across two principals is not sufficient to
+confirm IDOR: identical public/error responses can hash identically. The paired
+IDOR evaluator therefore caps this evidence at potential and requires a separate,
+trusted authorization oracle before any confirmed status. Anonymous 2xx responses,
+template/parser errors, and business-invariant mismatches likewise remain review
+signals until an independent verifier establishes unauthorized data access or
+impact.
+
+These passive triage functions are not yet wired to a bounded response-body
+collector in the browser or HTTP worker. They must not be counted as executed
+XXE, SSTI, LFI, or RCE tests in scan coverage.
