@@ -5,6 +5,7 @@ and every browser request is checked against the immutable authorization snapsho
 """
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
