@@ -1,0 +1,148 @@
+"""Durable owner-scoped workflow checkpoints and agent-to-agent messages."""
+from __future__ import annotations
+
+import json
+from typing import Any
+from uuid import UUID
+
+from zyron_api.persistence.db_pool import connection
+
+
+def _json_object(value: dict[str, Any], *, limit: int = 1_048_576) -> str:
+    if not isinstance(value, dict):
+        raise ValueError("workflow state must be a JSON object")
+    encoded = json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > limit:
+        raise ValueError("workflow state exceeds size limit")
+    return encoded
+
+
+async def create_workflow_checkpoint(
+    *, workflow_id: UUID, owner_id: str, scope_snapshot_id: str,
+    plan: dict[str, Any], state: dict[str, Any], status: str = "pending",
+) -> None:
+    """Create initial checkpoint and event atomically."""
+    if status not in {"pending", "running", "waiting_approval"}:
+        raise ValueError("invalid initial workflow status")
+    async with connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """INSERT INTO agent_workflows
+                (workflow_id, owner_id, scope_snapshot_id, status, plan_json, state_json)
+                VALUES (%s,%s,%s,%s,%s::jsonb,%s::jsonb)""",
+                (workflow_id, owner_id, scope_snapshot_id,
+                 status, _json_object(plan), _json_object(state)),
+            )
+            await cur.execute(
+                """INSERT INTO agent_workflow_events
+                (workflow_id, owner_id, event_type, payload)
+                VALUES (%s,%s,'workflow.created',%s::jsonb)""",
+                (workflow_id, owner_id, json.dumps({"status": status})),
+            )
+
+
+async def save_workflow_checkpoint(
+    *, workflow_id: UUID, owner_id: str, expected_version: int,
+    state: dict[str, Any], status: str,
+) -> int:
+    """Compare-and-swap checkpoint; stale workers cannot overwrite newer state."""
+    allowed = {"pending", "running", "waiting_approval", "completed", "partial", "failed", "cancelled"}
+    if status not in allowed:
+        raise ValueError("invalid workflow status")
+    async with connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """UPDATE agent_workflows
+                   SET state_json=%s::jsonb, status=%s, version=version+1,
+                       updated_at=NOW(),
+                       completed_at=CASE WHEN %s IN ('completed','partial','failed','cancelled')
+                                         THEN NOW() ELSE NULL END
+                 WHERE workflow_id=%s AND owner_id=%s AND version=%s
+                 RETURNING version""",
+                (_json_object(state), status, status, workflow_id, owner_id, expected_version),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                raise RuntimeError("WORKFLOW_CHECKPOINT_CONFLICT_OR_NOT_FOUND")
+            version = int(row["version"])
+            await cur.execute(
+                """INSERT INTO agent_workflow_events
+                   (workflow_id, owner_id, event_type, payload)
+                   VALUES (%s,%s,'workflow.checkpoint',%s::jsonb)""",
+                (workflow_id, owner_id,
+                 json.dumps({"version": version, "status": status})),
+            )
+            return version
+
+
+async def load_workflow_checkpoint(
+    *, workflow_id: UUID, owner_id: str,
+) -> dict[str, Any] | None:
+    """Read a workflow only for its owner."""
+    async with connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """SELECT workflow_id, scope_snapshot_id, status, plan_json,
+                          state_json, version, lease_until, updated_at
+                     FROM agent_workflows
+                    WHERE workflow_id=%s AND owner_id=%s""",
+                (workflow_id, owner_id),
+            )
+            row = await cur.fetchone()
+            return dict(row) if row is not None else None
+
+
+async def claim_recoverable_workflows(*, limit: int = 20, lease_seconds: int = 60) -> list[dict[str, Any]]:
+    """Claim stale in-flight workflows with SKIP LOCKED to prevent double recovery."""
+    if not 1 <= limit <= 100 or not 5 <= lease_seconds <= 900:
+        raise ValueError("invalid workflow recovery lease bounds")
+    async with connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """WITH candidates AS (
+                       SELECT workflow_id FROM agent_workflows
+                        WHERE status IN ('pending','running')
+                          AND (lease_until IS NULL OR lease_until < NOW())
+                        ORDER BY updated_at
+                        FOR UPDATE SKIP LOCKED LIMIT %s
+                   )
+                   UPDATE agent_workflows AS workflow
+                      SET lease_until=NOW() + (%s * INTERVAL '1 second'),
+                          updated_at=NOW(), version=version+1
+                     FROM candidates
+                    WHERE workflow.workflow_id=candidates.workflow_id
+                   RETURNING workflow.workflow_id, workflow.owner_id,
+                             workflow.scope_snapshot_id, workflow.status,
+                             workflow.plan_json, workflow.state_json, workflow.version""",
+                (limit, lease_seconds),
+            )
+            return [dict(row) for row in await cur.fetchall()]
+
+
+async def append_agent_message(
+    *, workflow_id: UUID, owner_id: str, sender_task_id: str,
+    recipient_task_id: str | None, message_type: str, payload: dict[str, Any],
+) -> UUID:
+    """Append a bounded, owner-scoped coordination message; never execute its contents."""
+    if message_type not in {"finding", "evidence", "dependency", "status", "question", "answer"}:
+        raise ValueError("unsupported agent message type")
+    if not sender_task_id or len(sender_task_id) > 100:
+        raise ValueError("invalid sender task ID")
+    if recipient_task_id is not None and (not recipient_task_id or len(recipient_task_id) > 100):
+        raise ValueError("invalid recipient task ID")
+    async with connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """INSERT INTO agent_messages
+                   (workflow_id, owner_id, sender_task_id, recipient_task_id, message_type, payload)
+                   SELECT %s,%s,%s,%s,%s,%s::jsonb
+                    WHERE EXISTS (SELECT 1 FROM agent_workflows
+                                   WHERE workflow_id=%s AND owner_id=%s)
+                   RETURNING message_id""",
+                (workflow_id, owner_id, sender_task_id, recipient_task_id,
+                 message_type, _json_object(payload, limit=16_384), workflow_id, owner_id),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                raise RuntimeError("WORKFLOW_NOT_FOUND")
+            return row["message_id"]
