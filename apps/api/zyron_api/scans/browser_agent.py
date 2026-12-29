@@ -54,6 +54,18 @@ def mutate_query(url: str, changes: dict[str, str | None]) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(pairs), ""))
 
 
+
+def _safe_url(url: str) -> str:
+    """Redact common credential-like query parameters before storing evidence."""
+    parsed = urlsplit(url)
+    sensitive = ("token", "secret", "password", "passwd", "session", "auth", "api_key", "apikey", "code")
+    query = [
+        (key, "[REDACTED]" if any(term in key.lower() for term in sensitive) else value)
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+    ]
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))[:2048]
+
+
 def _safe_header_snapshot(headers: dict[str, str]) -> dict[str, str]:
     """Remove credential-bearing headers from observable evidence."""
     sensitive = {"authorization", "cookie", "set-cookie", "proxy-authorization"}
@@ -147,11 +159,11 @@ async def run_browser_assessment(
             try:
                 enforce_scope(request.url, scope_snapshot)
             except ScopeError:
-                result.blocked_requests.append(request.url[:2048])
+                result.blocked_requests.append(_safe_url(request.url))
                 await route.abort("blockedbyclient")
                 return
             result.requests.append({
-                "url": request.url[:2048],
+                "url": _safe_url(request.url),
                 "method": request.method,
                 "resource_type": request.resource_type,
                 "headers": _safe_header_snapshot(await request.all_headers()),
@@ -164,7 +176,7 @@ async def run_browser_assessment(
             if len(result.responses) < 250:
                 headers = response.headers
                 result.responses.append({
-                    "url": response.url[:2048],
+                    "url": _safe_url(response.url),
                     "status": response.status,
                     "headers": _safe_header_snapshot(headers),
                 })
@@ -172,7 +184,7 @@ async def run_browser_assessment(
                 content_type = headers.get("content-type", "").lower()
                 if ("json" in content_type or path.startswith(("/api/", "/graphql", "/rest/"))
                         or "/openapi" in path or "/swagger" in path):
-                    result.api_endpoints.add(response.url[:2048])
+                    result.api_endpoints.add(_safe_url(response.url))
 
         page.on("response", record_response)
 
@@ -208,7 +220,7 @@ async def run_browser_assessment(
                 seen.add(url)
                 try:
                     await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-                    result.visited_pages.append(page.url[:2048])
+                    result.visited_pages.append(_safe_url(page.url))
                     for link in await page.locator("a[href]").evaluate_all(
                         "(nodes) => nodes.map((n) => n.href).slice(0, 100)"
                     ):
@@ -227,10 +239,10 @@ async def run_browser_assessment(
                         except ScopeError:
                             continue
                         if urlsplit(resource).path:
-                            result.discovered_endpoints.add(resource[:2048])
+                            result.discovered_endpoints.add(_safe_url(resource))
                 except Exception as exc:  # browser errors are recorded without leaking page content
                     result.responses.append({
-                        "url": url[:2048], "error": type(exc).__name__,
+                        "url": _safe_url(url), "error": type(exc).__name__,
                     })
             for item in (replay_requests or [])[:10]:
                 try:
@@ -244,7 +256,7 @@ async def run_browser_assessment(
                     ))
                 except (ScopeError, ValueError) as exc:
                     replay_results.append({
-                        "url": str(item.get("url", ""))[:2048],
+                        "url": _safe_url(str(item.get("url", ""))),
                         "error": type(exc).__name__,
                     })
         finally:
