@@ -146,3 +146,38 @@ async def append_agent_message(
             if row is None:
                 raise RuntimeError("WORKFLOW_NOT_FOUND")
             return row["message_id"]
+
+async def append_workflow_events(
+    *, workflow_id: UUID, owner_id: str, events: list[dict[str, Any]],
+) -> int:
+    """Persist a bounded batch of workflow lifecycle events for the owning user."""
+    if not 1 <= len(events) <= 500:
+        raise ValueError("workflow event batch must contain 1 to 500 events")
+    normalized: list[tuple[str, str]] = []
+    for event in events:
+        if not isinstance(event, dict):
+            raise ValueError("workflow events must be objects")
+        event_type = event.get("event")
+        if not isinstance(event_type, str) or not 1 <= len(event_type) <= 80:
+            raise ValueError("workflow event type is invalid")
+        payload = {key: value for key, value in event.items() if key != "event"}
+        normalized.append((event_type, _json_object(payload, limit=16_384)))
+    async with connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """SELECT 1 FROM agent_workflows
+                    WHERE workflow_id=%s AND owner_id=%s FOR UPDATE""",
+                (workflow_id, owner_id),
+            )
+            if await cur.fetchone() is None:
+                raise RuntimeError("WORKFLOW_NOT_FOUND")
+            await cur.executemany(
+                """INSERT INTO agent_workflow_events
+                   (workflow_id, owner_id, event_type, payload)
+                   VALUES (%s,%s,%s,%s::jsonb)""",
+                [
+                    (workflow_id, owner_id, event_type, payload)
+                    for event_type, payload in normalized
+                ],
+            )
+    return len(normalized)
