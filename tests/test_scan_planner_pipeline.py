@@ -73,7 +73,7 @@ def test_combined_passive_and_dast_modes_have_unique_task_ids():
 
 
 def test_browser_scope_plans_playwright_surface_discovery_and_review():
-    plan = build_scan_plan(scope(("browser",)))
+    plan = build_scan_plan(scope(("browser", "staging")))
     scanner = next(
         task for task in plan.tasks
         if task.kind == "scanner" and task.status == "planned"
@@ -180,3 +180,16 @@ def test_remediation_catalog_covers_all_requested_advanced_techniques():
 
     expected = {14, 21, 22, 34, 35, 36, 37, 38, 39, 40, 41}
     assert all(remediation_for(technique_id) is not None for technique_id in expected)
+
+
+
+def test_browser_scan_is_not_planned_without_staging_authorization():
+    plan = build_scan_plan(scope(("browser",)))
+    assert not any(
+        task.tool_id == "browser_surface_discovery" and task.status == "planned"
+        for task in plan.tasks
+    )
+    assert any(
+        task.status == "unsupported" and "browser" in task.tool_id
+        for task in plan.tasks
+    )
