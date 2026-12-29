@@ -16,6 +16,7 @@ from zyron_api.agents.permissions import UnknownAgentCapability, permissions_for
 from zyron_api.orchestration.engine import OrchestrationEngine
 from zyron_api.orchestration.models import AgentTask, WorkflowPlan
 from zyron_api.persistence.audit import record_audit_event
+from zyron_api.persistence.workflows import create_workflow_checkpoint, save_workflow_checkpoint
 from zyron_api.persistence.agent_tasks import (
     cancel_agent_task, create_agent_task, get_agent_task,
 )
@@ -110,6 +111,31 @@ async def execute_workflow(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
+    checkpoint_plan = {
+        "tasks": [
+            {
+                "task_id": task.task_id,
+                "agent_id": task.agent_id,
+                "objective": task.objective,
+                "depends_on": list(task.depends_on),
+                "required_capabilities": list(task.required_capabilities),
+                "timeout_seconds": task.timeout_seconds,
+                "max_attempts": task.max_attempts,
+                "approval_required": task.approval_required,
+            }
+            for task in tasks
+        ],
+        "max_concurrency": payload.max_concurrency,
+    }
+    await create_workflow_checkpoint(
+        workflow_id=UUID(workflow_id),
+        owner_id=principal.user_id,
+        scope_snapshot_id=payload.scope_snapshot_id,
+        plan=checkpoint_plan,
+        state={"results": {}, "events": []},
+        status="running" if all(item.approval_confirmed for item in payload.tasks) else "waiting_approval",
+    )
+
     async def live_agent_executor(task: AgentTask, results, scope_id: str) -> dict[str, object]:
         connection_id = UUID(task.agent_id)
         current_scope = await get_scope_snapshot(scope_id, owner_id=principal.user_id)
@@ -192,6 +218,27 @@ async def execute_workflow(
     blocked_count = sum(result.status.value == "blocked" for result in state.results.values())
     workflow_status = ("completed" if failed_count == 0 and blocked_count == 0
                        else "partial" if succeeded_count else "failed")
+    checkpoint_state = {
+        "results": {
+            key: {
+                "agent_id": result.agent_id,
+                "status": result.status.value,
+                "attempt": result.attempt,
+                "output": result.output,
+                "error_code": result.error_code,
+                "duration_ms": result.duration_ms,
+            }
+            for key, result in state.results.items()
+        },
+        "events": state.events[-500:],
+    }
+    await save_workflow_checkpoint(
+        workflow_id=UUID(workflow_id),
+        owner_id=principal.user_id,
+        expected_version=0,
+        state=checkpoint_state,
+        status=workflow_status,
+    )
     await record_audit_event(
         actor_id=principal.user_id,
         action="agent.workflow.complete",
