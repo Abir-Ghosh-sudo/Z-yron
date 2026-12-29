@@ -148,6 +148,9 @@ async def run_browser_assessment(
     replay_results: list[dict[str, Any]] = []
     queue: deque[str] = deque([target_origin])
     seen: set[str] = set()
+    last_browser_request_at: float | None = None
+    browser_request_count = 0
+    max_browser_requests = min(60, scope_snapshot.request_rate_per_minute)
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
         context = await browser.new_context(
@@ -158,6 +161,7 @@ async def run_browser_assessment(
         context.set_default_timeout(timeout_ms)
 
         async def guard_route(route: Any) -> None:
+            nonlocal last_browser_request_at, browser_request_count
             request = route.request
             try:
                 enforce_scope(request.url, scope_snapshot)
@@ -166,6 +170,17 @@ async def run_browser_assessment(
                     result.blocked_requests.append(_safe_url(request.url))
                 await route.abort("blockedbyclient")
                 return
+            if browser_request_count >= max_browser_requests:
+                if len(result.blocked_requests) < 100:
+                    result.blocked_requests.append("request-budget-exhausted:" + _safe_url(request.url))
+                await route.abort("blockedbyclient")
+                return
+            loop = asyncio.get_running_loop()
+            if last_browser_request_at is not None:
+                elapsed = loop.time() - last_browser_request_at
+                await asyncio.sleep(max(0.0, 60 / scope_snapshot.request_rate_per_minute - elapsed))
+            last_browser_request_at = loop.time()
+            browser_request_count += 1
             if len(result.requests) < 500:
                 result.requests.append({
                     "url": _safe_url(request.url),
@@ -288,6 +303,8 @@ async def run_browser_assessment(
         "discovered_endpoints": sorted(result.discovered_endpoints),
         "api_endpoints": sorted(result.api_endpoints),
         "requests": result.requests[:500],
+        "browser_request_count": browser_request_count,
+        "browser_request_budget": max_browser_requests,
         "responses": result.responses[:500],
         "blocked_requests": result.blocked_requests[:100],
         "login_attempted": result.login_attempted,
