@@ -1,0 +1,225 @@
+"""Scope-enforced Playwright browser assessment primitives.
+
+The browser is intentionally ephemeral: credentials and cookies are never persisted,
+and every browser request is checked against the immutable authorization snapshot.
+"""
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from zyron_api.policy.scope import ScopeError, ScopeSnapshot, enforce_scope
+
+_ALLOWED_REPLAY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_MAX_BODY_BYTES = 64_000
+_MAX_RESPONSE_BYTES = 128_000
+
+
+@dataclass
+class BrowserAssessmentResult:
+    """Bounded evidence collected during one ephemeral browser session."""
+
+    visited_pages: list[str] = field(default_factory=list)
+    discovered_endpoints: set[str] = field(default_factory=set)
+    requests: list[dict[str, Any]] = field(default_factory=list)
+    responses: list[dict[str, Any]] = field(default_factory=list)
+    blocked_requests: list[str] = field(default_factory=list)
+    login_attempted: bool = False
+    login_success: bool | None = None
+
+
+def validate_replay_method(method: str) -> str:
+    """Permit only idempotent, non-state-changing request replay."""
+    normalized = method.upper().strip()
+    if normalized not in _ALLOWED_REPLAY_METHODS:
+        raise ValueError("Only GET, HEAD, and OPTIONS requests may be replayed")
+    return normalized
+
+
+def mutate_query(url: str, changes: dict[str, str | None]) -> str:
+    """Return a GET-only query mutation without changing the original URL."""
+    if len(changes) > 12:
+        raise ValueError("At most 12 query mutations are allowed")
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("A valid HTTP(S) URL is required")
+    pairs = [(key, value) for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+             if key not in changes]
+    pairs.extend((key, value) for key, value in changes.items() if value is not None)
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(pairs), ""))
+
+
+def _safe_header_snapshot(headers: dict[str, str]) -> dict[str, str]:
+    """Remove credential-bearing headers from observable evidence."""
+    sensitive = {"authorization", "cookie", "set-cookie", "proxy-authorization"}
+    return {key: value[:512] for key, value in headers.items()
+            if key.lower() not in sensitive and len(key) <= 128}
+
+
+async def replay_request(
+    context: Any,
+    *,
+    url: str,
+    method: str,
+    scope_snapshot: ScopeSnapshot,
+    query_changes: dict[str, str | None] | None = None,
+    headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Replay a safe request in scope; mutation is limited to GET query/header variants."""
+    normalized = validate_replay_method(method)
+    target = mutate_query(url, query_changes or {}) if query_changes else url
+    enforce_scope(target, scope_snapshot)
+    safe_headers = headers or {}
+    forbidden = {"authorization", "cookie", "host", "content-length", "connection"}
+    if any(key.lower() in forbidden for key in safe_headers):
+        raise ValueError("Credential, routing, and transport headers cannot be overridden")
+    if len(safe_headers) > 20 or any(len(k) > 128 or len(v) > 2048 for k, v in safe_headers.items()):
+        raise ValueError("Request headers exceed configured limits")
+    response = await context.request.fetch(
+        target,
+        method=normalized,
+        headers=safe_headers,
+        max_redirects=0,
+        timeout=10_000,
+        fail_on_status_code=False,
+    )
+    body = await response.body()
+    return {
+        "url": target,
+        "method": normalized,
+        "status": response.status,
+        "headers": _safe_header_snapshot(await response.all_headers()),
+        "body_bytes": min(len(body), _MAX_RESPONSE_BYTES),
+        "body_truncated": len(body) > _MAX_RESPONSE_BYTES,
+    }
+
+
+async def run_browser_assessment(
+    target_origin: str,
+    *,
+    scope_snapshot: ScopeSnapshot,
+    max_pages: int = 8,
+    login: dict[str, str] | None = None,
+    timeout_ms: int = 15_000,
+) -> dict[str, Any]:
+    """Run a short-lived Chromium crawl with strict per-request scope enforcement."""
+    enforce_scope(target_origin, scope_snapshot)
+    if not 1 <= max_pages <= 10:
+        raise ValueError("max_pages must be between 1 and 10")
+    if not 3_000 <= timeout_ms <= 30_000:
+        raise ValueError("timeout_ms must be between 3000 and 30000")
+    try:
+        from playwright.async_api import async_playwright
+    except ImportError as exc:
+        raise RuntimeError(
+            "Playwright is optional; install apps/api/requirements-browser.txt "
+            "and run 'playwright install chromium'"
+        ) from exc
+
+    result = BrowserAssessmentResult()
+    origin = urlsplit(target_origin)
+    queue: deque[str] = deque([target_origin])
+    seen: set[str] = set()
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        context = await browser.new_context(
+            service_workers="block",
+            ignore_https_errors=False,
+            accept_downloads=False,
+        )
+        context.set_default_timeout(timeout_ms)
+
+        async def guard_route(route: Any) -> None:
+            request = route.request
+            try:
+                enforce_scope(request.url, scope_snapshot)
+            except ScopeError:
+                result.blocked_requests.append(request.url[:2048])
+                await route.abort("blockedbyclient")
+                return
+            result.requests.append({
+                "url": request.url[:2048],
+                "method": request.method,
+                "resource_type": request.resource_type,
+                "headers": _safe_header_snapshot(await request.all_headers()),
+            })
+            await route.continue_()
+
+        await context.route("**/*", guard_route)
+        page = await context.new_page()
+        page.on("response", lambda response: result.responses.append({
+            "url": response.url[:2048],
+            "status": response.status,
+            "headers": _safe_header_snapshot(response.headers),
+        }) if len(result.responses) < 250 else None)
+
+        try:
+            if login:
+                required = {"username_selector", "password_selector", "submit_selector",
+                            "username", "password"}
+                if set(login) < required or len(login["username"]) > 512 or len(login["password"]) > 1024:
+                    raise ValueError("Login configuration is incomplete or exceeds limits")
+                result.login_attempted = True
+                await page.goto(target_origin, wait_until="domcontentloaded", timeout=timeout_ms)
+                await page.locator(login["username_selector"]).fill(login["username"])
+                await page.locator(login["password_selector"]).fill(login["password"])
+                await page.locator(login["submit_selector"]).click()
+                await page.wait_for_load_state("domcontentloaded", timeout=timeout_ms)
+                result.login_success = page.url != target_origin or await page.locator(
+                    login.get("success_selector", "body")
+                ).count() > 0
+                # Credentials are not copied into result, logs, traces, or storage state.
+            while queue and len(seen) < max_pages:
+                url = queue.popleft()
+                if url in seen:
+                    continue
+                enforce_scope(url, scope_snapshot)
+                seen.add(url)
+                try:
+                    await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                    result.visited_pages.append(page.url[:2048])
+                    for link in await page.locator("a[href]").evaluate_all(
+                        "(nodes) => nodes.map((n) => n.href).slice(0, 100)"
+                    ):
+                        try:
+                            enforce_scope(link, scope_snapshot)
+                        except ScopeError:
+                            continue
+                        if link not in seen and link not in queue:
+                            queue.append(link)
+                    resources = await page.evaluate(
+                        "() => performance.getEntriesByType('resource').map((e) => e.name).slice(0, 250)"
+                    )
+                    for resource in resources:
+                        try:
+                            enforce_scope(resource, scope_snapshot)
+                        except ScopeError:
+                            continue
+                        if urlsplit(resource).path:
+                            result.discovered_endpoints.add(resource[:2048])
+                except Exception as exc:  # browser errors are recorded without leaking page content
+                    result.responses.append({
+                        "url": url[:2048], "error": type(exc).__name__,
+                    })
+        finally:
+            await context.close()
+            await browser.close()
+
+    return {
+        "visited_pages": result.visited_pages,
+        "discovered_endpoints": sorted(result.discovered_endpoints),
+        "requests": result.requests[:500],
+        "responses": result.responses[:500],
+        "blocked_requests": result.blocked_requests[:100],
+        "login_attempted": result.login_attempted,
+        "login_success": result.login_success,
+        "session_persisted": False,
+        "limitations": [
+            "Only in-scope browser requests are allowed; off-scope redirects and subresources are blocked.",
+            "No destructive form submission or state-changing request replay is performed.",
+            "Credentials and session cookies are ephemeral and are not returned or persisted.",
+        ],
+    }
