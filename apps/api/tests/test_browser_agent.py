@@ -9,6 +9,7 @@ from zyron_api.scans.browser_agent import (
     _classify_form_metadata,
     _analyze_cookie_metadata,
     _analyze_response_security_headers,
+    _analyze_dom_security_metadata,
     mutate_query,
     validate_replay_method,
 )
@@ -154,3 +155,32 @@ def test_http_cookie_analysis_does_not_require_secure_attribute() -> None:
         "same_site": "Lax",
     }], https_origin=False)
     assert findings == []
+
+
+
+def test_dom_security_metadata_reports_review_signals_without_payloads() -> None:
+    findings = _analyze_dom_security_metadata({
+        "inline_handler_count": 2,
+        "javascript_url_count": 1,
+    }, "https://staging.example.test/")
+    assert findings == [
+        {
+            "type": "inline-event-handlers-present",
+            "page": "https://staging.example.test/",
+            "count": 2,
+            "review_required": True,
+        },
+        {
+            "type": "javascript-url-attributes-present",
+            "page": "https://staging.example.test/",
+            "count": 1,
+            "review_required": True,
+        },
+    ]
+
+
+def test_dom_security_metadata_ignores_invalid_counts() -> None:
+    assert _analyze_dom_security_metadata({
+        "inline_handler_count": "many",
+        "javascript_url_count": None,
+    }, "https://staging.example.test/") == []
