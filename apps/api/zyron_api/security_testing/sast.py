@@ -418,6 +418,16 @@ def _python_csrf_findings(source: SourceFile) -> list[Finding]:
             remediation="Keep CSRF protection enabled for cookie-authenticated state changes. If an endpoint must be exempt (for example, a signed webhook), isolate it and verify an independent signature and replay protection.",
         ))
 
+    def disabled_config_entry(node: ast.expr) -> bool:
+        return (
+            isinstance(node, ast.Dict)
+            and any(
+                isinstance(key, ast.Constant) and key.value == "WTF_CSRF_ENABLED"
+                and isinstance(value, ast.Constant) and value.value is False
+                for key, value in zip(node.keys, node.values)
+            )
+        )
+
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             for decorator in node.decorator_list:
@@ -428,11 +438,14 @@ def _python_csrf_findings(source: SourceFile) -> list[Finding]:
             call_name = _call_name(node.func).lower()
             if call_name.endswith(".csrf.exempt") or call_name.endswith(".csrf_exempt"):
                 add(node.lineno, ast.get_source_segment(source.content, node) or call_name)
-        elif isinstance(node, ast.Assign):
+            elif call_name.endswith(".update") and any(disabled_config_entry(arg) for arg in node.args):
+                add(node.lineno, ast.get_source_segment(source.content, node) or "config.update({'WTF_CSRF_ENABLED': False})")
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             disabled = isinstance(node.value, ast.Constant) and node.value.value is False
             if not disabled:
                 continue
-            for target in node.targets:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
                 if isinstance(target, ast.Name) and target.id == "WTF_CSRF_ENABLED":
                     add(node.lineno, ast.get_source_segment(source.content, node) or "WTF_CSRF_ENABLED = False")
                 elif (
