@@ -76,7 +76,7 @@ async def preview_assessment_plan(
         "limitations": [
             "Passive HTTP metadata checks and a bounded non-destructive DAST adapter are executable.",
             "The DAST adapter sends one CORS preflight and two API-schema discovery GET requests; it does not follow redirects, send credentials, submit payloads, or read response bodies.",
-            "SQLi, XSS, SSRF, authentication, authorization, stateful and browser-driven tests are not implemented by these adapters.",
+            "SQLi, XSS, SSRF, authorization bypass and state-changing tests remain unsupported. Playwright browser discovery requires both browser and staging scope categories; credentialed login is an explicit browser API action and also requires staging authorization.",
             "A planned task is not a claim that a technique has been tested or confirmed.",
         ],
     }
