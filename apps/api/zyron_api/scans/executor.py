@@ -421,6 +421,15 @@ async def execute_scan(scan: dict[str, Any]) -> None:
             raise RuntimeError(
                 "BROWSER_SURFACE_DISCOVERY_FAILED" if planned.tool_id == "browser_surface_discovery" else "SAFE_HTTP_DAST_FAILED" if dast_mode else "PASSIVE_HTTP_CHECK_FAILED"
             ) from None
+        except Exception as exc:
+            if planned.tool_id != "browser_surface_discovery":
+                raise
+            await record_scan_evidence(
+                scan_id=scan_id, target_origin=planned.target_origin,
+                check_id="ZY-BROWSER-SURFACE-001", outcome="error",
+                details={"error_code": type(exc).__name__},
+            )
+            raise RuntimeError("BROWSER_SURFACE_DISCOVERY_FAILED") from None
 
     async def reviewer_executor(task: AgentTask, results: dict[str, Any], _scope_id: str) -> dict[str, Any]:
         planned = task_lookup[task.task_id]
