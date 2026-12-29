@@ -100,7 +100,7 @@ async def run_recon(origin: str, *, scope_snapshot: ScopeSnapshot) -> dict[str, 
             status, headers, resolved = await _request_headers(
                 origin, method="GET", path=path,
             )
-        except (OSError, ValueError, asyncio.TimeoutError):
+        except (OSError, ValueError, TimeoutError):
             continue
         if path == "/":
             continue
