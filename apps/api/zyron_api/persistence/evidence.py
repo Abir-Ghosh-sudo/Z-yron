@@ -56,32 +56,28 @@ async def list_scan_evidence(
 async def record_security_header_findings(
     *, scan_id: UUID, target_origin: str, missing_headers: list[str],
 ) -> None:
-    """Persist deterministic potential findings for missing HTTP response headers."""
+    """Feed passive header observations through the shared deduplication pipeline."""
+    from zyron_api.persistence.findings import record_pipeline_finding
+
     if len(missing_headers) > 6:
         raise ValueError("Too many missing security headers")
-    async with connection() as conn:
-        async with conn.cursor() as cursor:
-            for header in missing_headers:
-                await cursor.execute(
-                    """
-                    INSERT INTO findings (
-                        scan_id, agent_id, category, severity, confidence, status,
-                        title, target, evidence, remediation
-                    ) VALUES (
-                        %s, 'passive-http', 'HTTP Security', 'low', 0.55, 'potential',
-                        %s, %s, %s::jsonb,
-                        'Configure the response header with a value appropriate for the application.'
-                    )
-                    ON CONFLICT (scan_id, agent_id, target, title) DO NOTHING
-                    """,
-                    (
-                        scan_id,
-                        f"Missing HTTP security header: {header}",
-                        target_origin,
-                        json.dumps({
-                            "check_id": "ZY-PASSIVE-HTTP-HEADERS-001",
-                            "missing_header": header,
-                            "assessment": "passive-header-presence-only",
-                        }),
-                    ),
-                )
+    for header in sorted(set(missing_headers)):
+        await record_pipeline_finding(
+            scan_id=scan_id,
+            agent_id="passive-http",
+            category="HTTP Security",
+            severity="low",
+            confidence=0.55,
+            status="potential",
+            title=f"Missing HTTP security header: {header}",
+            target=target_origin,
+            evidence={
+                "check_id": "ZY-PASSIVE-HTTP-HEADERS-001",
+                "missing_header": header,
+                "assessment": "passive-header-presence-only",
+                "independently_verified": False,
+            },
+            remediation=(
+                "Configure the response header with a value appropriate for the application."
+            ),
+        )
