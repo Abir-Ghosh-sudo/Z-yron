@@ -93,8 +93,12 @@ async def assess_browser_application(
         )
     except ScopeError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from None
-    except (RuntimeError, ValueError, TimeoutError) as exc:
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="Browser runtime unavailable") from None
+    except Exception as exc:
         raise HTTPException(
-            status_code=503 if isinstance(exc, RuntimeError) else 422,
-            detail=str(exc) if isinstance(exc, ValueError) else "Browser runtime unavailable",
+            status_code=502,
+            detail=f"Browser assessment failed: {type(exc).__name__}",
         ) from None
