@@ -114,7 +114,7 @@ class OrchestrationEngine:
                         task_id, task.agent_id, TaskStatus.CANCELLED, attempts[task_id]
                     )
                     state.events.append({"event": "task.cancelled", "task_id": task_id})
-                await self._notify(state)
+                await notify()
                 break
 
             progress = False
