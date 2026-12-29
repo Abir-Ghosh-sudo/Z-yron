@@ -65,7 +65,9 @@ planner adds a `browser_surface_discovery` scanner task followed by the normal
 evidence-review task. Credentialed login through the browser API requires both
 `authenticated_testing` (or `browser`) and `staging` authorization. The worker uses the same Chromium runtime and per-request scope guard as the
 browser API. It crawls at most ten pages, records bounded request/response metadata,
-and discovers in-scope links, resource URLs, and API-like responses. It does not
+and discovers in-scope links, resource URLs, and API-like responses. Browser traffic
+is serialized through the scope request-rate limit and capped at the lower of 60
+requests or the configured per-minute allowance; replay shares that same budget. It does not
 submit forms or replay state-changing methods. Scan-workflow discovery is
 unauthenticated by default; credentialed login remains an explicit caller-supplied
 browser API action, not an implicit scan behavior.
