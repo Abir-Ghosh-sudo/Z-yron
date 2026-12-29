@@ -30,6 +30,7 @@ class BrowserAssessmentResult:
     login_attempted: bool = False
     login_success: bool | None = None
     form_observations: list[dict[str, Any]] = field(default_factory=list)
+    dom_security_findings: list[dict[str, Any]] = field(default_factory=list)
 
 
 def validate_replay_method(method: str) -> str:
@@ -117,6 +118,28 @@ def _analyze_cookie_metadata(
                 "issues": sorted(set(issues)),
                 "review_required": True,
             })
+    return findings
+
+
+def _analyze_dom_security_metadata(metadata: dict[str, Any], page_url: str) -> list[dict[str, Any]]:
+    """Turn non-executing DOM metadata into conservative review signals."""
+    findings: list[dict[str, Any]] = []
+    inline_handlers = metadata.get("inline_handler_count", 0)
+    javascript_urls = metadata.get("javascript_url_count", 0)
+    if type(inline_handlers) is int and inline_handlers > 0:
+        findings.append({
+            "type": "inline-event-handlers-present",
+            "page": page_url,
+            "count": min(inline_handlers, 1000),
+            "review_required": True,
+        })
+    if type(javascript_urls) is int and javascript_urls > 0:
+        findings.append({
+            "type": "javascript-url-attributes-present",
+            "page": page_url,
+            "count": min(javascript_urls, 1000),
+            "review_required": True,
+        })
     return findings
 
 
@@ -314,6 +337,20 @@ async def run_browser_assessment(
                 try:
                     await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
                     result.visited_pages.append(_safe_url(page.url))
+                    dom_metadata = await page.evaluate(
+                        """() => ({
+                            inline_handler_count: Array.from(document.querySelectorAll("*"))
+                                .reduce((count, node) => count + Array.from(node.attributes)
+                                    .filter((attr) => attr.name.toLowerCase().startsWith("on")).length, 0),
+                            javascript_url_count: Array.from(document.querySelectorAll(
+                                'a[href^="javascript:" i], area[href^="javascript:" i], form[action^="javascript:" i]'
+                            )).length
+                        })"""
+                    )
+                    if len(result.dom_security_findings) < 200:
+                        result.dom_security_findings.extend(
+                            _analyze_dom_security_metadata(dom_metadata, _safe_url(page.url))
+                        )
                     raw_forms = await page.locator("form").evaluate_all(
                         """(forms) => forms.slice(0, 50).map((form) => ({
                             action: form.action || location.href,
@@ -419,6 +456,7 @@ async def run_browser_assessment(
         "login_success": result.login_success,
         "authenticated_context_confirmed": result.login_success is True,
         "form_observations": result.form_observations[:100],
+        "dom_security_findings": result.dom_security_findings[:200],
         "cookies_observed": cookie_metadata[:100],
         "cookie_security_findings": _analyze_cookie_metadata(
             cookie_metadata, https_origin=urlsplit(target_origin).scheme == "https",
