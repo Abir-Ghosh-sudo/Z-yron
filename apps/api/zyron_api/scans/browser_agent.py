@@ -13,7 +13,6 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zyron_api.policy.scope import ScopeError, ScopeSnapshot, enforce_scope
 
 _ALLOWED_REPLAY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-_MAX_BODY_BYTES = 64_000
 _MAX_RESPONSE_BYTES = 128_000
 
 
@@ -103,6 +102,7 @@ async def run_browser_assessment(
     max_pages: int = 8,
     login: dict[str, str] | None = None,
     timeout_ms: int = 15_000,
+    replay_requests: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run a short-lived Chromium crawl with strict per-request scope enforcement."""
     enforce_scope(target_origin, scope_snapshot)
@@ -120,7 +120,7 @@ async def run_browser_assessment(
 
     result = BrowserAssessmentResult()
     cookie_metadata: list[dict[str, Any]] = []
-    origin = urlsplit(target_origin)
+    replay_results: list[dict[str, Any]] = []
     queue: deque[str] = deque([target_origin])
     seen: set[str] = set()
     async with async_playwright() as playwright:
@@ -212,6 +212,21 @@ async def run_browser_assessment(
                     result.responses.append({
                         "url": url[:2048], "error": type(exc).__name__,
                     })
+            for item in (replay_requests or [])[:10]:
+                try:
+                    replay_results.append(await replay_request(
+                        context,
+                        url=item["url"],
+                        method=item.get("method", "GET"),
+                        scope_snapshot=scope_snapshot,
+                        query_changes=item.get("query_changes"),
+                        headers=item.get("headers"),
+                    ))
+                except (ScopeError, ValueError) as exc:
+                    replay_results.append({
+                        "url": str(item.get("url", ""))[:2048],
+                        "error": type(exc).__name__,
+                    })
         finally:
             try:
                 cookie_metadata = [
@@ -239,6 +254,7 @@ async def run_browser_assessment(
         "login_attempted": result.login_attempted,
         "login_success": result.login_success,
         "cookies_observed": cookie_metadata[:100],
+        "replay_results": replay_results,
         "cookie_values_exposed": False,
         "session_persisted": False,
         "limitations": [
