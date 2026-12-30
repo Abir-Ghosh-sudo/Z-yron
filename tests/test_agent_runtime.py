@@ -161,3 +161,41 @@ async def test_cli_bridge_does_not_forward_zyron_connection_token_to_provider(mo
         5,
     )
     assert result == {"token": None}
+
+
+@pytest.mark.asyncio
+async def test_read_task_is_read_only_and_does_not_emit_cancelled_event(monkeypatch):
+    from uuid import UUID
+
+    from zyron_api.agents import runtime_router
+    from zyron_api.auth.dependencies import Principal
+    from zyron_api.auth.rbac import Role
+
+    task_id = UUID("00000000-0000-4000-8000-000000000099")
+    row = {
+        "task_id": task_id,
+        "owner_id": "owner-1",
+        "status": "running",
+        "scope_snapshot_id": "scope-snapshot-01",
+    }
+    calls = []
+
+    async def fake_get_agent_task(*, task_id, owner_id):
+        assert task_id == task_id_value
+        assert owner_id == "owner-1"
+        return row
+
+    async def fake_append_owner_task_event(**kwargs):
+        calls.append(kwargs)
+
+    task_id_value = task_id
+    monkeypatch.setattr(runtime_router, "get_agent_task", fake_get_agent_task)
+    monkeypatch.setattr(runtime_router, "append_owner_task_event", fake_append_owner_task_event)
+
+    result = await runtime_router.read_task(
+        task_id=task_id,
+        principal=Principal(user_id="owner-1", role=Role.OWNER),
+    )
+
+    assert result["status"] == "running"
+    assert calls == []
