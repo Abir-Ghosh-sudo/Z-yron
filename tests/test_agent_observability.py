@@ -74,6 +74,7 @@ async def test_agent_findings_are_saved_as_potential_and_confidence_is_not_trust
         )),
     )
     monkeypatch.setattr(runtime, "enforce_scope", lambda _target, _snapshot: None)
+    monkeypatch.setattr(runtime, "retrieve_finding_knowledge", AsyncMock(return_value=[]))
     persist = AsyncMock(return_value=True)
     monkeypatch.setattr(runtime, "record_pipeline_finding", persist)
 

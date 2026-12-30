@@ -422,10 +422,6 @@ async def read_task(
         raise HTTPException(status_code=503, detail="Agent Hub persistence is unavailable") from None
     if row is None:
         raise HTTPException(status_code=404, detail="Task not found")
-    await append_owner_task_event(
-        task_id=task_id, owner_id=principal.user_id, actor_type="owner",
-        event_type="cancelled", message="Task cancelled by owner",
-    )
     return _task(row)
 
 
