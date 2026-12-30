@@ -44,21 +44,30 @@ async def sync_nvd(*, max_pages: int = 10) -> dict[str, int]:
         await record_feed_result(source="nvd", seen=seen, upserted=saved, error_code="NVD_SYNC_FAILED")
         raise
 async def sync_cisa_kev() -> dict[str, int]:
+    """Import the complete bounded CISA KEV feed or reject it without partial writes."""
     seen = 0
     saved = 0
     try:
         payload = await fetch_cisa_kev()
-        items = payload["vulnerabilities"]
+        items = payload.get("vulnerabilities") if isinstance(payload, dict) else None
         if not isinstance(items, list):
-            raise ValueError("Invalid CISA KEV vulnerability list")
+            raise ValueError("Invalid CISA KEV response")
         seen = len(items)
+        if seen > 20000:
+            raise ValueError("CISA_KEV_RECORD_LIMIT_EXCEEDED")
+
         records = []
-        for item in items[:20000]:
+        for item in items:
             if not isinstance(item, dict) or not isinstance(item.get("cveID"), str):
                 continue
-            cve = item["cveID"].upper()
+            cve = item["cveID"].strip().upper()
+            if not cve:
+                continue
             raw = json.dumps(item, sort_keys=True, separators=(",", ":"))
-            reference = f"https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext={cve}"
+            reference = (
+                "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
+                f"?search_api_fulltext={cve}"
+            )
             records.append(AdvisoryRecord(
                 advisory_id=cve, source="cisa_kev", aliases=[],
                 title=f"{cve}: {str(item.get('vulnerabilityName') or 'Known exploited vulnerability')[:450]}",
@@ -78,8 +87,6 @@ async def sync_cisa_kev() -> dict[str, int]:
                 references=[reference],
                 raw_digest=hashlib.sha256(raw.encode()).hexdigest(),
             ))
-        if seen > 20000:
-            raise RuntimeError("CISA_KEV_PAGE_BUDGET_EXCEEDED")
         saved = await upsert_advisories(records)
         await record_feed_result(source="cisa_kev", seen=seen, upserted=saved)
         return {"records_seen": seen, "records_upserted": saved}
@@ -90,6 +97,8 @@ async def sync_cisa_kev() -> dict[str, int]:
             error_code="CISA_KEV_SYNC_FAILED",
         )
         raise
+
+
 async def run_vulnerability_intelligence_worker(*, interval_seconds: int = 21600) -> None:
     if not 300 <= interval_seconds <= 86400:
         raise ValueError("interval_seconds must be between 300 and 86400")
