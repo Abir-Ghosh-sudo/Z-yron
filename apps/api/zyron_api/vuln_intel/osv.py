@@ -28,8 +28,23 @@ def normalize_osv(item: dict[str, Any]) -> AdvisoryRecord | None:
         if not isinstance(package, dict):
             continue
         pkg = package.get("package")
-        if not isinstance(pkg, dict) or not pkg.get("ecosystem") or not pkg.get("name"):
+        if not isinstance(pkg, dict):
             continue
+        ecosystem, package_name = pkg.get("ecosystem"), pkg.get("name")
+        if (
+            not isinstance(ecosystem, str)
+            or not ecosystem.strip()
+            or len(ecosystem) > 80
+            or not isinstance(package_name, str)
+            or not package_name.strip()
+            or len(package_name) > 300
+        ):
+            continue
+        raw_versions = package.get("versions", [])
+        versions = [
+            value for value in raw_versions
+            if isinstance(value, str) and value.strip() and len(value) <= 128
+        ] if isinstance(raw_versions, list) else []
         ranges = package.get("ranges", [])
         ranges = ranges if isinstance(ranges, list) else []
         fixed_versions = []
@@ -44,11 +59,11 @@ def normalize_osv(item: dict[str, Any]) -> AdvisoryRecord | None:
                 if isinstance(event, dict) and isinstance(event.get("fixed"), str)
             )
         affected.append({
-            "ecosystem": str(pkg["ecosystem"]),
-            "name": str(pkg["name"]),
+            "ecosystem": ecosystem.strip(),
+            "name": package_name.strip(),
             "purl": pkg.get("purl"),
             "ranges": ranges,
-            "versions": package.get("versions", []) if isinstance(package.get("versions"), list) else [],
+            "versions": versions,
             "fixed_versions": fixed_versions,
         })
     raw = json.dumps(item, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
