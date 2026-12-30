@@ -102,6 +102,30 @@ def _error(request_id: Any, code: int, message: str) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
 
 
+_MAX_MCP_BODY_BYTES = 1_048_576
+_MCP_PROTOCOL_VERSION = "2025-03-26"
+_TOOL_SCHEMAS = {tool["name"]: tool["inputSchema"] for tool in _TOOLS}
+
+
+def _valid_request_id(value: Any) -> bool:
+    # JSON-RPC IDs may be strings or integers. Booleans are integers in Python,
+    # but are not valid JSON-RPC request identifiers.
+    return value is None or isinstance(value, str) or (
+        isinstance(value, int) and not isinstance(value, bool)
+    )
+
+
+def _validate_tool_arguments(name: Any, arguments: Any) -> bool:
+    if not isinstance(name, str) or not isinstance(arguments, dict):
+        return False
+    schema = _TOOL_SCHEMAS.get(name)
+    if schema is None:
+        return False
+    properties = schema.get("properties", {})
+    required = schema.get("required", [])
+    return set(arguments).issubset(properties) and set(required).issubset(arguments)
+
+
 def _allowed(principal: Principal, permission: Permission) -> bool:
     return has_permissions(principal.role, frozenset({permission}))
 
@@ -113,31 +137,69 @@ async def mcp_http(
     principal: Principal = Depends(get_current_principal),
 ) -> Any:
     """MCP Streamable HTTP JSON-RPC endpoint; bearer auth is required per request."""
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > _MAX_MCP_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="MCP request body is too large")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length") from None
+
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > _MAX_MCP_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="MCP request body is too large")
+        chunks.append(chunk)
     try:
-        body = await request.json()
+        body = json.loads(b"".join(chunks))
     except (ValueError, UnicodeDecodeError):
         raise HTTPException(status_code=400, detail="Invalid JSON-RPC body") from None
+
     if (
         not isinstance(body, dict)
         or body.get("jsonrpc") != "2.0"
         or not isinstance(body.get("method"), str)
+        or not body["method"].strip()
     ):
         raise HTTPException(status_code=400, detail="Invalid JSON-RPC request")
 
-    method = body["method"]
-    requested_version = request.headers.get("MCP-Protocol-Version")
-    if requested_version and requested_version != "2025-03-26":
-        raise HTTPException(status_code=400, detail="Unsupported MCP protocol version")
-    response.headers["MCP-Protocol-Version"] = "2025-03-26"
-    params = body.get("params") or {}
     request_id = body.get("id")
+    has_id = "id" in body
+    if has_id and not _valid_request_id(request_id):
+        raise HTTPException(status_code=400, detail="Invalid JSON-RPC request id")
+    method = body["method"]
+    params = body.get("params", {})
     if not isinstance(params, dict):
-        return _error(request_id, -32602, "Invalid params")
+        if has_id:
+            return _error(request_id, -32602, "Invalid params")
+        raise HTTPException(status_code=400, detail="Invalid notification params")
+
+    requested_version = request.headers.get("MCP-Protocol-Version")
+    if requested_version and requested_version != _MCP_PROTOCOL_VERSION:
+        raise HTTPException(status_code=400, detail="Unsupported MCP protocol version")
+    response.headers["MCP-Protocol-Version"] = _MCP_PROTOCOL_VERSION
+
     if method.startswith("notifications/"):
-        return Response(status_code=202, headers={"MCP-Protocol-Version": "2025-03-26"})
+        if has_id or method != "notifications/initialized":
+            if has_id:
+                return _error(request_id, -32600, "Notifications must not include an id")
+            raise HTTPException(status_code=400, detail="Unsupported MCP notification")
+        return Response(status_code=202, headers={"MCP-Protocol-Version": _MCP_PROTOCOL_VERSION})
+    if not has_id:
+        raise HTTPException(status_code=400, detail="JSON-RPC requests require an id")
+
     if method == "initialize":
+        protocol_version = params.get("protocolVersion")
+        if protocol_version != _MCP_PROTOCOL_VERSION:
+            return _error(request_id, -32602, "Unsupported MCP protocol version")
+        if not isinstance(params.get("capabilities", {}), dict):
+            return _error(request_id, -32602, "Invalid client capabilities")
+        if not isinstance(params.get("clientInfo", {}), dict):
+            return _error(request_id, -32602, "Invalid client information")
         return _rpc(request_id, {
-            "protocolVersion": "2025-03-26",
+            "protocolVersion": _MCP_PROTOCOL_VERSION,
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": "zyron-universal-agent-hub", "version": "1.0.0"},
         })
@@ -148,10 +210,12 @@ async def mcp_http(
     if method != "tools/call":
         return _error(request_id, -32601, "Method not found")
 
+    if set(params) - {"name", "arguments"} or "name" not in params:
+        return _error(request_id, -32602, "Invalid tool call params")
     name = params.get("name")
-    arguments = params.get("arguments") or {}
-    if not isinstance(arguments, dict):
-        return _error(request_id, -32602, "Tool arguments must be an object")
+    arguments = params.get("arguments", {})
+    if not _validate_tool_arguments(name, arguments):
+        return _error(request_id, -32602, "Invalid tool arguments")
 
     try:
         if name == "agent_hub_list_connections":
@@ -192,7 +256,7 @@ async def mcp_http(
             }
         else:
             return _error(request_id, -32602, "Unknown tool")
-    except (KeyError, ValueError, ValidationError):
+    except (KeyError, TypeError, ValueError, ValidationError):
         return _error(request_id, -32602, "Invalid tool arguments")
     except HTTPException as exc:
         return _error(request_id, -32000 - exc.status_code, str(exc.detail))
