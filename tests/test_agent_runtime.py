@@ -94,7 +94,16 @@ async def test_mcp_initialize_returns_protocol_version_and_server_info():
     from zyron_api.auth.dependencies import Principal
     from zyron_api.auth.rbac import Role
 
-    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}).encode()
+    body = json.dumps({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "zyron-test-client", "version": "1.0.0"},
+        },
+    }).encode()
 
     async def receive():
         return {"type": "http.request", "body": body, "more_body": False}
