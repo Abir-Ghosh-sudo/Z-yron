@@ -31,6 +31,7 @@ from zyron_api.providers.health import router as provider_health_router
 from zyron_api.scans.evidence_router import router as scan_evidence_router
 from zyron_api.scans.advanced_router import router as advanced_assessment_router
 from zyron_api.scans.router import router as scans_router
+from zyron_api.scans.source_analysis_router import router as scan_source_analysis_router
 from zyron_api.scans.recon_router import router as recon_router
 from zyron_api.scans.browser_router import router as browser_router
 from zyron_api.scopes.router import router as scopes_router
@@ -142,6 +143,7 @@ app.include_router(provider_health_router)
 app.include_router(auth_router)
 app.include_router(scopes_router)
 app.include_router(scans_router)
+app.include_router(scan_source_analysis_router)
 app.include_router(recon_router)
 app.include_router(browser_router)
 app.include_router(scan_evidence_router)
