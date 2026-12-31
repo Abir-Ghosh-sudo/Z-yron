@@ -134,7 +134,7 @@ async def test_scan_dependency_analysis_does_not_query_unresolved_ranges(monkeyp
     )
     assert result["osv_queries"] == 0
     assert result["matched_advisories"] == []
-    assert result["advisory_status"] == "matched"
+    assert result["advisory_status"] == "no_matches"
 
 
 @pytest.mark.asyncio
