@@ -164,6 +164,4 @@ async def test_scan_dependency_analysis_rejects_expired_scope(monkeypatch):
 def test_scan_dependency_analysis_route_is_registered():
     from zyron_api.main import app
 
-    assert "/api/v1/scans/{scan_id}/dependency-analysis" in {
-        item.path for item in app.routes
-    }
+    assert "/api/v1/scans/{scan_id}/dependency-analysis" in app.openapi()["paths"]
