@@ -160,7 +160,7 @@ async def analyze_scan_dependencies(
         "matched_advisories": matched,
         "findings_persisted": persisted,
         "truncated": len(matched) > MAX_PERSISTED_FINDINGS,
-        "advisory_status": "matched" if payload.query_osv else "not_requested",
+        "advisory_status": ("matched" if matched else "no_matches") if payload.query_osv else "not_requested",
         "execution": "offline-manifest-inventory-with-optional-osv-enrichment",
         "note": "Only exact resolved package versions with matching OSV ecosystem, package identity and affected ranges are persisted as potential findings. No project code is executed.",
     }
