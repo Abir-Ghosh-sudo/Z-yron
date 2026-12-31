@@ -120,3 +120,10 @@ async def test_scan_source_analysis_rejects_expired_project_authorization(monkey
 
 async def _async(value):
     return value
+
+def test_scan_source_analysis_route_is_registered():
+    from zyron_api.main import app
+
+    assert "/api/v1/scans/{scan_id}/source-analysis" in {
+        route.path for route in app.routes
+    }
