@@ -8,13 +8,11 @@ the explicit allow_subdomains privilege. No brute-force wordlists or zone transf
 from __future__ import annotations
 
 import asyncio
-import socket
 import secrets
-from typing import Any
-from urllib.parse import urlsplit
-
+import socket
 from ipaddress import ip_address
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from zyron_api.policy.network import validate_resolved_addresses
 from zyron_api.policy.scope import ScopeSnapshot, enforce_scope
