@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import secrets
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 import httpx
@@ -32,9 +33,18 @@ def _origin(value: str) -> str:
     ):
         raise StagingValidationError("Staging origin must be a bare HTTPS origin")
     host = parsed.hostname.lower().rstrip(".")
-    port = parsed.port or 443
-    if host in {"localhost"} or host.endswith(".localhost"):
+    try:
+        port = parsed.port or 443
+    except ValueError as exc:
+        raise StagingValidationError("Staging origin contains an invalid port") from exc
+    if host == "localhost" or host.endswith(".localhost"):
         raise StagingValidationError("Loopback staging origins are not allowed")
+    try:
+        literal = ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None and not literal.is_global:
+        raise StagingValidationError("Private and non-global staging IPs are not allowed")
     return f"https://{host}" + (f":{port}" if port != 443 else "")
 
 
