@@ -70,6 +70,8 @@ def build_docker_argv(
     args = [
         "docker", "run", "--rm", "--pull=never",
         "--network=none",
+        "--ipc=private",
+        "--cgroupns=private",
         "--read-only",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges:true",
