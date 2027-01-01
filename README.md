@@ -91,3 +91,19 @@ Initial adapter targets: OpenRouter, Google AI Studio, Groq, Cloudflare Workers 
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+
+### Optional local cross-encoder reranking
+
+For higher-quality local RAG ranking, place an operator-downloaded, trusted
+Sentence-Transformers CrossEncoder model in `models/rag-cross-encoder/` on the
+server. The directory must contain its model/tokenizer files; Z-yron never
+downloads model weights. Then start the optional local AI profile:
+
+```bash
+docker compose --profile local-ai up -d --build rag-reranker ollama
+```
+
+The reranker runs CPU-only with a 4 GiB memory and 2 CPU quota. If the model is
+missing or unavailable, retrieval transparently keeps its deterministic hybrid/
+lexical ranking. Do not mount untrusted model repositories.

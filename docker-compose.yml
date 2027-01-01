@@ -98,6 +98,32 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Optional CPU-only local cross-encoder. Model weights are operator-provisioned.
+  rag-reranker:
+    profiles: ["local-ai"]
+    build:
+      context: .
+      dockerfile: deploy/docker/rag-reranker.Dockerfile
+    environment:
+      ZYRON_RAG_CROSS_ENCODER_PATH: /models/model
+      ZYRON_RAG_RERANKER_THREADS: ${ZYRON_RAG_RERANKER_THREADS:-2}
+    volumes:
+      - ./models/rag-cross-encoder:/models/model:ro
+    expose:
+      - "8081"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 4g
+    cpus: 2.0
+    init: true
+    restart: unless-stopped
+
   # Deliberately opt-in: requires a dedicated worker host and mTLS certificates.
   sandbox-worker:
     profiles: ["sandbox"]

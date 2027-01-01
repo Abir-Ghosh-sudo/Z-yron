@@ -24,6 +24,7 @@ from zyron_api.rag.engine import (
     embedding_model_name, normalize_text, validate_metadata,
 )
 from zyron_api.rag.ranking import build_cited_prompt, rank_candidates
+from zyron_api.rag.reranking import rerank_candidates
 
 router = APIRouter(prefix="/api/v1/knowledge", tags=["security-knowledge-rag"])
 
@@ -260,14 +261,21 @@ async def _retrieve(payload: RetrieveRequest, principal: Principal) -> dict[str,
         query_vector=query_vector,
         embedding_model=embedding_model_name(),
     )
-    selected = ranked[:payload.top_k]
+    reranked, reranker_used = await rerank_candidates(payload.query, ranked[:50])
+    selected = reranked[:payload.top_k]
     return {
         "query": payload.query,
         "results": selected,
         "retrieval_mode": (
-            "hybrid_local_embeddings"
-            if semantic_candidate_count > 0 else "lexical_fallback"
+            "hybrid_local_embeddings+cross_encoder"
+            if reranker_used and semantic_candidate_count > 0
+            else "lexical_fallback+cross_encoder"
+            if reranker_used
+            else "hybrid_local_embeddings"
+            if semantic_candidate_count > 0
+            else "lexical_fallback"
         ),
+        "reranker_used": reranker_used,
         "semantic_candidate_count": semantic_candidate_count,
         "candidate_count": len(candidates),
         "matched_count": len(ranked),
