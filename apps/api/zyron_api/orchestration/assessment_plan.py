@@ -28,12 +28,12 @@ _ROLE_SPECS: dict[str, tuple[tuple[str, ...], str]] = {
         "validation and rate-limit weaknesses using non-destructive checks only.",
     ),
     "identity_auth": (
-        ("code",),
+        ("code_read",),
         "Review supplied source and evidence for identity, session and access-control "
         "weaknesses. Do not attempt account takeover or credential use.",
     ),
     "business_logic": (
-        ("code",),
+        ("code_read",),
         "Review supplied source and workflow evidence for business-logic and "
         "state-transition weaknesses. Do not modify data or trigger transactions.",
     ),
@@ -43,22 +43,22 @@ _ROLE_SPECS: dict[str, tuple[tuple[str, ...], str]] = {
         "metadata. Do not perform broad port scans or service exploitation.",
     ),
     "cloud_security": (
-        ("code",),
+        ("code_read",),
         "Review explicitly supplied cloud configuration and IAM evidence. Do not "
         "invoke cloud APIs or change resources.",
     ),
     "code_audit": (
-        ("code",),
+        ("code_read",),
         "Inspect only owner-authorized source artifacts for security weaknesses. "
         "Return file and line evidence; do not execute untrusted project code.",
     ),
     "supply_chain": (
-        ("code",),
+        ("code_read",),
         "Review dependency manifests, lockfiles and provenance evidence. Do not "
         "install or execute packages.",
     ),
     "credential_exposure": (
-        ("code",),
+        ("code_read",),
         "Identify possible secret exposure in supplied artifacts. Never reproduce "
         "secret values; return redacted locations and fingerprints only.",
     ),
