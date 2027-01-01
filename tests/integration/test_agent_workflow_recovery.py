@@ -100,7 +100,7 @@ async def test_workflow_database_lease_recovers_after_simulated_worker_crash():
             state={"results": {}, "events": [{"event": "task.started", "task_id": "recon"}]},
             status="running",
         )
-        first_claim = await claim_recoverable_workflows(limit=10, lease_seconds=30)
+        first_claim = await claim_recoverable_workflows(limit=10, lease_seconds=30, owner_id=owner)
         claimed = [item for item in first_claim if item["workflow_id"] == workflow_id]
         assert len(claimed) == 1
         assert claimed[0]["owner_id"] == owner
