@@ -78,6 +78,13 @@ def has_trusted_verifier_attestation(*, finding_key: str, source_id: str,
         if item.strip()
     }
     secret = os.getenv("ZYRON_EVIDENCE_VERIFIER_HMAC_KEY", "")
+    secret_file = os.getenv("ZYRON_EVIDENCE_VERIFIER_HMAC_KEY_FILE", "").strip()
+    if secret_file:
+        try:
+            with open(secret_file, encoding="utf-8") as handle:
+                secret = handle.read().strip()
+        except OSError:
+            return False
     if (not isinstance(verifier_id, str) or verifier_id not in allowed
             or not isinstance(signature, str) or len(signature) != 64
             or len(secret.encode("utf-8")) < 32):
