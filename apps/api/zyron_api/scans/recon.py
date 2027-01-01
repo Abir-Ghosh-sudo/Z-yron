@@ -378,7 +378,7 @@ async def run_recon(origin: str, *, scope_snapshot: ScopeSnapshot) -> dict[str, 
                     else "explicit_scope_service_port",
             }
 
-    services = await asyncio.gather(*(check_port(candidate_port) for candidate_port in service_ports))
+    # DNS may legitimately return no globally routable address (NXDOMAIN, resolver\n    # outage, or a fully filtered answer). Never index an empty tuple or attempt\n    # a TCP connection without a validated destination.\n    services = (\n        await asyncio.gather(*(check_port(candidate_port) for candidate_port in service_ports))\n        if addresses else []\n    )
     technology: dict[str, object] = {
         "http_server": None, "powered_by": None, "content_type": None,
         "tls": parsed.scheme == "https", "http_status": None,
