@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import hmac
-
 from fastapi.testclient import TestClient
 
 from zyron_verifier.main import app
