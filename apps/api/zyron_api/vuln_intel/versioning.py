@@ -117,29 +117,45 @@ def _compare_maven(left: str, right: str) -> int:
         "release": 0, "sp": 1,
     }
 
-    def tokens(value: str) -> list[tuple[int, Any]]:
+    def parse(value: str) -> tuple[list[int], tuple[int, Any]]:
         text = value.strip().lower()
-        if not text or len(text) > 128 or not re.fullmatch(r"[0-9a-z._+-]+", text):
+        if not text or len(text) > 128:
             raise VersionRangeError("Invalid Maven version")
-        result = []
-        for token in re.findall(r"[0-9]+|[a-z]+", text):
-            if token.isdigit():
-                result.append((2, int(token)))
+        match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)*)(.*)", text)
+        if not match:
+            raise VersionRangeError("Invalid Maven version")
+        numeric = [int(item) for item in match.group(1).split(".")]
+        while len(numeric) > 1 and numeric[-1] == 0:
+            numeric.pop()
+        suffix = match.group(2).strip("-._+")
+        if not suffix:
+            qualifier: tuple[int, Any] = (1, 0)
+        else:
+            qmatch = re.match(r"([a-z]+)(.*)", suffix)
+            if qmatch:
+                qname, qtail = qmatch.groups()
+                qvalue = qualifier_order.get(qname, qname)
+                qualifier = (1, qvalue)
+                if qtail:
+                    numeric_tail = re.fullmatch(r"[.-]?([0-9]+)", qtail)
+                    if numeric_tail:
+                        qualifier = (1, (qvalue, int(numeric_tail.group(1))))
+            elif suffix.isdigit():
+                qualifier = (2, int(suffix))
             else:
-                result.append((1, qualifier_order.get(token, token)))
-        while result and result[-1] in {(2, 0), (1, 0)}:
-            result.pop()
-        return result
+                raise VersionRangeError("Unsupported Maven qualifier")
+        return numeric, qualifier
 
-    a, b = tokens(left), tokens(right)
-    for index in range(max(len(a), len(b))):
-        x = a[index] if index < len(a) else (1, 0)
-        y = b[index] if index < len(b) else (1, 0)
-        if x != y:
-            if x[0] != y[0]:
-                return -1 if x[0] < y[0] else 1
-            return (x[1] > y[1]) - (x[1] < y[1])
-    return 0
+    a, aq = parse(left)
+    b, bq = parse(right)
+    size = max(len(a), len(b))
+    a.extend([0] * (size - len(a)))
+    b.extend([0] * (size - len(b)))
+    if a != b:
+        return (a > b) - (a < b)
+    if aq[0] != bq[0]:
+        return (aq[0] > bq[0]) - (aq[0] < bq[0])
+    return (aq[1] > bq[1]) - (aq[1] < bq[1])
 
 
 def _legacy_parts(value: str) -> tuple[tuple[int, object], ...]:

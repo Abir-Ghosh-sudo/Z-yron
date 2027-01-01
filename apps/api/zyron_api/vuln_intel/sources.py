@@ -84,12 +84,15 @@ def normalize_nvd(item: dict[str, Any]) -> AdvisoryRecord | None:
                     "nodes": configuration.get("nodes", []),
                 }))
 
-    def collect_vulnerable_leaves(expression: dict[str, Any]) -> None:
+    def collect_vulnerable_leaves(
+        expression: dict[str, Any], root_expression: dict[str, Any] | None = None,
+    ) -> None:
+        root_expression = root_expression or expression
         for child in expression.get("children", []):
             if child.get("kind") == "operator":
-                collect_vulnerable_leaves(child)
+                collect_vulnerable_leaves(child, root_expression)
                 continue
-            if child.get("vulnerable") is not True:
+            if child.get("vulnerable") is not True or child.get("versionStartExcluding"):
                 continue
             parts = str(child.get("criteria", "")).split(":")
             if len(parts) < 6 or parts[2] not in {"a", "o", "h"}:
@@ -101,7 +104,7 @@ def normalize_nvd(item: dict[str, Any]) -> AdvisoryRecord | None:
                  "versions": [], "fixed_versions": []},
             )
             record["ranges"].append({
-                "type": "NVD_CPE_CONFIGURATION", "expression": expression,
+                "type": "NVD_CPE_CONFIGURATION", "expression": root_expression,
             })
             fixed = child.get("versionEndExcluding")
             if isinstance(fixed, str):
@@ -185,7 +188,7 @@ def normalize_ghsa(item: dict[str, Any]) -> AdvisoryRecord | None:
     """Normalize a reviewed GitHub Security Advisory with source provenance."""
     identifier = item.get("ghsa_id")
     if not isinstance(identifier, str) or not re.fullmatch(
-        r"GHSA-[23456789cfghjmpqrstvwx]{4}-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}",
+        r"GHSA-[23456789cfghjmpqrstvwx]{4}-[23456789cfghjmpqrstvwx]{4}-[23456789cfghjmpqrstvwx]{4}",
         identifier, re.I,
     ):
         return None
