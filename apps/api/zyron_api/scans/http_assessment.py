@@ -251,6 +251,8 @@ def issue_technique_id(issue: str) -> int | None:
         return 23
     if issue.startswith("cookie-"):
         return 19
+    if issue in {"dom-inline-event-handler", "dom-javascript-url"}:
+        return 2
     if issue.startswith("clickjacking-") or issue == "duplicate-security-header:x-frame-options":
         return 24
     if issue == "public-api-schema":
