@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import os
 import re
+from urllib.parse import urlsplit
 from typing import Any
 
 import httpx
@@ -33,6 +34,10 @@ async def execute_remote_sandbox(
     key = os.getenv("ZYRON_SANDBOX_CLIENT_KEY", "")
     if not all((endpoint, ca, cert, key)):
         raise RemoteSandboxError("Remote sandbox mTLS configuration is incomplete")
+    parsed_endpoint = urlsplit(endpoint)
+    if (parsed_endpoint.scheme != "https" or not parsed_endpoint.hostname or parsed_endpoint.username
+            or parsed_endpoint.password or parsed_endpoint.query or parsed_endpoint.fragment):
+        raise RemoteSandboxError("Remote sandbox endpoint must be an HTTPS URL without credentials or query parameters")
     if len(workspace_archive) > 32 * 1024 * 1024:
         raise ValueError("workspace archive exceeds 32 MiB")
     payload = {
@@ -47,9 +52,19 @@ async def execute_remote_sandbox(
         async with httpx.AsyncClient(
             verify=ca, cert=(cert, key), timeout=timeout, follow_redirects=False
         ) as client:
-            response = await client.post(endpoint + "/v1/execute", json=payload)
-            response.raise_for_status()
-            result = response.json()
+            async with client.stream("POST", endpoint + "/v1/execute", json=payload) as response:
+                response.raise_for_status()
+                declared = response.headers.get("content-length")
+                if declared is not None and (not declared.isdigit() or int(declared) > 48 * 1024 * 1024):
+                    raise RemoteSandboxError("Sandbox worker response exceeds the transfer limit")
+                chunks: list[bytes] = []
+                received = 0
+                async for chunk in response.aiter_bytes():
+                    received += len(chunk)
+                    if received > 48 * 1024 * 1024:
+                        raise RemoteSandboxError("Sandbox worker response exceeds the transfer limit")
+                    chunks.append(chunk)
+                result = httpx.Response(200, content=b"".join(chunks)).json()
     except (httpx.HTTPError, ValueError) as exc:
         raise RemoteSandboxError("Sandbox worker request failed") from exc
     if not isinstance(result, dict) or result.get("job_id") != job_id:
