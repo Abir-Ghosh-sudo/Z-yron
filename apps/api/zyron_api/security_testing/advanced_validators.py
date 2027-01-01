@@ -14,6 +14,7 @@ from typing import Any, ClassVar
 
 
 TECHNIQUES: dict[str, int] = {
+    "sqli": 1, "xss": 2, "ssrf": 4, "ssti": 5, "command_injection": 11,
     "jwt": 21, "oauth": 22, "privilege_escalation": 39,
     "request_smuggling": 14, "cache_poisoning": 34,
     "cache_deception": 35, "subdomain_takeover": 36,
@@ -142,6 +143,73 @@ class BaseAdapter:
     def _assess(self, facts: dict[str, Any]) -> tuple[str, float]:
         raise NotImplementedError
 
+
+
+class SQLInjectionStagingAdapter(BaseAdapter):
+    technique = "sqli"
+    required = ("staging_harness", "control_result_fingerprint", "test_result_fingerprint", "database_error_class", "differential_reproduced", "canary_id")
+    def _assess(self, f: dict[str, Any]) -> tuple[str, float]:
+        if not _bool(f, "staging_harness"):
+            raise ValidationInputError("SQL injection validation requires an isolated staging harness")
+        for key in ("control_result_fingerprint", "test_result_fingerprint", "database_error_class", "canary_id"):
+            if not isinstance(f[key], str) or not f[key] or len(f[key]) > 160:
+                raise ValidationInputError("SQL staging evidence identifiers must be bounded strings")
+        signal = (_bool(f, "differential_reproduced") and f["control_result_fingerprint"] != f["test_result_fingerprint"] and f["database_error_class"] not in {"none", "unknown"})
+        return ("query_behavior_differential" if signal else "no_issue_observed", 0.75 if signal else 0.90)
+
+
+class XSSStagingAdapter(BaseAdapter):
+    technique = "xss"
+    required = ("staging_harness", "canary_id", "rendered_canary_id", "html_encoded", "executable_context_observed", "sink_fingerprint")
+    def _assess(self, f: dict[str, Any]) -> tuple[str, float]:
+        if not _bool(f, "staging_harness"):
+            raise ValidationInputError("XSS validation requires an isolated staging harness")
+        for key in ("canary_id", "rendered_canary_id", "sink_fingerprint"):
+            if not isinstance(f[key], str) or not f[key] or len(f[key]) > 160:
+                raise ValidationInputError("XSS staging evidence identifiers must be bounded strings")
+        signal = f["canary_id"] == f["rendered_canary_id"] and not _bool(f, "html_encoded") and _bool(f, "executable_context_observed")
+        return ("unencoded_canary_in_executable_context" if signal else "no_issue_observed", 0.76 if signal else 0.91)
+
+
+class SSRFStagingAdapter(BaseAdapter):
+    technique = "ssrf"
+    required = ("staging_harness", "callback_id", "callback_observed", "callback_source_verified", "controlled_callback_destination", "internal_destination_accessed")
+    def _assess(self, f: dict[str, Any]) -> tuple[str, float]:
+        if not _bool(f, "staging_harness"):
+            raise ValidationInputError("SSRF validation requires a controlled staging harness")
+        if not isinstance(f["callback_id"], str) or not f["callback_id"] or len(f["callback_id"]) > 160:
+            raise ValidationInputError("SSRF callback identifier must be bounded")
+        if _bool(f, "internal_destination_accessed"):
+            raise ValidationInputError("internal destination access is forbidden in this adapter")
+        signal = _bool(f, "callback_observed") and _bool(f, "callback_source_verified") and _bool(f, "controlled_callback_destination")
+        return ("controlled_callback_received" if signal else "no_issue_observed", 0.78 if signal else 0.92)
+
+
+class SSTIStagingAdapter(BaseAdapter):
+    technique = "ssti"
+    required = ("staging_harness", "canary_id", "literal_control_fingerprint", "rendered_output_fingerprint", "template_evaluation_observed")
+    def _assess(self, f: dict[str, Any]) -> tuple[str, float]:
+        if not _bool(f, "staging_harness"):
+            raise ValidationInputError("SSTI validation requires an isolated staging harness")
+        for key in ("canary_id", "literal_control_fingerprint", "rendered_output_fingerprint"):
+            if not isinstance(f[key], str) or not f[key] or len(f[key]) > 160:
+                raise ValidationInputError("SSTI staging evidence identifiers must be bounded strings")
+        signal = _bool(f, "template_evaluation_observed") and f["literal_control_fingerprint"] != f["rendered_output_fingerprint"]
+        return ("template_evaluation_differential" if signal else "no_issue_observed", 0.75 if signal else 0.91)
+
+
+class CommandInjectionStagingAdapter(BaseAdapter):
+    technique = "command_injection"
+    required = ("staging_harness", "canary_id", "execution_canary_observed", "execution_audit_verified", "side_effects_detected")
+    def _assess(self, f: dict[str, Any]) -> tuple[str, float]:
+        if not _bool(f, "staging_harness"):
+            raise ValidationInputError("command injection validation requires isolated staging")
+        if not isinstance(f["canary_id"], str) or not f["canary_id"] or len(f["canary_id"]) > 160:
+            raise ValidationInputError("command execution canary identifier must be bounded")
+        if _bool(f, "side_effects_detected"):
+            raise ValidationInputError("state-changing side effects invalidate command validation")
+        signal = _bool(f, "execution_canary_observed") and _bool(f, "execution_audit_verified")
+        return ("execution_canary_confirmed_by_harness" if signal else "no_issue_observed", 0.77 if signal else 0.93)
 
 class JWTValidationAdapter(BaseAdapter):
     technique = "jwt"
@@ -317,6 +385,8 @@ class InformationDisclosureAdapter(BaseAdapter):
 
 ADAPTERS: dict[str, BaseAdapter] = {
     cls.technique: cls() for cls in (
+        SQLInjectionStagingAdapter, XSSStagingAdapter, SSRFStagingAdapter,
+        SSTIStagingAdapter, CommandInjectionStagingAdapter,
         JWTValidationAdapter, OAuthMisconfigurationAdapter, PrivilegeEscalationAdapter,
         RequestSmugglingAdapter, CachePoisoningAdapter, CacheDeceptionAdapter,
         SubdomainTakeoverAdapter, DNSRebindingAdapter, RaceConditionAdapter,
