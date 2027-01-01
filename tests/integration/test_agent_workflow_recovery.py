@@ -85,7 +85,7 @@ async def test_connected_agent_handshake_task_claim_and_completion_roundtrip():
 async def test_workflow_database_lease_recovers_after_simulated_worker_crash():
     from zyron_api.persistence.db_pool import connection
     from zyron_api.persistence.workflows import (
-        claim_recoverable_workflows, create_workflow_checkpoint,
+        claim_recoverable_workflows, create_workflow_checkpoint, renew_workflow_lease,
     )
 
     workflow_id = uuid4()
@@ -105,6 +105,9 @@ async def test_workflow_database_lease_recovers_after_simulated_worker_crash():
         assert len(claimed) == 1
         assert claimed[0]["owner_id"] == owner
         assert claimed[0]["state_json"]["events"][0]["task_id"] == "recon"
+        assert await renew_workflow_lease(
+            workflow_id=workflow_id, owner_id=owner, lease_seconds=30,
+        )
 
         # A second worker cannot acquire the live lease.
         second_claim = await claim_recoverable_workflows(limit=10, lease_seconds=30)
