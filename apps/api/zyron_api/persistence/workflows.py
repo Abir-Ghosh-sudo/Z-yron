@@ -110,7 +110,7 @@ async def claim_recoverable_workflows(
                           AND (lease_until IS NULL OR lease_until < NOW())
                           AND (%s IS NULL OR owner_id = %s)
                         ORDER BY updated_at
-                        FOR UPDATE SKIP LOCKED LIMIT %s
+                        LIMIT %s FOR UPDATE SKIP LOCKED
                    )
                    UPDATE agent_workflows AS workflow
                       SET lease_until=NOW() + (%s * INTERVAL '1 second'),
