@@ -175,3 +175,43 @@ async def test_safe_dast_rechecks_scope_before_each_network_request(monkeypatch)
     )
 
     assert scope_check.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_safe_transport_allows_only_explicit_read_only_discovery_paths(monkeypatch):
+    monkeypatch.setattr(
+        safe_http_dast, "_resolve_public",
+        AsyncMock(return_value=(ip_address("93.184.216.34"),)),
+    )
+
+    class Reader:
+        async def readuntil(self, separator):
+            return b"HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\n\\r\\n"
+
+    class Writer:
+        def write(self, data):
+            self.data = data
+
+        async def drain(self):
+            return None
+
+        def close(self):
+            pass
+
+        async def wait_closed(self):
+            return None
+
+    async def connect(**kwargs):
+        return Reader(), Writer()
+
+    monkeypatch.setattr(safe_http_dast.asyncio, "open_connection", connect)
+    for path in safe_http_dast.SAFE_DISCOVERY_PATHS:
+        status, _, _ = await safe_http_dast._request_headers(
+            "https://staging.example.test", method="GET", path=path,
+        )
+        assert status == 200
+
+    with pytest.raises(ValueError, match="Unsupported safe assessment request"):
+        await safe_http_dast._request_headers(
+            "https://staging.example.test", method="GET", path="/admin/delete",
+        )
