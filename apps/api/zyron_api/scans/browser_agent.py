@@ -216,6 +216,7 @@ async def run_browser_assessment(
     *,
     scope_snapshot: ScopeSnapshot,
     max_pages: int = 8,
+    max_depth: int = 2,
     login: dict[str, str] | None = None,
     timeout_ms: int = 15_000,
     replay_requests: list[dict[str, Any]] | None = None,
@@ -224,6 +225,8 @@ async def run_browser_assessment(
     enforce_scope(target_origin, scope_snapshot)
     if not 1 <= max_pages <= 100:
         raise ValueError("max_pages must be between 1 and 100")
+    if not 0 <= max_depth <= 4:
+        raise ValueError("max_depth must be between 0 and 4")
     if not 3_000 <= timeout_ms <= 30_000:
         raise ValueError("timeout_ms must be between 3000 and 30000")
     try:
@@ -237,7 +240,7 @@ async def run_browser_assessment(
     result = BrowserAssessmentResult()
     cookie_metadata: list[dict[str, Any]] = []
     replay_results: list[dict[str, Any]] = []
-    queue: deque[str] = deque([target_origin])
+    queue: deque[tuple[str, int]] = deque([(target_origin, 0)])
     seen: set[str] = set()
     last_browser_request_at: float | None = None
     browser_request_count = 0
@@ -331,8 +334,8 @@ async def run_browser_assessment(
                     result.login_success = None
                 # Credentials are not copied into result, logs, traces, or storage state.
             while queue and len(seen) < max_pages:
-                url = queue.popleft()
-                if url in seen:
+                url, depth = queue.popleft()
+                if depth > max_depth or url in seen:
                     continue
                 enforce_scope(url, scope_snapshot)
                 seen.add(url)
@@ -382,7 +385,8 @@ async def run_browser_assessment(
                         except ScopeError:
                             continue
                         if link not in seen and link not in queue:
-                            queue.append(link)
+                            if depth < max_depth:
+                                queue.append((link, depth + 1))
                     js_metadata = await page.evaluate(
                         """() => ({
                             resources: performance.getEntriesByType('resource')
@@ -475,6 +479,8 @@ async def run_browser_assessment(
 
     return {
         "visited_pages": result.visited_pages,
+        "crawl_max_depth": max_depth,
+        "crawl_depth_enforced": True,
         "discovered_endpoints": sorted(result.discovered_endpoints),
         "api_endpoints": sorted(result.api_endpoints),
         "javascript_resources": sorted(result.javascript_resources),
