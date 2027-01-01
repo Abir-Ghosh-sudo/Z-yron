@@ -392,10 +392,20 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                         "non_destructive": True,
                     },
                 )
+                browser_issues: list[str] = []
+                for item in browser_result["cookie_security_findings"]:
+                    for issue in item.get("issues", []):
+                        browser_issues.append(f"cookie-{issue}")
+                for item in browser_result["dom_security_findings"]:
+                    if item.get("type") == "inline-event-handlers-present":
+                        browser_issues.append("dom-inline-event-handler")
+                    elif item.get("type") == "javascript-url-attributes-present":
+                        browser_issues.append("dom-javascript-url")
+                browser_issues = sorted(set(browser_issues))
                 return {
                     "target_origin": planned.target_origin,
                     "scanner": planned.tool_id,
-                    "issues": [],
+                    "issues": browser_issues,
                     "visited_pages": browser_result["visited_pages"],
                     "discovered_endpoints": browser_result["discovered_endpoints"],
                     "api_endpoints": browser_result["api_endpoints"],
@@ -558,10 +568,9 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         scanner_output = dependency.output
         issue_list = scanner_output.get("issues", [])
         technique_ids = sorted({
-            23 if issue.startswith("cors-") else 40
+            technique_id
             for issue in issue_list
-            if issue.startswith("cors-") or issue.startswith("server-")
-            or issue == "public-api-schema"
+            if (technique_id := http_assessment.issue_technique_id(issue)) is not None
         })
         recommendations = []
         for technique_id in technique_ids:
@@ -578,11 +587,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 })
                 matching_issues = [
                     issue for issue in issue_list
-                    if (technique_id == 23 and issue.startswith("cors-"))
-                    or (technique_id == 40 and (
-                        issue in {"server", "x-powered-by", "x-aspnet-version"}
-                        or issue == "public-api-schema"
-                    ))
+                    if http_assessment.issue_technique_id(issue) == technique_id
                 ]
                 for issue in matching_issues:
                     confidence = calculate_confidence(
@@ -592,14 +597,20 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                     )
                     await record_pipeline_finding(
                         scan_id=scan_id, agent_id="local-evidence-review",
-                        category="Browser Security" if technique_id == 23 else "Information Disclosure",
+                        category=(
+                            "Session Security" if technique_id == 19
+                            else "Cross-Site Scripting Indicators" if technique_id == 2
+                            else "Browser Security" if technique_id in {23, 24}
+                            else "Information Disclosure"
+                        ),
                         severity="low", confidence=confidence, status="potential",
                         title=f"Passive assessment indicator: {issue}",
                         target=planned.target_origin,
                         evidence={
                             "issue": issue, "technique_id": technique_id,
                             "independent_verification": "not_available",
-                            "scanner": "passive_http_metadata",
+                            "scanner": str(scanner_output.get("scanner", "unknown")),
+                            "source": "scope-authorized browser or HTTP metadata assessment",
                         },
                         remediation=str(guidance["recommendation"]),
                     )
