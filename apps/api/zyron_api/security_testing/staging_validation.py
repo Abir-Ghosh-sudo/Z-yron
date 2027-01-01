@@ -87,16 +87,22 @@ async def validate_staging_control(
         limits=httpx.Limits(max_connections=1, max_keepalive_connections=0),
     )
     try:
-        response = await transport.get(url, headers=headers)
-        if response.is_redirect:
-            raise StagingValidationError("Staging proof endpoint redirects are forbidden")
-        if response.status_code != 200:
-            raise StagingValidationError(f"Staging proof endpoint returned HTTP {response.status_code}")
-        if len(response.content) > _MAX_RESPONSE_BYTES:
-            raise StagingValidationError("Staging proof response exceeds size limit")
+        async with transport.stream("GET", url, headers=headers) as response:
+            if response.is_redirect:
+                raise StagingValidationError("Staging proof endpoint redirects are forbidden")
+            if response.status_code != 200:
+                raise StagingValidationError(f"Staging proof endpoint returned HTTP {response.status_code}")
+            chunks: list[bytes] = []
+            size = 0
+            async for chunk in response.aiter_bytes():
+                size += len(chunk)
+                if size > _MAX_RESPONSE_BYTES:
+                    raise StagingValidationError("Staging proof response exceeds size limit")
+                chunks.append(chunk)
         try:
-            body = response.json()
-        except ValueError as exc:
+            import json
+            body = json.loads(b"".join(chunks))
+        except (ValueError, UnicodeDecodeError) as exc:
             raise StagingValidationError("Staging proof response is not valid JSON") from exc
         if not isinstance(body, dict):
             raise StagingValidationError("Staging proof response must be an object")
