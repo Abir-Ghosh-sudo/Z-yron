@@ -45,3 +45,42 @@ def test_mcp_tool_arguments_require_object_and_known_tool():
     assert not _validate_tool_arguments("agent_hub_get_task", [])
     assert not _validate_tool_arguments("not-a-tool", {})
     assert not _validate_tool_arguments(None, {})
+
+
+def test_external_mcp_schema_validator_rejects_unknown_fields_and_wrong_types():
+    from zyron_cli.mcp_client import validate_tool_arguments
+    schema = {
+        "type": "object", "required": ["path"],
+        "properties": {
+            "path": {"type": "string", "minLength": 1, "maxLength": 100},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+        },
+        "additionalProperties": False,
+    }
+    assert validate_tool_arguments(schema, {"path": "src/main.py", "limit": 5})
+    assert not validate_tool_arguments(schema, {"path": "src/main.py", "limit": True})
+    assert not validate_tool_arguments(schema, {"path": "src/main.py", "owner": "other"})
+    assert not validate_tool_arguments(schema, {"limit": 5})
+
+
+@pytest.mark.asyncio
+async def test_external_mcp_client_blocks_destructive_tool_without_opt_in():
+    from zyron_cli.mcp_client import MCPHTTPClient
+    client = MCPHTTPClient("http://127.0.0.1:8080/mcp")
+    async def list_tools():
+        return [{
+            "name": "delete_project",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+            "annotations": {"destructiveHint": True, "readOnlyHint": False},
+        }]
+    async def rpc(method, params=None):
+        return {"content": [{"type": "text", "text": "ok"}]}
+    client.list_tools = list_tools
+    client._rpc = rpc
+    with pytest.raises(PermissionError):
+        await client.call_tool("delete_project", {}, ["mcp_tools"])
+    result = await client.call_tool(
+        "delete_project", {}, ["mcp_tools"], allow_destructive=True,
+    )
+    assert result["content"][0]["text"] == "ok"
+    await client.close()
