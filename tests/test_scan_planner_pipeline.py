@@ -160,7 +160,7 @@ def test_unverified_evidence_never_becomes_confirmed():
 def test_default_compose_starts_scan_worker_and_outbox_dispatcher():
     root = Path(__file__).resolve().parents[1]
     compose = (root / "docker-compose.yml").read_text()
-    worker = compose.split("\n  worker:\n", 1)[1].split("\n  sandbox-worker:", 1)[0]
+    worker = compose.split("\n  worker:\n", 1)[1].split("\n  vuln-intel-worker:", 1)[0]
     assert "profiles:" not in worker
     assert "zyron_api.worker_main" in worker
     assert "worker:" in compose

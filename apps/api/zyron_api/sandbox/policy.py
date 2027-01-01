@@ -79,6 +79,7 @@ def build_docker_argv(
         "--network=none",
         "--ipc=private",
         "--cgroupns=private",
+        "--uts=private",
         "--read-only",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges:true",
