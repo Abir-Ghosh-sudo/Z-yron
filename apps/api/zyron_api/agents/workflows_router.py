@@ -408,6 +408,7 @@ async def execute_workflow(
                     lease_ok = await renew_workflow_lease(
                         workflow_id=UUID(workflow_id),
                         owner_id=principal.user_id,
+                        expected_version=checkpoint_version,
                         lease_seconds=60,
                     )
                     if not lease_ok:
