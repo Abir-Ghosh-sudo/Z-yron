@@ -127,7 +127,7 @@ async def claim_recoverable_workflows(
 
 
 async def renew_workflow_lease(
-    *, workflow_id: UUID, owner_id: str, lease_seconds: int = 60,
+    *, workflow_id: UUID, owner_id: str, expected_version: int, lease_seconds: int = 60,
 ) -> bool:
     """Renew an active workflow lease without changing its checkpoint version."""
     if not 5 <= lease_seconds <= 900:
@@ -138,10 +138,10 @@ async def renew_workflow_lease(
                 """UPDATE agent_workflows
                       SET lease_until=NOW() + (%s * INTERVAL '1 second'),
                           updated_at=NOW()
-                    WHERE workflow_id=%s AND owner_id=%s
+                    WHERE workflow_id=%s AND owner_id=%s AND version=%s
                       AND status IN ('pending','running')
                     RETURNING workflow_id""",
-                (lease_seconds, workflow_id, owner_id),
+                (lease_seconds, workflow_id, owner_id, expected_version),
             )
             return await cur.fetchone() is not None
 
