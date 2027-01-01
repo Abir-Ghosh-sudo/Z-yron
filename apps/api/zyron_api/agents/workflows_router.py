@@ -15,6 +15,7 @@ from zyron_api.auth.rbac import Permission, has_permissions
 from zyron_api.agents.permissions import UnknownAgentCapability, permissions_for_capabilities
 from zyron_api.orchestration.engine import OrchestrationEngine
 from zyron_api.orchestration.assessment_plan import build_assessment_plan
+from zyron_api.orchestration.agent_discovery import discover_role_candidates, select_assessment_agents
 from zyron_api.orchestration.models import AgentTask, WorkflowPlan
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.workflows import (
@@ -25,6 +26,7 @@ from zyron_api.persistence.agent_tasks import (
     cancel_agent_task, create_agent_task, get_agent_task,
 )
 from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
+from zyron_api.persistence.agents import list_agent_connections
 
 router = APIRouter(prefix="/api/v1/agent-hub", tags=["multi-agent-workflows"])
 
@@ -65,10 +67,46 @@ class AssessmentWorkflowRequest(BaseModel):
     max_concurrency: int = Field(default=4, ge=1, le=16)
 
 
+class AgentDiscoveryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    roles: list[str] = Field(default_factory=lambda: [
+        "recon", "web_security", "api_security", "code_audit",
+        "vulnerability_intel", "evidence_validator", "reporting",
+    ], min_length=3, max_length=15)
+
+
 class AgentTaskFailure(RuntimeError):
     def __init__(self, error_code: str) -> None:
         self.error_code = error_code
         super().__init__(error_code)
+
+
+@router.post("/workflows/discover-assessment-agents")
+async def discover_assessment_agents(
+    payload: AgentDiscoveryRequest,
+    principal: Principal = Depends(require_permissions(Permission.AGENT_MANAGE)),
+) -> dict[str, object]:
+    """Discover live owner-connected agents and propose a deterministic role mapping."""
+    try:
+        rows = await list_agent_connections(owner_id=principal.user_id, limit=100)
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Agent Hub persistence is unavailable") from None
+    discovered = discover_role_candidates(rows)
+    try:
+        selected = select_assessment_agents(discovered, requested_roles=payload.roles)
+    except ValueError as exc:
+        return {
+            "status": "needs_agents",
+            "candidates": {role: discovered.get(role, []) for role in payload.roles},
+            "selection_error": str(exc),
+            "requires_owner_approval": True,
+        }
+    return {
+        "status": "ready_for_approval",
+        "selected": selected,
+        "requires_owner_approval": True,
+        "note": "Selection is a proposal only; no agent task is dispatched.",
+    }
 
 
 @router.post("/workflows/execute-assessment")
