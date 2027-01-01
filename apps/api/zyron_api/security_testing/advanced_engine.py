@@ -90,7 +90,7 @@ def verify_evidence(result: AdapterResult, *, expected_adapter: str,
     """Independently validate provenance, bounds, and evidence shape."""
     if result.adapter != expected_adapter or result.technique_id != expected_technique_id:
         return False, "adapter_or_technique_mismatch"
-    if not 1 <= result.technique_id <= 40 or not 0 <= result.confidence <= 1:
+    if not 1 <= result.technique_id <= 41 or not 0 <= result.confidence <= 1:
         return False, "invalid_numeric_bounds"
     if result.outcome not in {"confirmed_by_adapter", "potential_cross_identity_exposure",
                               "no_differential_exposure_observed", "inconclusive"}:
