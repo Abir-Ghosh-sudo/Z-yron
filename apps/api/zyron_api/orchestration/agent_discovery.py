@@ -99,6 +99,9 @@ def select_assessment_agents(
     required = {"recon", "evidence_validator", "reporting"}
     if not required.issubset(roles):
         raise ValueError("recon, evidence_validator and reporting are required")
+    missing_core = sorted(role for role in required if not discovered.get(role))
+    if missing_core:
+        raise ValueError("no live agent satisfies required roles: " + ", ".join(missing_core))
     selected: dict[str, dict[str, object]] = {}
     used: set[str] = set()
     for role in roles:
