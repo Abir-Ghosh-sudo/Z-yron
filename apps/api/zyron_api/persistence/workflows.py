@@ -109,7 +109,7 @@ async def claim_recoverable_workflows(
                        SELECT workflow_id FROM agent_workflows
                         WHERE status IN ('pending','running')
                           AND (lease_until IS NULL OR lease_until < NOW())
-                          AND (%s IS NULL OR owner_id = %s)
+                          AND (%s::text IS NULL OR owner_id = %s)
                         ORDER BY updated_at
                         LIMIT %s FOR UPDATE SKIP LOCKED
                    )
