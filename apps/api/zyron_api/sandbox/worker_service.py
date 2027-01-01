@@ -11,6 +11,7 @@ import ssl
 import tempfile
 import sqlite3
 import time
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
@@ -47,7 +48,7 @@ def _job_db() -> sqlite3.Connection:
 
 def _claim_persistent_job(job_id: str) -> bool:
     now = int(time.time())
-    with _job_db() as db:
+    with closing(_job_db()) as db, db:
         row = db.execute("SELECT status, lease_until FROM sandbox_jobs WHERE job_id = ?", (job_id,)).fetchone()
         if row and row[0] == "completed":
             return False
@@ -58,12 +59,12 @@ def _claim_persistent_job(job_id: str) -> bool:
 
 
 def _complete_persistent_job(job_id: str) -> None:
-    with _job_db() as db:
+    with closing(_job_db()) as db, db:
         db.execute("UPDATE sandbox_jobs SET status='completed', lease_until=0, updated_at=? WHERE job_id=? AND status='running'", (int(time.time()), job_id))
 
 
 def _validate_image_provenance(image: str) -> None:
-    allowed = {item.strip() for item in _required("ZYRON_SANDBOX_ALLOWED_IMAGES").splitlines() if item.strip()}
+    allowed = {item.strip() for item in _required("ZYRON_SANDBOX_ALLOWED_IMAGES").replace(",", "\\n").splitlines() if item.strip()}
     if image not in allowed:
         raise ValueError("image_digest_not_allowlisted")
     manifest_path = Path(_required("ZYRON_SANDBOX_IMAGE_SIGNATURES"))
