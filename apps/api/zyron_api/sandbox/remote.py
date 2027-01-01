@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import os
 import re
+import asyncio
+from contextlib import suppress
 from urllib.parse import urlsplit
 from typing import Any
 
@@ -52,19 +54,24 @@ async def execute_remote_sandbox(
         async with httpx.AsyncClient(
             verify=ca, cert=(cert, key), timeout=timeout, follow_redirects=False
         ) as client:
-            async with client.stream("POST", endpoint + "/v1/execute", json=payload) as response:
-                response.raise_for_status()
-                declared = response.headers.get("content-length")
-                if declared is not None and (not declared.isdigit() or int(declared) > 48 * 1024 * 1024):
-                    raise RemoteSandboxError("Sandbox worker response exceeds the transfer limit")
-                chunks: list[bytes] = []
-                received = 0
-                async for chunk in response.aiter_bytes():
-                    received += len(chunk)
-                    if received > 48 * 1024 * 1024:
+            try:
+                async with client.stream("POST", endpoint + "/v1/execute", json=payload) as response:
+                    response.raise_for_status()
+                    declared = response.headers.get("content-length")
+                    if declared is not None and (not declared.isdigit() or int(declared) > 48 * 1024 * 1024):
                         raise RemoteSandboxError("Sandbox worker response exceeds the transfer limit")
-                    chunks.append(chunk)
-                result = httpx.Response(200, content=b"".join(chunks)).json()
+                    chunks: list[bytes] = []
+                    received = 0
+                    async for chunk in response.aiter_bytes():
+                        received += len(chunk)
+                        if received > 48 * 1024 * 1024:
+                            raise RemoteSandboxError("Sandbox worker response exceeds the transfer limit")
+                        chunks.append(chunk)
+                    result = httpx.Response(200, content=b"".join(chunks)).json()
+            except asyncio.CancelledError:
+                with suppress(Exception):
+                    await asyncio.shield(client.delete(endpoint + "/v1/jobs/" + job_id, timeout=5))
+                raise
     except (httpx.HTTPError, ValueError) as exc:
         raise RemoteSandboxError("Sandbox worker request failed") from exc
     if not isinstance(result, dict) or result.get("job_id") != job_id:
