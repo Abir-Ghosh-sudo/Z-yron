@@ -224,7 +224,7 @@ def normalize_ghsa(item: dict[str, Any]) -> AdvisoryRecord | None:
             ecosystem = ecosystem_aliases.get(ecosystem.casefold(), ecosystem)
             raw_range = vulnerability.get("vulnerable_version_range")
             first_patched = vulnerability.get("first_patched_version")
-            fixed = first_patched.get("identifier") if isinstance(first_patched, dict) else None
+            fixed = (first_patched.get("identifier") if isinstance(first_patched, dict) else first_patched if isinstance(first_patched, str) else None)
             affected.append({
                 "ecosystem": ecosystem, "name": name.strip()[:300],
                 "ranges": ([{"type": "GHSA_RANGE", "raw": raw_range[:512]}]
@@ -240,8 +240,11 @@ def normalize_ghsa(item: dict[str, Any]) -> AdvisoryRecord | None:
     if severity not in {"critical", "high", "medium", "low", "unknown"}:
         severity = "unknown"
     references = item.get("references", [])
-    refs = [entry["url"] for entry in references
-            if isinstance(entry, dict) and isinstance(entry.get("url"), str)] if isinstance(references, list) else []
+    refs = [
+        entry if isinstance(entry, str) else entry.get("url")
+        for entry in references
+        if isinstance(entry, str) or (isinstance(entry, dict) and isinstance(entry.get("url"), str))
+    ] if isinstance(references, list) else []
     published, modified = item.get("published_at"), item.get("updated_at") or item.get("published_at")
     raw = json.dumps(item, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return AdvisoryRecord(
@@ -273,7 +276,7 @@ async def fetch_ghsa_page(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     params = {
-        "type": "reviewed", "updated": f">={updated_since.astimezone(UTC).date().isoformat()}",
+        "type": "reviewed", "updated": f">={updated_since.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')}",
         "sort": "updated", "direction": "asc", "per_page": per_page, "page": page,
     }
     async with httpx.AsyncClient(
