@@ -293,7 +293,7 @@ async def _certificate_transparency(hostname: str) -> list[str]:
         names = row.get("name_value", "")
         if not isinstance(names, str):
             continue
-        for candidate in names.splitlines():
+        for candidate in names.replace("\\n", "\n").splitlines():
             candidate = candidate.strip().lower().rstrip(".")
             if candidate.startswith("*."):
                 candidate = candidate[2:]
@@ -340,6 +340,11 @@ async def run_recon(origin: str, *, scope_snapshot: ScopeSnapshot) -> dict[str, 
     }
 
     target = next(item for item in scope_snapshot.targets if item.origin == origin)
+    ct_names = await _certificate_transparency(hostname) if target.allow_certificate_transparency else []
+    ct_subdomains = [
+        {"hostname": name, "source": "certificate_transparency", "passive_only": True}
+        for name in ct_names if name != hostname
+    ]
     subdomains: list[dict[str, object]] = list(ct_subdomains)
     if target.allow_subdomains:
         semaphore = asyncio.Semaphore(MAX_CONCURRENT_PROBES)
@@ -374,12 +379,6 @@ async def run_recon(origin: str, *, scope_snapshot: ScopeSnapshot) -> dict[str, 
             }
 
     services = await asyncio.gather(*(check_port(candidate_port) for candidate_port in service_ports))
-    ct_names = await _certificate_transparency(hostname) if target.allow_certificate_transparency else []
-    ct_subdomains = [
-        {"hostname": name, "source": "certificate_transparency", "passive_only": True}
-        for name in ct_names if name != hostname
-    ]
-
     technology: dict[str, object] = {
         "http_server": None, "powered_by": None, "content_type": None,
         "tls": parsed.scheme == "https", "http_status": None,
