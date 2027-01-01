@@ -9,6 +9,8 @@ import os
 import re
 import ssl
 import tempfile
+import sqlite3
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
@@ -31,6 +33,67 @@ _MAX_CONNECTIONS = 8
 _REQUEST_TIMEOUT_SECONDS = 10
 _ACTIVE_JOB_IDS: set[str] = set()
 _JOB_LOCK = Lock()
+
+
+def _job_db() -> sqlite3.Connection:
+    path = os.getenv("ZYRON_SANDBOX_JOB_DB", "/var/lib/zyron-sandbox/jobs.sqlite3")
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=10)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA synchronous=FULL")
+    db.execute("CREATE TABLE IF NOT EXISTS sandbox_jobs (job_id TEXT PRIMARY KEY, status TEXT NOT NULL, lease_until INTEGER NOT NULL, updated_at INTEGER NOT NULL)")
+    return db
+
+
+def _claim_persistent_job(job_id: str) -> bool:
+    now = int(time.time())
+    with _job_db() as db:
+        row = db.execute("SELECT status, lease_until FROM sandbox_jobs WHERE job_id = ?", (job_id,)).fetchone()
+        if row and row[0] == "completed":
+            return False
+        if row and row[0] == "running" and row[1] > now:
+            return False
+        db.execute("INSERT INTO sandbox_jobs(job_id,status,lease_until,updated_at) VALUES(?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET status=excluded.status, lease_until=excluded.lease_until, updated_at=excluded.updated_at", (job_id, "running", now + 3600, now))
+        return True
+
+
+def _complete_persistent_job(job_id: str) -> None:
+    with _job_db() as db:
+        db.execute("UPDATE sandbox_jobs SET status='completed', lease_until=0, updated_at=? WHERE job_id=? AND status='running'", (int(time.time()), job_id))
+
+
+def _validate_image_provenance(image: str) -> None:
+    allowed = {item.strip() for item in _required("ZYRON_SANDBOX_ALLOWED_IMAGES").splitlines() if item.strip()}
+    if image not in allowed:
+        raise ValueError("image_digest_not_allowlisted")
+    manifest_path = Path(_required("ZYRON_SANDBOX_IMAGE_SIGNATURES"))
+    key_path = Path(_required("ZYRON_SANDBOX_IMAGE_PUBLIC_KEY"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    signature = manifest.get(image) if isinstance(manifest, dict) else None
+    if not isinstance(signature, str):
+        raise ValueError("image_signature_missing")
+    try:
+        import base64
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        public_key = serialization.load_pem_public_key(key_path.read_bytes())
+        if not isinstance(public_key, Ed25519PublicKey):
+            raise ValueError("image_provenance_key_must_be_ed25519")
+        public_key.verify(base64.b64decode(signature, validate=True), image.encode("ascii"))
+    except Exception as exc:
+        raise ValueError("image_signature_invalid") from exc
+
+
+def _cleanup_orphan_containers() -> None:
+    """Remove only containers carrying the dedicated Z-yron ownership label."""
+    import subprocess
+    try:
+        listed = subprocess.run(["docker", "ps", "-aq", "--filter", "label=com.zyron.managed=true"], check=True, capture_output=True, text=True, timeout=10)
+        ids = [item for item in listed.stdout.splitlines() if re.fullmatch(r"[a-f0-9]{12,64}", item)]
+        if ids:
+            subprocess.run(["docker", "rm", "--force", *ids], check=False, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError("sandbox_orphan_cleanup_failed") from exc
 
 
 def _certificate_common_names(certificate: dict[str, object]) -> frozenset[str]:
@@ -142,6 +205,7 @@ class _Handler(BaseHTTPRequestHandler):
                 raise ValueError("invalid_job_id")
             UUID(job_id)
             image = request["image"]
+            _validate_image_provenance(image)
             command = request["command"]
             archive = base64.b64decode(request["workspace_tar_b64"], validate=True)
             digest = request["workspace_sha256"]
@@ -157,6 +221,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             claimed = False
             try:
+                if not _claim_persistent_job(job_id):
+                    self._reply(409, {"error": "job_replay_or_already_running"})
+                    return
                 with _JOB_LOCK:
                     if job_id in _ACTIVE_JOB_IDS:
                         self._reply(409, {"error": "job_already_running"})
@@ -164,6 +231,7 @@ class _Handler(BaseHTTPRequestHandler):
                     _ACTIVE_JOB_IDS.add(job_id)
                     claimed = True
                 self._execute(job_id, image, tuple(command), archive)
+                _complete_persistent_job(job_id)
             finally:
                 if claimed:
                     with _JOB_LOCK:
@@ -215,6 +283,8 @@ def main() -> None:
     )
     if not allowed_clients or any(len(item) > 128 for item in allowed_clients):
         raise RuntimeError("ZYRON_SANDBOX_ALLOWED_CLIENT_CNS must contain bounded client certificate CNs")
+    _job_db().close()
+    _cleanup_orphan_containers()
     server = _BoundedThreadingHTTPServer((host, port), _Handler, allowed_clients)
     context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
