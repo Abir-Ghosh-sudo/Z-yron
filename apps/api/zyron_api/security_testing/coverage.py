@@ -23,7 +23,7 @@ def security_coverage_payload() -> dict[str, Any]:
             "name": technique.name,
             "static_rule_count": count,
             "static_analysis": "available" if count else "missing",
-            "dynamic_validation": ("safe_browser_and_passive_metadata" if technique.id in {2, 19, 23, 24, 40} else "not_implemented"),
+            "dynamic_validation": ("passive_metadata_only" if technique.id in {19, 23, 24, 40} else "safe_browser_indicator_only" if technique.id == 2 else "not_implemented"),
             "advanced_evidence_intake": "observation_ingest_only" if technique.id in {14, 21, 22, 34, 35, 36, 37, 38, 39, 40, 41} else "not_implemented",
             "offline_schema_review": "available" if technique.id in {16, 21, 22, 32, 33, 40} else "not_implemented",
             "runtime_identity_probe": "adapter_interface_available" if technique.id in {16, 17, 18, 19, 20, 39} else "not_implemented",
