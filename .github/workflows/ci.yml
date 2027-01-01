@@ -113,3 +113,32 @@ jobs:
       - name: Build production web application
         working-directory: apps/web
         run: npm run build
+
+  sandbox-docker-integration:
+    name: Real Docker sandbox integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+      - name: Install locked dependencies
+        run: uv sync --extra dev --frozen
+      - name: Pull sandbox test image and resolve immutable digest
+        id: image
+        run: |
+          docker pull python:3.12-alpine
+          image="$(docker image inspect python:3.12-alpine --format '{{index .RepoDigests 0}}')"
+          test -n "$image"
+          echo "digest=$image" >> "$GITHUB_OUTPUT"
+      - name: Run real Docker isolation and artifact integration test
+        env:
+          PYTHONPATH: apps/api
+          ZYRON_RUN_DOCKER_INTEGRATION: "1"
+          ZYRON_SANDBOX_TEST_IMAGE: ${{ steps.image.outputs.digest }}
+        run: uv run --frozen pytest -q tests/integration/test_sandbox_docker.py
