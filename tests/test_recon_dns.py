@@ -7,54 +7,58 @@ from zyron_api.scans import recon
 
 @pytest.mark.asyncio
 async def test_dns_record_query_collects_supported_public_metadata(monkeypatch) -> None:
-    class _Answer(list):
-        @property
-        def rrset(self):
-            return self
+    async def query(hostname: str, record_type: str) -> list[str]:
+        values = {
+            "A": ["93.184.216.34"],
+            "AAAA": ["2606:2800:220:1:248:1893:25c8:1946"],
+            "CNAME": ["edge.example.net."],
+            "MX": ["10 mail.example.net."],
+            "NS": ["ns1.example.net."],
+            "TXT": ["v=spf1 -all"],
+            "SOA": ["ns1.example.net. hostmaster.example.net. 1 2 3 4 5"],
+            "CAA": ['0 issue "letsencrypt.org"'],
+        }
+        return values[record_type]
 
-    class _Resolver:
-        def __init__(self, *, configure: bool = True):
-            self.timeout = 0
-            self.lifetime = 0
-
-        async def resolve(self, hostname, record_type, **kwargs):
-            values = {
-                "A": ["93.184.216.34"],
-                "AAAA": ["2606:2800:220:1:248:1893:25c8:1946"],
-                "CNAME": ["edge.example.net."],
-                "MX": ["10 mail.example.net."],
-                "NS": ["ns1.example.net."],
-                "TXT": ['"v=spf1 -all"'],
-                "SOA": ["ns1.example.net. hostmaster.example.net. 1 2 3 4 5"],
-                "CAA": ["0 issue \"letsencrypt.org\""],
-            }
-            return _Answer(values[record_type])
-
-    monkeypatch.setattr(recon.dns.asyncresolver, "Resolver", _Resolver)
+    monkeypatch.setattr(recon, "_dns_query", query)
     result = await recon._query_dns_records("example.com")
 
     assert result["A"] == ["93.184.216.34"]
     assert result["AAAA"] == ["2606:2800:220:1:248:1893:25c8:1946"]
     assert result["CNAME"] == ["edge.example.net."]
     assert result["MX"] == ["10 mail.example.net."]
-    assert result["TXT"] == ['"v=spf1 -all"']
+    assert result["TXT"] == ["v=spf1 -all"]
     assert set(result) == set(recon.DNS_RECORD_TYPES)
 
 
 @pytest.mark.asyncio
 async def test_dns_query_failure_is_reported_as_empty_record_set(monkeypatch) -> None:
-    class _Resolver:
-        def __init__(self, *, configure: bool = True):
-            self.timeout = 0
-            self.lifetime = 0
+    async def query(hostname: str, record_type: str) -> list[str]:
+        raise TimeoutError
 
-        async def resolve(self, hostname, record_type, **kwargs):
-            raise recon.dns.exception.Timeout
-
-    monkeypatch.setattr(recon.dns.asyncresolver, "Resolver", _Resolver)
+    monkeypatch.setattr(recon, "_dns_query", query)
     result = await recon._query_dns_records("example.com")
 
+    # A failing resolver is isolated per record type rather than failing the whole run.
     assert all(result[kind] == [] for kind in recon.DNS_RECORD_TYPES)
+
+
+def test_dns_name_wire_encoding_and_compressed_name_decoding() -> None:
+    encoded = recon._encode_dns_name("www.example.com")
+    assert encoded == b"\x03www\x07example\x03com\x00"
+
+    packet = b"\x03www\x07example\x03com\x00\xc0\x00"
+    name, next_offset = recon._decode_dns_name(packet, 17)
+    assert name == "www.example.com."
+    assert next_offset == 19
+
+
+def test_dns_txt_and_caa_rdata_decoding() -> None:
+    txt = b"\x05hello\x05world"
+    assert recon._decode_dns_rdata(txt, 0, len(txt), "TXT") == "helloworld"
+
+    caa = b"\x00\x05issueletsencrypt.org"
+    assert recon._decode_dns_rdata(caa, 0, len(caa), "CAA") == "0 issue letsencrypt.org"
 
 
 @pytest.mark.asyncio
@@ -107,9 +111,7 @@ async def test_subdomain_discovery_respects_explicit_scope_permission(monkeypatc
     monkeypatch.setattr(recon, "_request_headers", request)
     monkeypatch.setattr(recon.asyncio, "open_connection", open_connection)
 
-    result = await recon.run_recon(
-        "https://example.com", scope_snapshot=scope,
-    )
+    result = await recon.run_recon("https://example.com", scope_snapshot=scope)
 
     assert result["subdomains"] == [{
         "hostname": "www.example.com",
