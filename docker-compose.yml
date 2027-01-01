@@ -66,10 +66,10 @@ services:
       ZYRON_SANDBOX_SERVER_CERT: /run/zyron-tls/server.crt
       ZYRON_SANDBOX_SERVER_KEY: /run/zyron-tls/server.key
       ZYRON_SANDBOX_CLIENT_CA: /run/zyron-tls/client-ca.crt
-      ZYRON_SANDBOX_ALLOWED_CLIENT_CNS: ${ZYRON_SANDBOX_ALLOWED_CLIENT_CNS:?Set the exact API client certificate common name}
+      ZYRON_SANDBOX_ALLOWED_CLIENT_CNS: ${ZYRON_SANDBOX_ALLOWED_CLIENT_CNS:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${ZYRON_SANDBOX_TLS_DIR:?Set ZYRON_SANDBOX_TLS_DIR to a directory containing server.crt, server.key and client-ca.crt}:/run/zyron-tls:ro
+      - ${ZYRON_SANDBOX_TLS_DIR:-/tmp/zyron-sandbox-tls}:/run/zyron-tls:ro
     expose:
       - "9443"
     read_only: true
