@@ -113,7 +113,8 @@ async def test_workflow_database_lease_recovers_after_simulated_worker_crash():
         assert claimed[0]["owner_id"] == owner
         assert claimed[0]["state_json"]["events"][0]["task_id"] == "recon"
         assert await renew_workflow_lease(
-            workflow_id=workflow_id, owner_id=owner, lease_seconds=30,
+            workflow_id=workflow_id, owner_id=owner,
+            expected_version=claimed[0]["version"], lease_seconds=30,
         )
 
         # A second worker cannot acquire the live lease.
