@@ -2,9 +2,10 @@
 
 ## Current integration
 
-The scan API now accepts bounded, sanitized collector observations for the 11 advanced
-techniques represented by the evidence-first adapters:
+The scan API now accepts bounded, sanitized collector observations for the 16 advanced
+techniques represented by the evidence-first adapters, including five additional isolated-staging evidence contracts:
 
+- SQL injection, XSS, SSRF, SSTI and command-injection canary/differential evidence (staging harness only; no payload execution in the API)
 - JWT validation and OAuth/OIDC configuration
 - Privilege-boundary checks
 - HTTP parser differential telemetry
@@ -62,3 +63,38 @@ collectors still need their own controlled staging implementations and E2E fixtu
 Do not mark the platform as full DAST until those collectors are wired into the scan DAG,
 run against vulnerable and secure controlled fixtures, and pass independent regression
 verification.
+
+
+## Core injection evidence adapters
+
+The five additional adapters accept only bounded, sanitized observations from a
+controlled staging harness. They do not themselves generate SQL, template, shell,
+browser-script, or internal-network probes. Their evidence contracts are:
+
+- SQL injection: paired control/test result fingerprints, a classified database
+  error signal, and a reproducible harness differential.
+- XSS: a per-run canary identity, observed rendering context, and explicit
+  HTML-encoding metadata. A reflected string alone is insufficient.
+- SSRF: a controlled callback receiver, source-verified callback identity, and
+  an explicit assertion that no internal destination was accessed.
+- SSTI: a control/output fingerprint differential plus an explicit template
+  evaluation observation.
+- Command injection: a staging canary and independently audited execution
+  observation; any detected state-changing side effect invalidates the result.
+
+Each adapter remains a signal classifier. A separate observation must reproduce
+the same invariant before the pure validator can return a confirmed result.
+The public advanced-observation API still treats caller-supplied collector labels
+as untrusted and caps persisted findings at potential; it does not authenticate
+collector identities or independently execute a second collector.
+
+## Remaining deployment gates
+
+These adapters close the evidence-classification gap, not the live scanner gap.
+A network-capable scanner still requires a dedicated egress proxy with destination
+allowlisting, DNS/IP pinning, redirect revalidation, request budgets, and audit
+logs. The current Docker sandbox remains network-isolated; do not weaken it by
+giving arbitrary scanner containers direct network access. Provisioned test
+identities need a dedicated secret-backed identity broker before authenticated
+browser tests can be called production-ready. End-to-end vulnerable/secure web
+fixtures and real database-backed worker crash/reclaim tests remain required.
