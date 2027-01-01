@@ -67,9 +67,15 @@ services:
       ZYRON_SANDBOX_SERVER_KEY: /run/zyron-tls/server.key
       ZYRON_SANDBOX_CLIENT_CA: /run/zyron-tls/client-ca.crt
       ZYRON_SANDBOX_ALLOWED_CLIENT_CNS: ${ZYRON_SANDBOX_ALLOWED_CLIENT_CNS:-}
+      ZYRON_SANDBOX_ALLOWED_IMAGES: ${ZYRON_SANDBOX_ALLOWED_IMAGES:-}
+      ZYRON_SANDBOX_IMAGE_SIGNATURES: /run/zyron-trust/image-signatures.json
+      ZYRON_SANDBOX_IMAGE_PUBLIC_KEY: /run/zyron-trust/image-signing-ed25519.pub
+      ZYRON_SANDBOX_JOB_DB: /var/lib/zyron-sandbox/jobs.sqlite3
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${ZYRON_SANDBOX_TLS_DIR:-/tmp/zyron-sandbox-tls}:/run/zyron-tls:ro
+      - ${ZYRON_SANDBOX_TRUST_DIR:-/tmp/zyron-sandbox-trust}:/run/zyron-trust:ro
+      - sandbox_job_state:/var/lib/zyron-sandbox
     expose:
       - "9443"
     read_only: true
@@ -136,3 +142,4 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  sandbox_job_state:
