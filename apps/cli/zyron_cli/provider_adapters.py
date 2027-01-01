@@ -23,15 +23,15 @@ class ProviderProfile:
 PROFILES: dict[str, ProviderProfile] = {
     "claude-code": ProviderProfile(
         "claude-code", "claude", ("-p", "--output-format", "json"),
-        ("reasoning", "code", "tool_calling", "structured_output"), ("--resume",),
+        ("reasoning", "code", "code_read", "tool_calling", "structured_output"), ("--resume",),
     ),
     "codex": ProviderProfile(
         "codex", "codex", ("exec", "--json", "-"),
-        ("reasoning", "code", "tool_calling", "structured_output"), ("resume",),
+        ("reasoning", "code", "code_read", "tool_calling", "structured_output"), ("resume",),
     ),
     "gemini-cli": ProviderProfile(
         "gemini-cli", "gemini", ("-p", "--output-format", "json"),
-        ("reasoning", "code", "tool_calling", "structured_output"), ("--resume",),
+        ("reasoning", "code", "code_read", "tool_calling", "structured_output"), ("--resume",),
     ),
     "grok": ProviderProfile(
         "grok", "", (), ("reasoning", "structured_output"),
