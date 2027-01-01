@@ -175,6 +175,8 @@ services:
       PYTHONPATH: /app/apps/api
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zyron}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-zyron}
       REDIS_URL: redis://redis:6379/0
+      ZYRON_RAG_OLLAMA_URL: ${ZYRON_RAG_OLLAMA_URL:-http://ollama:11434}
+      ZYRON_RAG_EMBEDDING_MODEL: ${ZYRON_RAG_EMBEDDING_MODEL:-nomic-embed-text}
       ZYRON_EVIDENCE_VERIFIER_IDS: ${ZYRON_EVIDENCE_VERIFIER_IDS:-}
       ZYRON_EVIDENCE_VERIFIER_HMAC_KEY_FILE: /run/secrets/evidence_hmac_key
       ZYRON_EVIDENCE_VERIFIER_SERVICE_TOKEN_FILE: /run/secrets/evidence_verifier_service_token

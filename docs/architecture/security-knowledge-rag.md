@@ -14,19 +14,31 @@
 - Citation-bearing retrieval and a grounded prompt package for connected BYO agents.
 - Optional project scoping; project ownership is checked server-side.
 
-## Local embeddings
+## Local embeddings (Docker Compose)
 
-Install and start Ollama separately, then pull an embedding model such as
-`nomic-embed-text`. Configure:
+Semantic embeddings are optional and remain entirely on the operator's server.
+The default stack works without a model runtime using PostgreSQL full-text and
+lexical ranking. To enable local semantic retrieval, start the optional Ollama
+service and pull the embedding model explicitly:
 
 ```bash
-export ZYRON_RAG_OLLAMA_URL=http://127.0.0.1:11434
-export ZYRON_RAG_EMBEDDING_MODEL=nomic-embed-text
+docker compose --profile local-ai up -d ollama
+# Pull once; the model is stored in the persistent ollama_data volume.
+docker compose --profile local-ai exec ollama ollama pull nomic-embed-text
+# Start/restart the normal stack so API and RAG worker can use the local service.
+docker compose up -d --build
 ```
 
-No external embedding service is contacted. The endpoint rejects non-loopback
-embedding URLs. If Ollama is absent or unavailable, ingestion persists documents
-without vectors and retrieval reports `lexical_fallback`.
+Configure `ZYRON_RAG_OLLAMA_URL=http://ollama:11434` and
+`ZYRON_RAG_EMBEDDING_MODEL=nomic-embed-text` in `.env`. Compose publishes no
+Ollama host port; only API and worker containers can reach the service by its
+internal service name. The application accepts only loopback endpoints or the
+canonical `ollama:11434` Compose endpoint and rejects arbitrary remote URLs.
+No model is bundled or downloaded automatically. If Ollama is stopped or the
+model is unavailable, ingestion persists documents without vectors and retrieval
+reports `lexical_fallback`. For a host-installed Ollama runtime, use the loopback
+URL from a non-container deployment; container deployments should use the internal
+Compose service described above.
 
 ## API
 
@@ -69,7 +81,7 @@ Migration 015 detects pgvector at migration time. If the extension is unavailabl
 the service remains operational with a bounded lexical/full-text candidate path. HNSW
 acceleration is currently provisioned only for 768-dimensional vectors; other vector
 dimensions remain stored as JSONB and are ranked by the application when present.
-Cross-encoder model reranking and automated CVE feed synchronization remain future work.
+Cross-encoder model reranking remains future work. Vulnerability feed synchronization is handled by the dedicated Compose `vuln-intel-worker` service; see the vulnerability intelligence guide.
 
 ## Retrieval and trust
 
