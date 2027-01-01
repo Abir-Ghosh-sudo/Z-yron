@@ -290,7 +290,11 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                     }
                 graph = recon_result["asset_graph"]
                 for endpoint in recon_result["endpoints"]:
-                    endpoint_value = str(endpoint)
+                    endpoint_path = endpoint.get("path", "/") if isinstance(endpoint, dict) else str(endpoint)
+                    endpoint_value = (
+                        f"{urlsplit(planned.target_origin).scheme}://"
+                        f"{urlsplit(planned.target_origin).netloc}{endpoint_path}"
+                    )
                     endpoint_id = f"endpoint:{endpoint_value}"
                     graph["assets"].append({
                         "id": endpoint_id, "type": "endpoint", "value": endpoint_value,
