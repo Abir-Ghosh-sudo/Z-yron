@@ -180,3 +180,44 @@ def test_project_registration_allows_equal_or_narrower_scope() -> None:
     same = [AuthorizedTarget(origin="https://example.test", allow_subdomains=True)]
     assert project_targets_allow_scope(exact, registered)
     assert project_targets_allow_scope(same, registered)
+
+
+def test_discovery_scope_permissions_are_explicit_and_bounded() -> None:
+    request = make_request()
+    target = request.targets[0].model_copy(update={
+        "allow_certificate_transparency": True,
+        "allow_recursive_crawl": True,
+        "allow_javascript_discovery": True,
+        "allowed_service_ports": (8443, 9443),
+        "max_crawl_pages": 40,
+        "max_crawl_depth": 3,
+    })
+    snapshot = create_scope_snapshot(
+        request.model_copy(update={"targets": [target]}),
+    )
+    assert snapshot.targets[0].allow_certificate_transparency is True
+    assert snapshot.targets[0].allowed_service_ports == (8443, 9443)
+    assert snapshot.targets[0].max_crawl_depth == 3
+
+
+def test_javascript_discovery_requires_recursive_crawl_permission() -> None:
+    with pytest.raises(ValidationError, match="requires recursive crawl"):
+        from zyron_api.policy.scope import AuthorizedTarget
+        AuthorizedTarget(
+            origin="https://example.test",
+            allow_javascript_discovery=True,
+        )
+
+
+def test_scope_rejects_invalid_or_duplicate_service_ports() -> None:
+    from zyron_api.policy.scope import AuthorizedTarget
+    with pytest.raises(ValidationError):
+        AuthorizedTarget(
+            origin="https://example.test",
+            allowed_service_ports=(443, 443),
+        )
+    with pytest.raises(ValidationError):
+        AuthorizedTarget(
+            origin="https://example.test",
+            allowed_service_ports=(70000,),
+        )
