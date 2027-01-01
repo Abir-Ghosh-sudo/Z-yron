@@ -42,6 +42,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout-seconds", type=int, default=300)
     parser.add_argument("--mcp-url", help="Connect this bridge to an external MCP Streamable HTTP server")
     parser.add_argument("--mcp-token", default=os.getenv("ZYRON_EXTERNAL_MCP_TOKEN"))
+    parser.add_argument("--mcp-discover-only", action="store_true", help="Print MCP tools and capabilities, then exit")
+    parser.add_argument("--allow-destructive-mcp", action="store_true", help="Explicitly permit destructive or non-read-only MCP tools")
     return parser
 
 
@@ -309,8 +311,6 @@ async def run_mcp_bridge(args: argparse.Namespace) -> int:
     """Expose a user-selected external MCP server as a durable Z-yron agent connection."""
     from zyron_cli.mcp_client import MCPHTTPClient, required_capability_for_tool
 
-    if not args.token:
-        raise SystemExit("Set --token or ZYRON_AGENT_TOKEN; the token is shown once at registration.")
     if not args.mcp_url:
         raise SystemExit("--mcp-url is required for MCP bridge mode.")
     if not 0.5 <= args.poll_seconds <= 30:
@@ -324,6 +324,16 @@ async def run_mcp_bridge(args: argparse.Namespace) -> int:
     external = MCPHTTPClient(args.mcp_url, args.mcp_token)
     try:
         discovery = await external.discover()
+        if args.mcp_discover_only:
+            print(json.dumps({
+                "server": discovery.get("server", {}),
+                "protocol_version": discovery["protocol_version"],
+                "capabilities": discovery["capabilities"],
+                "tools": [{"name": item.get("name"), "description": str(item.get("description", ""))[:300], "annotations": item.get("annotations", {})} for item in discovery["tools"]],
+            }, ensure_ascii=True, indent=2))
+            return 0
+        if not args.token:
+            raise SystemExit("Set --token or ZYRON_AGENT_TOKEN; the token is shown once at registration.")
         capabilities = discovery["capabilities"]
         server_info = discovery.get("server", {})
         heartbeat_payload = {
@@ -379,6 +389,7 @@ async def run_mcp_bridge(args: argparse.Namespace) -> int:
                                 try:
                                     tool_result = await external.call_tool(
                                         tool_name, request["arguments"], capabilities,
+                                        allow_destructive=args.allow_destructive_mcp,
                                     )
                                     output = {"mcp_result": tool_result}
                                 except (PermissionError, ValueError) as exc:

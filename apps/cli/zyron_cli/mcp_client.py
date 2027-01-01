@@ -69,7 +69,11 @@ class MCPHTTPClient:
                 raise MCPClientError(f"MCP server returned HTTP {response.status_code}")
             content_type = response.headers.get("content-type", "").lower()
             if "text/event-stream" in content_type:
+                streamed_bytes = 0
                 async for line in response.aiter_lines():
+                    streamed_bytes += len(line.encode("utf-8"))
+                    if streamed_bytes > 1_048_576:
+                        raise MCPClientError("MCP event stream exceeds 1 MiB")
                     if not line.startswith("data:"):
                         continue
                     try:
@@ -146,17 +150,45 @@ class MCPHTTPClient:
         tools = result.get("tools")
         if not isinstance(tools, list) or len(tools) > 256:
             raise MCPClientError("MCP tools/list response is invalid or too large")
-        return [item for item in tools if isinstance(item, dict)]
+        normalized: list[dict[str, object]] = []
+        seen: set[str] = set()
+        for item in tools:
+            if not isinstance(item, dict):
+                raise MCPClientError("MCP tool entry is invalid")
+            name, schema = item.get("name"), item.get("inputSchema")
+            if not isinstance(name, str) or not name or len(name) > 128 or name in seen:
+                raise MCPClientError("MCP tool name is invalid or duplicated")
+            if not isinstance(schema, dict) or schema.get("type", "object") != "object":
+                raise MCPClientError("MCP tool input schema must be an object")
+            seen.add(name)
+            normalized.append(item)
+        return normalized
 
     async def call_tool(
         self, name: str, arguments: dict[str, object], capabilities: list[str],
+        *, allow_destructive: bool = False,
     ) -> dict[str, object]:
         if not name or len(name) > 128:
             raise ValueError("Invalid MCP tool name")
         required = required_capability_for_tool(name)
         if required not in set(capabilities):
             raise PermissionError("Discovered MCP capabilities do not authorize this tool")
+        tools = await self.list_tools()
+        tool = next((item for item in tools if item.get("name") == name), None)
+        if tool is None:
+            raise MCPClientError("Requested tool was not advertised by the MCP server")
+        annotations = tool.get("annotations")
+        if isinstance(annotations, dict) and (
+            annotations.get("destructiveHint") is True
+            or annotations.get("readOnlyHint") is False
+        ) and not allow_destructive:
+            raise PermissionError("Destructive MCP tool requires explicit operator opt-in")
+        if not validate_tool_arguments(tool["inputSchema"], arguments):
+            raise MCPClientError("MCP tool arguments do not match the advertised schema")
         result = await self._rpc("tools/call", {"name": name, "arguments": arguments})
+        encoded = json.dumps(result, ensure_ascii=True, allow_nan=False)
+        if len(encoded.encode("utf-8")) > 1_048_576:
+            raise MCPClientError("MCP tool result exceeds 1 MiB")
         return result
 
 
@@ -191,3 +223,61 @@ def required_capability_for_tool(name: str) -> str:
     if any(term in normalized for term in ("http_request", "browser", "fetch_url")):
         return "http_observation"
     return "mcp_tools"
+
+
+def validate_tool_arguments(schema: dict[str, object], arguments: dict[str, object]) -> bool:
+    """Validate a bounded JSON-Schema subset before forwarding MCP tool arguments."""
+    if not isinstance(schema, dict) or not isinstance(arguments, dict):
+        return False
+
+    def check(rule: object, value: object, depth: int = 0) -> bool:
+        if depth > 12 or not isinstance(rule, dict):
+            return False
+        kind = rule.get("type", "object")
+        if "enum" in rule and value not in rule["enum"]:
+            return False
+        if kind == "object":
+            if not isinstance(value, dict):
+                return False
+            properties, required = rule.get("properties", {}), rule.get("required", [])
+            if not isinstance(properties, dict) or not isinstance(required, list):
+                return False
+            if any(key not in value for key in required):
+                return False
+            if rule.get("additionalProperties") is False and set(value) - set(properties):
+                return False
+            return len(value) <= 128 and all(
+                key not in properties or check(properties[key], child, depth + 1)
+                for key, child in value.items()
+            )
+        if kind == "array":
+            if not isinstance(value, list):
+                return False
+            if len(value) < rule.get("minItems", 0) or len(value) > rule.get("maxItems", 256):
+                return False
+            return rule.get("items") is None or all(
+                check(rule["items"], item, depth + 1) for item in value
+            )
+        if kind == "string":
+            if not isinstance(value, str):
+                return False
+            if len(value) < rule.get("minLength", 0) or len(value) > rule.get("maxLength", 1_048_576):
+                return False
+            if rule.get("format") == "uuid":
+                import uuid
+                try:
+                    uuid.UUID(value)
+                except (ValueError, AttributeError):
+                    return False
+            return True
+        if kind == "integer":
+            return isinstance(value, int) and not isinstance(value, bool) and value >= rule.get("minimum", value) and value <= rule.get("maximum", value)
+        if kind == "number":
+            return isinstance(value, (int, float)) and not isinstance(value, bool)
+        if kind == "boolean":
+            return isinstance(value, bool)
+        if kind == "null":
+            return value is None
+        return False
+
+    return check(schema, arguments)
