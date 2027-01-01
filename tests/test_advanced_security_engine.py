@@ -69,3 +69,13 @@ async def test_identity_probe_does_not_flag_two_authorized_identities() -> None:
         other_identity="member", resource="/api/profile/7",
     )
     assert result.outcome == "no_differential_exposure_observed"
+
+
+def test_evidence_verifier_accepts_dns_rebinding_technique_41() -> None:
+    result = AdapterResult(
+        "trusted-dns-harness", 41, "inconclusive",
+        {"controlled_domain": True}, 0.5,
+    )
+    assert verify_evidence(
+        result, expected_adapter="trusted-dns-harness", expected_technique_id=41,
+    ) == (True, "verified_adapter_provenance")
