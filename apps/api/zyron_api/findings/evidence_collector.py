@@ -6,8 +6,10 @@ tracks independent provenance, and never treats a single unverified signal as pr
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
+import os
 from collections import defaultdict
 from collections.abc import Mapping
 from typing import Any
@@ -42,6 +44,54 @@ def evidence_identity(*, finding_key: str, source_id: str, check_id: str,
     if len(encoded.encode()) > 64_000:
         raise EvidenceValidationError("Evidence exceeds 64 KB")
     return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def verifier_attestation_message(*, finding_key: str, source_id: str, check_id: str,
+                                 outcome: str, evidence: Mapping[str, Any]) -> bytes:
+    """Return the canonical bytes an isolated verifier must authenticate."""
+    digest = evidence_identity(
+        finding_key=finding_key, source_id=source_id, check_id=check_id,
+        outcome=outcome, evidence=evidence,
+    )
+    return json.dumps(
+        {"finding_key": finding_key, "source_id": source_id, "check_id": check_id,
+         "outcome": outcome, "evidence_hash": digest},
+        sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+    ).encode("utf-8")
+
+
+def has_trusted_verifier_attestation(*, finding_key: str, source_id: str,
+                                     check_id: str, outcome: str,
+                                     evidence: Mapping[str, Any]) -> bool:
+    """Trust verification only when an allowlisted verifier signs the exact evidence.
+
+    The HMAC key is server-side only. Caller-controlled boolean flags and labels
+    are never sufficient to promote an observation to independently verified.
+    """
+    attestation = evidence.get("verifier_attestation")
+    if not isinstance(attestation, Mapping):
+        return False
+    verifier_id = attestation.get("verifier_id")
+    signature = attestation.get("signature")
+    allowed = {
+        item.strip() for item in os.getenv("ZYRON_EVIDENCE_VERIFIER_IDS", "").split(",")
+        if item.strip()
+    }
+    secret = os.getenv("ZYRON_EVIDENCE_VERIFIER_HMAC_KEY", "")
+    if (not isinstance(verifier_id, str) or verifier_id not in allowed
+            or not isinstance(signature, str) or len(signature) != 64
+            or len(secret.encode("utf-8")) < 32):
+        return False
+    facts = {key: value for key, value in evidence.items() if key != "verifier_attestation"}
+    expected = hmac.new(
+        secret.encode("utf-8"),
+        verifier_attestation_message(
+            finding_key=finding_key, source_id=source_id, check_id=check_id,
+            outcome=outcome, evidence=facts,
+        ),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(signature.lower(), expected)
 
 
 class IndependentEvidenceCollector:
