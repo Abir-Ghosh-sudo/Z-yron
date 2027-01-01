@@ -30,7 +30,7 @@ def test_discovery_filters_offline_and_selects_only_declared_capabilities():
 
 def test_selector_requires_core_roles_and_distinct_connections():
     found = discover_role_candidates([
-        row("1", "web", ["http_observation"]),
+        row("1", "web", ["mcp_tools"]),
         row("2", "reporter", ["reasoning", "structured_output"]),
     ])
     try:
