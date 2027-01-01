@@ -33,7 +33,10 @@ SUBDOMAIN_LABELS = (
 DNS_RECORD_TYPES = ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA", "CAA")
 DISCOVERY_PATHS = (
     "/", "/robots.txt", "/sitemap.xml", "/openapi.json", "/swagger.json",
-    "/.well-known/security.txt",
+    "/swagger.yaml", "/api-docs", "/redoc", "/.well-known/security.txt",
+    "/.well-known/openid-configuration", "/.well-known/oauth-authorization-server",
+    "/.well-known/change-password", "/graphql", "/graphiql",
+    "/api", "/api/v1", "/health", "/status", "/metrics",
 )
 MAX_SUBDOMAIN_CANDIDATES = 64
 MAX_DNS_RECORDS_PER_TYPE = 32
