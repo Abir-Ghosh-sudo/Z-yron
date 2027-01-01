@@ -65,6 +65,13 @@ class ScanPlan:
 # API-schema discovery, with no credentials, payloads, state changes or redirects.
 SCANNER_CAPABILITIES: tuple[ScannerCapability, ...] = (
     ScannerCapability(
+        scanner_id="reconnaissance",
+        display_name="Scope-bound DNS, CT, service and endpoint reconnaissance",
+        modes=frozenset({"recon"}),
+        techniques=frozenset(),
+        safe_by_default=True,
+    ),
+    ScannerCapability(
         scanner_id="passive_http_metadata",
         display_name="Passive HTTP metadata and security-header scanner",
         modes=frozenset({"passive"}),
