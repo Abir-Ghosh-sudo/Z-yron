@@ -58,6 +58,13 @@ def _claim_persistent_job(job_id: str) -> bool:
         return True
 
 
+def _recover_interrupted_jobs() -> int:
+    """Release stale in-flight jobs after orphan cleanup on this worker host."""
+    with closing(_job_db()) as db, db:
+        cursor = db.execute("UPDATE sandbox_jobs SET status='interrupted', lease_until=0, updated_at=? WHERE status='running'", (int(time.time()),))
+        return cursor.rowcount
+
+
 def _complete_persistent_job(job_id: str) -> None:
     with closing(_job_db()) as db, db:
         db.execute("UPDATE sandbox_jobs SET status='completed', lease_until=0, updated_at=? WHERE job_id=? AND status='running'", (int(time.time()), job_id))
@@ -314,6 +321,7 @@ def main() -> None:
         raise RuntimeError("ZYRON_SANDBOX_ALLOWED_CLIENT_CNS must contain bounded client certificate CNs")
     _job_db().close()
     _cleanup_orphan_containers()
+    _recover_interrupted_jobs()
     server = _BoundedThreadingHTTPServer((host, port), _Handler, allowed_clients)
     context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
