@@ -97,8 +97,13 @@ def embedding_model_name() -> str:
 def _local_embedding_url() -> str:
     base = os.getenv("ZYRON_RAG_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
     parsed = urlparse(base)
-    loopback = parsed.hostname in {"127.0.0.1", "localhost", "::1"}
-    compose_service = parsed.hostname == "ollama" and parsed.port in {None, 11434}
+    try:
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as exc:
+        raise RAGInputError("Invalid local embedding runtime URL") from exc
+    loopback = hostname in {"127.0.0.1", "localhost", "::1"}
+    compose_service = hostname == "ollama" and port in {None, 11434}
     if (
         parsed.scheme != "http"
         or not (loopback or compose_service)
