@@ -7,6 +7,11 @@ from typing import Any
 from uuid import UUID
 
 from zyron_api.persistence.db_pool import connection
+from zyron_api.findings.evidence_collector import (
+    IndependentEvidenceCollector,
+    finding_identity,
+    has_trusted_verifier_attestation,
+)
 
 _ALLOWED_STATUSES = frozenset({"potential", "confirmed", "false_positive", "accepted_risk"})
 
@@ -94,7 +99,6 @@ async def record_pipeline_finding(
 ) -> bool:
     """Persist one source observation and recompute the scan-wide finding atomically."""
     import math
-    from zyron_api.findings.evidence_collector import IndependentEvidenceCollector
 
     if status != "potential":
         raise ValueError("Pipeline findings must remain potential until independent verification")
@@ -125,15 +129,20 @@ async def record_pipeline_finding(
     if len(encoded.encode()) > 64_000:
         raise ValueError("Finding evidence exceeds 64 KB")
     check_id = str(evidence.get("check_id") or evidence.get("scanner") or category)[:100]
-    independently_verified = evidence.get("independently_verified") is True
+    finding_key = finding_identity(category=category, target=target, title=title)
+    evidence_facts = {
+        key: value for key, value in evidence.items() if key != "verifier_attestation"
+    }
+    independently_verified = has_trusted_verifier_attestation(
+        finding_key=finding_key, source_id=agent_id[:80], check_id=check_id,
+        outcome=evidence_outcome, evidence=evidence_facts,
+    )
     if not independently_verified and confidence > 0.69:
         raise ValueError("Unverified findings must have confidence at or below 0.69")
     collector = IndependentEvidenceCollector()
     async with connection() as conn:
         async with conn.cursor() as cursor:
             # Serialize recomputation for this stable finding identity across workers.
-            from zyron_api.findings.evidence_collector import finding_identity
-            finding_key = finding_identity(category=category, target=target, title=title)
             await cursor.execute(
                 "SELECT pg_advisory_xact_lock(hashtext(%s))",
                 (f"{scan_id}:{finding_key}",),
