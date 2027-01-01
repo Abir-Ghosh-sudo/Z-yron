@@ -224,3 +224,29 @@ def test_cookie_assessment_accepts_exact_case_insensitive_attributes():
     assert executor._cookie_issues({
         "set-cookie": "sid=redacted; sEcUrE; hTtPoNlY; sAmEsItE=Strict"
     }) == []
+
+
+def test_browser_assessment_normalizes_only_known_security_indicators():
+    browser_result = {
+        "cookie_security_findings": [
+            {"issues": ["secure-attribute-absent", "unknown-value", "httponly-attribute-absent"]},
+            {"issues": ["samesite-none-without-secure"]},
+        ],
+        "dom_security_findings": [
+            {"type": "inline-event-handlers-present"},
+            {"type": "javascript-url-attributes-present"},
+            {"type": "arbitrary-page-content"},
+        ],
+    }
+
+    assert executor._browser_issue_indicators(browser_result) == [
+        "cookie-httponly-attribute-absent",
+        "cookie-samesite-none-without-secure",
+        "cookie-secure-attribute-absent",
+        "dom-inline-event-handler",
+        "dom-javascript-url",
+    ]
+
+
+def test_browser_assessment_empty_metadata_has_no_security_findings():
+    assert executor._browser_issue_indicators({}) == []
