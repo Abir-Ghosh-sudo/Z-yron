@@ -188,6 +188,9 @@ def project_targets_allow_scope(
         if isinstance(item.get("origin"), str) and isinstance(item.get("allow_subdomains", False), bool)
     }
     for target in requested:
+        item = next((entry for entry in registered if entry.get("origin") == target.origin), None)
+        if item is None:
+            return False
         registered_subdomains = permissions.get(target.origin)
         if registered_subdomains is None:
             return False
