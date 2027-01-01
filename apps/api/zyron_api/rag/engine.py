@@ -1,8 +1,8 @@
 """Document normalization, bounded chunking and optional local embedding support.
 
-Embeddings are generated only through a loopback Ollama-compatible endpoint. If the
-local embedding runtime is unavailable, retrieval explicitly falls back to lexical
-ranking rather than pretending that semantic embeddings were generated.
+Embeddings use a local Ollama-compatible runtime only. Loopback endpoints and the
+explicit Docker Compose service name are accepted; arbitrary remote hosts are rejected.
+If the runtime is unavailable, retrieval explicitly falls back to lexical ranking.
 """
 from __future__ import annotations
 
@@ -97,9 +97,19 @@ def embedding_model_name() -> str:
 def _local_embedding_url() -> str:
     base = os.getenv("ZYRON_RAG_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
     parsed = urlparse(base)
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+    loopback = parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+    compose_service = parsed.hostname == "ollama" and parsed.port in {None, 11434}
+    if (
+        parsed.scheme != "http"
+        or not (loopback or compose_service)
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
         raise RAGInputError(
-            "RAG embedding runtime must use loopback HTTP; remote embedding URLs are disabled"
+            "RAG embedding runtime must be loopback or the internal Compose ollama service"
         )
     return base + "/api/embed"
 

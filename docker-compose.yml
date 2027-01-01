@@ -23,6 +23,8 @@ services:
       PYTHONPATH: /app/apps/api
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zyron}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-zyron}
       REDIS_URL: redis://redis:6379/0
+      ZYRON_RAG_OLLAMA_URL: ${ZYRON_RAG_OLLAMA_URL:-http://ollama:11434}
+      ZYRON_RAG_EMBEDDING_MODEL: ${ZYRON_RAG_EMBEDDING_MODEL:-nomic-embed-text}
     command: ["uv", "run", "--frozen", "python", "-m", "zyron_api.rag_worker_main"]
     depends_on:
       migrate:
@@ -60,6 +62,40 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    restart: unless-stopped
+
+  vuln-intel-worker:
+    build:
+      context: .
+      dockerfile: deploy/docker/api.Dockerfile
+    env_file: .env
+    environment:
+      APP_ENV: production
+      PYTHONPATH: /app/apps/api
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zyron}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-zyron}
+    command: ["uv", "run", "--frozen", "python", "-m", "zyron_api.vuln_intel_worker_main"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Optional local-only semantic embeddings. No host port is published and
+  # the model is pulled explicitly by the operator, never bundled by Z-yron.
+  ollama:
+    image: ollama/ollama:0.5.13
+    profiles: ["local-ai"]
+    volumes:
+      - ollama_data:/root/.ollama
+    expose:
+      - "11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     restart: unless-stopped
 
   # Deliberately opt-in: requires a dedicated worker host and mTLS certificates.
@@ -194,6 +230,7 @@ volumes:
   postgres_data:
   redis_data:
   sandbox_job_state:
+  ollama_data:
 
 secrets:
   evidence_hmac_key:

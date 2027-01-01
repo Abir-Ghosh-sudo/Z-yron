@@ -86,3 +86,25 @@ def test_embedding_model_identity_is_explicit(monkeypatch) -> None:
 
     monkeypatch.setenv("ZYRON_RAG_EMBEDDING_MODEL", "custom-local-embedder")
     assert embedding_model_name() == "custom-local-embedder"
+
+
+def test_compose_ollama_service_is_an_allowed_local_embedding_runtime(monkeypatch) -> None:
+    from zyron_api.rag.engine import _local_embedding_url
+
+    monkeypatch.setenv("ZYRON_RAG_OLLAMA_URL", "http://ollama:11434")
+    assert _local_embedding_url() == "http://ollama:11434/api/embed"
+
+
+@pytest.mark.parametrize("url", [
+    "https://ollama:11434",
+    "http://ollama.evil.example:11434",
+    "http://user:pass@ollama:11434",
+    "http://ollama:11434/proxy",
+    "http://ollama:11434/?target=127.0.0.1",
+])
+def test_embedding_runtime_rejects_noncanonical_compose_urls(monkeypatch, url) -> None:
+    from zyron_api.rag.engine import _local_embedding_url
+
+    monkeypatch.setenv("ZYRON_RAG_OLLAMA_URL", url)
+    with pytest.raises(RAGInputError):
+        _local_embedding_url()
