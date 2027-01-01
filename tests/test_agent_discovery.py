@@ -18,7 +18,7 @@ def row(connection_id, agent_id, capabilities, status="active"):
 def test_discovery_filters_offline_and_selects_only_declared_capabilities():
     found = discover_role_candidates([
         row("1", "offline", ["http_observation"], "offline"),
-        row("2", "reader", ["code_read"]),
+        row("2", "reader", ["code"]),
         row("3", "web", ["http_observation"]),
         row("4", "reporter", ["reasoning", "structured_output"]),
     ])
