@@ -244,6 +244,30 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:
             self._reply(500, {"error": "sandbox_execution_failed"})
 
+    def do_DELETE(self) -> None:
+        if not self._authorized_client():
+            self._reply(403, {"error": "client_identity_not_allowed"})
+            return
+        prefix = "/v1/jobs/"
+        job_id = self.path[len(prefix):] if self.path.startswith(prefix) else ""
+        if not _JOB_ID.fullmatch(job_id):
+            self._reply(404, {"error": "not_found"})
+            return
+        try:
+            UUID(job_id)
+            import subprocess
+            container_name = "zyron-" + job_id.replace("-", "")
+            stopped = subprocess.run(
+                ["docker", "kill", "--signal=KILL", container_name],
+                capture_output=True, timeout=5, check=False,
+            )
+            if stopped.returncode != 0:
+                self._reply(404, {"error": "job_not_running"})
+                return
+            self._reply(202, {"job_id": job_id, "status": "cancellation_requested"})
+        except (OSError, subprocess.SubprocessError):
+            self._reply(500, {"error": "cancellation_failed"})
+
     def _execute(self, job_id: str, image: str, command: tuple[str, ...], archive: bytes) -> dict[str, object]:
         with tempfile.TemporaryDirectory(prefix="zyron-sandbox-") as temporary:
             root = Path(temporary)
