@@ -185,7 +185,7 @@ def normalize_ghsa(item: dict[str, Any]) -> AdvisoryRecord | None:
     """Normalize a reviewed GitHub Security Advisory with source provenance."""
     identifier = item.get("ghsa_id")
     if not isinstance(identifier, str) or not re.fullmatch(
-        r"GHSA-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}",
+        r"GHSA-[23456789cfghjmpqrstvwx]{4}-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}",
         identifier, re.I,
     ):
         return None

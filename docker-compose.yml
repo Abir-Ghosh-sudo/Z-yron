@@ -25,6 +25,10 @@ services:
       REDIS_URL: redis://redis:6379/0
       ZYRON_RAG_OLLAMA_URL: ${ZYRON_RAG_OLLAMA_URL:-http://ollama:11434}
       ZYRON_RAG_EMBEDDING_MODEL: ${ZYRON_RAG_EMBEDDING_MODEL:-nomic-embed-text}
+      ZYRON_RAG_RERANKER_URL: ${ZYRON_RAG_RERANKER_URL:-http://rag-reranker:8081}
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 128
     command: ["uv", "run", "--frozen", "python", "-m", "zyron_api.rag_worker_main"]
     depends_on:
       migrate:
@@ -62,6 +66,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 192
     restart: unless-stopped
 
   vuln-intel-worker:
@@ -74,6 +81,9 @@ services:
       PYTHONPATH: /app/apps/api
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zyron}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-zyron}
     command: ["uv", "run", "--frozen", "python", "-m", "zyron_api.vuln_intel_worker_main"]
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 96
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -203,6 +213,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       ZYRON_RAG_OLLAMA_URL: ${ZYRON_RAG_OLLAMA_URL:-http://ollama:11434}
       ZYRON_RAG_EMBEDDING_MODEL: ${ZYRON_RAG_EMBEDDING_MODEL:-nomic-embed-text}
+      ZYRON_RAG_RERANKER_URL: ${ZYRON_RAG_RERANKER_URL:-http://rag-reranker:8081}
       ZYRON_EVIDENCE_VERIFIER_IDS: ${ZYRON_EVIDENCE_VERIFIER_IDS:-}
       ZYRON_EVIDENCE_VERIFIER_HMAC_KEY_FILE: /run/secrets/evidence_hmac_key
       ZYRON_EVIDENCE_VERIFIER_SERVICE_TOKEN_FILE: /run/secrets/evidence_verifier_service_token
@@ -215,6 +226,9 @@ services:
       - verifier_internal
     ports:
       - "${APP_PORT:-8000}:8000"
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 256
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -252,6 +266,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 64
     restart: unless-stopped
 
 volumes:

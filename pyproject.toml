@@ -28,7 +28,7 @@ package = false
 addopts = "--import-mode=importlib"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests", "apps/api/tests"]
-pythonpath = ["apps/api", "apps/cli", "apps/verifier"]
+pythonpath = ["apps/api", "apps/cli", "apps/verifier", "apps/reranker"]
 
 [tool.ruff]
 line-length = 100
