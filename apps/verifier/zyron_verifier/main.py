@@ -63,8 +63,15 @@ def _validate_evidence(value: Any, *, depth: int = 0) -> None:
 
 
 def _canonical_message(payload: AttestationRequest) -> bytes:
+    evidence_identity_payload = {
+        "finding": payload.finding_key,
+        "source": payload.source_id,
+        "check": payload.check_id,
+        "outcome": payload.outcome,
+        "evidence": payload.evidence,
+    }
     evidence_json = json.dumps(
-        payload.evidence, sort_keys=True, separators=(",", ":"),
+        evidence_identity_payload, sort_keys=True, separators=(",", ":"),
         ensure_ascii=True, allow_nan=False,
     )
     evidence_hash = hashlib.sha256(evidence_json.encode()).hexdigest()
