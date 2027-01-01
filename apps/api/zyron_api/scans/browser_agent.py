@@ -24,6 +24,8 @@ class BrowserAssessmentResult:
     visited_pages: list[str] = field(default_factory=list)
     discovered_endpoints: set[str] = field(default_factory=set)
     api_endpoints: set[str] = field(default_factory=set)
+    javascript_resources: set[str] = field(default_factory=set)
+    javascript_endpoints: set[str] = field(default_factory=set)
     requests: list[dict[str, Any]] = field(default_factory=list)
     responses: list[dict[str, Any]] = field(default_factory=list)
     blocked_requests: list[str] = field(default_factory=list)
@@ -220,8 +222,8 @@ async def run_browser_assessment(
 ) -> dict[str, Any]:
     """Run a short-lived Chromium crawl with strict per-request scope enforcement."""
     enforce_scope(target_origin, scope_snapshot)
-    if not 1 <= max_pages <= 10:
-        raise ValueError("max_pages must be between 1 and 10")
+    if not 1 <= max_pages <= 100:
+        raise ValueError("max_pages must be between 1 and 100")
     if not 3_000 <= timeout_ms <= 30_000:
         raise ValueError("timeout_ms must be between 3000 and 30000")
     try:
@@ -381,6 +383,34 @@ async def run_browser_assessment(
                             continue
                         if link not in seen and link not in queue:
                             queue.append(link)
+                    js_metadata = await page.evaluate(
+                        """() => ({
+                            resources: performance.getEntriesByType('resource')
+                                .map((entry) => entry.name).filter((name) => /\\.m?js(?:[?#]|$)/i.test(name)).slice(0, 100),
+                            inline_endpoints: Array.from(document.scripts)
+                                .filter((script) => !script.src)
+                                .flatMap((script) => Array.from(
+                                    script.textContent.matchAll(/(?:https?:\\/\\/[^\\s"'\x60<>]+|\\/\\/[^\\s"'\x60<>]+|\\/(?:api|graphql|rest|v[0-9]+)\\/[A-Za-z0-9_./?=&%-]+)/g)
+                                ).map((match) => match[0])).slice(0, 200)
+                        })"""
+                    )
+                    for script_url in js_metadata.get("resources", []):
+                        try:
+                            enforce_scope(script_url, scope_snapshot)
+                        except ScopeError:
+                            continue
+                        if len(result.javascript_resources) < 500:
+                            result.javascript_resources.add(_safe_url(script_url))
+                    for endpoint in js_metadata.get("inline_endpoints", []):
+                        candidate = endpoint if endpoint.startswith("http") else (
+                            urlsplit(page.url).scheme + "://" + urlsplit(page.url).netloc + endpoint
+                        )
+                        try:
+                            enforce_scope(candidate, scope_snapshot)
+                        except ScopeError:
+                            continue
+                        if len(result.javascript_endpoints) < 500:
+                            result.javascript_endpoints.add(_safe_url(candidate))
                     resources = await page.evaluate(
                         "() => performance.getEntriesByType('resource').map((e) => e.name).slice(0, 250)"
                     )
@@ -447,6 +477,8 @@ async def run_browser_assessment(
         "visited_pages": result.visited_pages,
         "discovered_endpoints": sorted(result.discovered_endpoints),
         "api_endpoints": sorted(result.api_endpoints),
+        "javascript_resources": sorted(result.javascript_resources),
+        "javascript_endpoints": sorted(result.javascript_endpoints),
         "requests": result.requests[:500],
         "browser_request_count": browser_request_count,
         "browser_request_budget": max_browser_requests,
