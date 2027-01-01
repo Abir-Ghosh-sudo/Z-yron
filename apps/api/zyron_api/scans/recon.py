@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import secrets
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -182,7 +183,7 @@ async def _dns_query(hostname: str, record_type: str) -> list[str]:
     nameservers = _dns_nameservers()
     if not nameservers:
         return []
-    query_id = int.from_bytes(__import__("secrets").token_bytes(2), "big")
+    query_id = int.from_bytes(secrets.token_bytes(2), "big")
     question = _encode_dns_name(hostname) + type_codes[record_type].to_bytes(2, "big") + b"\x00\x01"
     query = query_id.to_bytes(2, "big") + b"\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" + question
     loop = asyncio.get_running_loop()
@@ -237,9 +238,12 @@ async def _dns_query(hostname: str, record_type: str) -> list[str]:
 
 async def _query_dns_records(hostname: str) -> dict[str, list[str]]:
     """Query common public DNS record types with strict time and result bounds."""
-    results = await asyncio.gather(*(_dns_query(hostname, kind) for kind in DNS_RECORD_TYPES))
+    results = await asyncio.gather(
+        *(_dns_query(hostname, kind) for kind in DNS_RECORD_TYPES),
+        return_exceptions=True,
+    )
     return {
-        kind: values[:MAX_DNS_RECORDS_PER_TYPE]
+        kind: (values[:MAX_DNS_RECORDS_PER_TYPE] if isinstance(values, list) else [])
         for kind, values in zip(DNS_RECORD_TYPES, results, strict=True)
     }
 
