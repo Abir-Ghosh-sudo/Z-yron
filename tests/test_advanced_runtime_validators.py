@@ -28,7 +28,7 @@ def test_every_requested_technique_has_a_dedicated_adapter():
         "information_disclosure",
     }
     assert expected <= ADAPTERS.keys()
-    assert len({type(adapter) for adapter in ADAPTERS.values()}) == len(expected)
+    assert len({type(adapter) for adapter in ADAPTERS.values()}) == len(ADAPTERS)
 
 
 def test_jwt_requires_all_independent_policy_observations(context):
