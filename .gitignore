@@ -27,3 +27,6 @@ evidence/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local deployment secrets
+secrets/
