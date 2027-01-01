@@ -384,7 +384,7 @@ async def run_browser_assessment(
                             enforce_scope(link, scope_snapshot)
                         except ScopeError:
                             continue
-                        if link not in seen and link not in queue:
+                        if link not in seen and all(queued_url != link for queued_url, _ in queue):
                             if depth < max_depth:
                                 queue.append((link, depth + 1))
                     js_metadata = await page.evaluate(
