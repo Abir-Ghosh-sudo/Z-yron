@@ -34,6 +34,13 @@ class AttestationRequest(BaseModel):
 
 def _required(name: str) -> str:
     value = os.getenv(name, "").strip()
+    file_path = os.getenv(f"{name}_FILE", "").strip()
+    if file_path:
+        try:
+            with open(file_path, encoding="utf-8") as handle:
+                value = handle.read().strip()
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail="Verifier secret is unavailable") from exc
     if not value:
         raise HTTPException(status_code=503, detail="Verifier is not configured")
     return value
