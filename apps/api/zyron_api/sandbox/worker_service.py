@@ -89,7 +89,10 @@ def _cleanup_orphan_containers() -> None:
     """Remove only containers carrying the dedicated Z-yron ownership label."""
     import subprocess
     try:
-        listed = subprocess.run(["docker", "ps", "-aq", "--filter", "label=com.zyron.managed=true"], check=True, capture_output=True, text=True, timeout=10)
+        worker_id = _required("ZYRON_SANDBOX_WORKER_ID")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", worker_id):
+            raise RuntimeError("sandbox worker identity is invalid")
+        listed = subprocess.run(["docker", "ps", "-aq", "--filter", "label=com.zyron.managed=true", "--filter", "label=com.zyron.worker-id=" + worker_id], check=True, capture_output=True, text=True, timeout=10)
         ids = [item for item in listed.stdout.splitlines() if re.fullmatch(r"[a-f0-9]{12,64}", item)]
         if ids:
             subprocess.run(["docker", "rm", "--force", *ids], check=False, capture_output=True, timeout=30)
