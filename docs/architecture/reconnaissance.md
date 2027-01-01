@@ -46,3 +46,38 @@ subdomain authorization flag; the result does not expand scope automatically.
   are rejected by the shared network policy.
 - A planned or discovered asset is not automatically considered authorized for
   vulnerability testing.
+
+
+## Explicit discovery authorization
+
+Each registered project target can separately authorize:
+- `allow_certificate_transparency`: passive CT log metadata lookup. Returned names
+  are observations and are never automatically contacted.
+- `allowed_service_ports`: an explicit list of additional TCP ports. The origin's
+  own HTTP(S) port is always the only implicit port.
+- `allow_recursive_crawl`: bounded browser crawl using only in-scope GET navigation
+  and browser subresources.
+- `allow_javascript_discovery`: collection of loaded JavaScript resource URLs and
+  bounded endpoint-like references found in inline scripts. It requires recursive
+  crawl permission.
+- `max_crawl_pages` and `max_crawl_depth`: per-target upper bounds.
+
+The immutable scope cannot request broader permissions or higher crawl limits than
+the project target registration. PostgreSQL enforces the same constraint when a
+scope snapshot is inserted or updated.
+
+## Persistence and history
+
+Recon worker results are stored as scan evidence and normalized asset observations.
+The asset graph stores stable hashes for hostname, IP, subdomain, endpoint and script
+assets, plus typed relationships. The owner-scoped
+`GET /api/v1/recon/scopes/{scope_snapshot_id}/assets` endpoint aggregates
+observations across scans for that exact immutable scope, reporting first/last seen
+and the scans in which each asset appeared.
+
+Recursive crawl is opt-in and bounded. It does not submit forms, replay state-changing
+requests, follow off-scope redirects, or persist browser credentials/cookies. JavaScript
+endpoint extraction is limited to loaded script-resource URLs and inline-script
+references; it does not execute extracted endpoints or treat them as authorized
+targets. The browser adapter has a hard request budget in addition to the scope's
+page/depth limits.
