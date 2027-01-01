@@ -77,6 +77,11 @@ async def execute_assessment_workflow(
     principal: Principal = Depends(require_permissions(Permission.AGENT_MANAGE)),
 ) -> dict[str, object]:
     """Build and execute the standard non-destructive specialist assessment DAG."""
+    if set(payload.approved_roles) != set(payload.agent_connections):
+        raise HTTPException(
+            status_code=409,
+            detail="Explicit approval is required for every selected specialist role",
+        )
     try:
         plan = build_assessment_plan(
             workflow_id=str(uuid4()),
