@@ -27,6 +27,49 @@ from zyron_api.sandbox.transfer import (
 _MAX_REQUEST = 48 * 1024 * 1024
 _JOB_ID = re.compile(r"^[a-f0-9-]{36}$")
 _EXECUTION_SLOTS = BoundedSemaphore(2)
+_MAX_CONNECTIONS = 8
+_REQUEST_TIMEOUT_SECONDS = 10
+
+
+def _certificate_common_names(certificate: dict[str, object]) -> frozenset[str]:
+    """Extract the exact CN values from a verified peer certificate."""
+    names: set[str] = set()
+    for rdn in certificate.get("subject", ()):
+        for key, value in rdn:
+            if key == "commonName" and isinstance(value, str) and value:
+                names.add(value)
+    return frozenset(names)
+
+
+def _client_is_allowed(certificate: dict[str, object], allowed: frozenset[str]) -> bool:
+    return bool(allowed) and bool(_certificate_common_names(certificate) & allowed)
+
+
+class _BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    """Bound accepted handler threads independently of execution slots."""
+    daemon_threads = True
+    block_on_close = True
+
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler], allowed_clients: frozenset[str]):
+        self.allowed_clients = allowed_clients
+        self._connection_slots = BoundedSemaphore(_MAX_CONNECTIONS)
+        super().__init__(address, handler)
+
+    def process_request(self, request: object, client_address: object) -> None:
+        if not self._connection_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._connection_slots.release()
+            raise
+
+    def process_request_thread(self, request: object, client_address: object) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._connection_slots.release()
 
 
 def _required(name: str) -> str:
@@ -39,6 +82,15 @@ def _required(name: str) -> str:
 class _Handler(BaseHTTPRequestHandler):
     server_version = "ZyronSandboxWorker"
     sys_version = ""
+
+    def setup(self) -> None:
+        super().setup()
+        self.connection.settimeout(_REQUEST_TIMEOUT_SECONDS)
+
+    def _authorized_client(self) -> bool:
+        certificate = self.connection.getpeercert()
+        allowed = getattr(self.server, "allowed_clients", frozenset())
+        return _client_is_allowed(certificate, allowed)
 
     def log_message(self, _format: str, *_args: object) -> None:
         return
@@ -54,21 +106,35 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
+        if not self._authorized_client():
+            self._reply(403, {"error": "client_identity_not_allowed"})
+            return
         if self.path != "/health":
             self._reply(404, {"error": "not_found"})
             return
         self._reply(200, {"status": "ok", "service": "zyron-sandbox-worker"})
 
     def do_POST(self) -> None:
+        if not self._authorized_client():
+            self._reply(403, {"error": "client_identity_not_allowed"})
+            return
         if self.path != "/v1/execute":
             self._reply(404, {"error": "not_found"})
+            return
+        if self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding"):
+            self._reply(400, {"error": "json_content_length_required"})
             return
         length = self.headers.get("Content-Length", "")
         if not length.isdigit() or not 1 <= int(length) <= _MAX_REQUEST:
             self._reply(413, {"error": "invalid_request_size"})
             return
         try:
-            request = json.loads(self.rfile.read(int(length)))
+            raw = self.rfile.read(int(length))
+            if len(raw) != int(length):
+                raise ValueError("incomplete_request_body")
+            request = json.loads(raw)
+            if not isinstance(request, dict) or set(request) != {"job_id", "image", "command", "workspace_tar_b64", "workspace_sha256"}:
+                raise ValueError("invalid_request_schema")
             job_id = request["job_id"]
             if not isinstance(job_id, str) or not _JOB_ID.fullmatch(job_id):
                 raise ValueError("invalid_job_id")
@@ -132,7 +198,12 @@ def main() -> None:
     cert = _required("ZYRON_SANDBOX_SERVER_CERT")
     key = _required("ZYRON_SANDBOX_SERVER_KEY")
     client_ca = _required("ZYRON_SANDBOX_CLIENT_CA")
-    server = ThreadingHTTPServer((host, port), _Handler)
+    allowed_clients = frozenset(
+        item.strip() for item in _required("ZYRON_SANDBOX_ALLOWED_CLIENT_CNS").split(",") if item.strip()
+    )
+    if not allowed_clients or any(len(item) > 128 for item in allowed_clients):
+        raise RuntimeError("ZYRON_SANDBOX_ALLOWED_CLIENT_CNS must contain bounded client certificate CNs")
+    server = _BoundedThreadingHTTPServer((host, port), _Handler, allowed_clients)
     context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(certfile=cert, keyfile=key)
