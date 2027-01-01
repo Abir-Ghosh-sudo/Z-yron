@@ -22,9 +22,9 @@ def observation(adapter: str, facts: dict[str, object], provenance: str) -> Obse
 
 
 def test_all_eleven_advanced_adapters_are_registered():
-    assert len(ADAPTERS) == 11
+    assert len(ADAPTERS) == 16
     assert {TECHNIQUES[item.technique] for item in ADAPTERS.values()} == {
-        14, 21, 22, 34, 35, 36, 37, 38, 39, 40, 41
+        1, 2, 4, 5, 11, 14, 21, 22, 34, 35, 36, 37, 38, 39, 40, 41
     }
 
 
@@ -116,3 +116,51 @@ def test_non_staging_context_is_rejected():
     )
     with pytest.raises(ValidationInputError, match="staging authorization"):
         obs.validate()
+
+
+@pytest.mark.parametrize(
+    ("technique", "facts"),
+    [
+        ("sqli", {
+            "staging_harness": True, "control_result_fingerprint": "control-a",
+            "test_result_fingerprint": "test-b", "database_error_class": "constraint",
+            "differential_reproduced": True, "canary_id": "sql-canary-01",
+        }),
+        ("xss", {
+            "staging_harness": True, "canary_id": "xss-canary-01",
+            "rendered_canary_id": "xss-canary-01", "html_encoded": False,
+            "executable_context_observed": True, "sink_fingerprint": "sink-a",
+        }),
+        ("ssrf", {
+            "staging_harness": True, "callback_id": "callback-01",
+            "callback_observed": True, "callback_source_verified": True,
+            "controlled_callback_destination": True, "internal_destination_accessed": False,
+        }),
+        ("ssti", {
+            "staging_harness": True, "canary_id": "ssti-canary-01",
+            "literal_control_fingerprint": "literal-a", "rendered_output_fingerprint": "render-b",
+            "template_evaluation_observed": True,
+        }),
+        ("command_injection", {
+            "staging_harness": True, "canary_id": "cmd-canary-01",
+            "execution_canary_observed": True, "execution_audit_verified": True,
+            "side_effects_detected": False,
+        }),
+    ],
+)
+def test_core_injection_staging_adapters_require_reproducible_harness_evidence(technique, facts):
+    primary = ADAPTERS[technique].evaluate(observation("collector-primary", facts, "primary-fixture"))
+    second = independently_verify(
+        primary, observation("collector-independent", dict(facts), "independent-fixture"),
+    )
+    assert primary.outcome != "no_issue_observed"
+    assert second.status == "confirmed"
+    assert second.verifier == "independent-invariant-verifier"
+
+
+@pytest.mark.parametrize("technique", ["sqli", "xss", "ssrf", "ssti", "command_injection"])
+def test_core_injection_staging_adapters_reject_non_staging_observations(technique):
+    adapter = ADAPTERS[technique]
+    facts = {key: False for key in adapter.required}
+    with pytest.raises(ValidationInputError, match="staging"):
+        adapter.evaluate(observation("collector", facts, "fixture"))
