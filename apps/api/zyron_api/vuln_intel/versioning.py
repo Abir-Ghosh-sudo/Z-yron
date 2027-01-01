@@ -18,7 +18,8 @@ class VersionRangeError(ValueError):
 # Map ecosystem names from OSV/GHSA/NVD to the actual upstream version scheme.
 _SCHEMES = {
     "pypi": "pypi", "python": "pypi",
-    "npm": "npm",
+    "npm": "npm", "pub": "npm", "swifturl": "npm", "swift": "npm",
+    "github actions": "github", "actions": "github",
     "maven": "maven", "gradle": "maven",
     "nuget": "nuget",
     "rubygems": "gem", "gem": "gem",
@@ -28,9 +29,10 @@ _SCHEMES = {
     "hex": "hex", "erlang": "hex",
     "debian": "deb", "ubuntu": "deb",
     "alpine": "apk", "alpine linux": "apk",
-    "red hat": "rpm", "rhel": "rpm", "fedora": "rpm",
+    "red hat": "rpm", "red hat enterprise linux": "rpm", "rhel": "rpm", "fedora": "rpm",
     "rocky linux": "rpm", "almalinux": "rpm", "amazon linux": "rpm",
-    "oracle linux": "rpm", "suse": "rpm", "opensuse": "rpm", "photon": "rpm",
+    "oracle linux": "rpm", "suse": "rpm", "suse linux enterprise server": "rpm",
+    "opensuse": "rpm", "photon": "rpm", "photon os": "rpm",
     "arch": "alpm", "arch linux": "alpm",
     "gentoo": "ebuild",
     "conan": "conan",

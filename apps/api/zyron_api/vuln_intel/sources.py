@@ -207,7 +207,7 @@ def normalize_ghsa(item: dict[str, Any]) -> AdvisoryRecord | None:
         "pip": "PyPI", "pypi": "PyPI", "npm": "npm", "maven": "Maven",
         "rubygems": "RubyGems", "nuget": "NuGet", "go": "Go",
         "rust": "crates.io", "composer": "Packagist", "erlang": "Hex",
-        "pub": "Pub", "swift": "SwiftURL",
+        "pub": "Pub", "swift": "SwiftURL", "actions": "GitHub Actions",
     }
     affected = []
     vulnerabilities = item.get("vulnerabilities", [])
