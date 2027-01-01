@@ -204,9 +204,9 @@ def project_targets_allow_scope(
             {port for port in registered_ports if isinstance(port, int)}
         ):
             return False
-        if target.max_crawl_pages > int(item.get("max_crawl_pages", 0) or 0):
+        if target.max_crawl_pages > int(item.get("max_crawl_pages", 25) or 25):
             return False
-        if target.max_crawl_depth > int(item.get("max_crawl_depth", 0) or 0):
+        if target.max_crawl_depth > int(item.get("max_crawl_depth", 2) or 2):
             return False
     return True
 
