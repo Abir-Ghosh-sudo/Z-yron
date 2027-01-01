@@ -68,3 +68,12 @@ def test_worker_requires_allowlisted_digest_and_valid_ed25519_provenance(tmp_pat
     manifest.write_text(json.dumps({image: base64.b64encode(b"bad").decode("ascii")}), encoding="utf-8")
     with pytest.raises(ValueError, match="signature_invalid"):
         worker_service._validate_image_provenance(image)
+
+
+
+def test_worker_recovery_releases_interrupted_jobs(tmp_path, monkeypatch):
+    monkeypatch.setenv("ZYRON_SANDBOX_JOB_DB", str(tmp_path / "jobs.sqlite3"))
+    job_id = "00000000-0000-0000-0000-000000000002"
+    assert worker_service._claim_persistent_job(job_id) is True
+    assert worker_service._recover_interrupted_jobs() == 1
+    assert worker_service._claim_persistent_job(job_id) is True
