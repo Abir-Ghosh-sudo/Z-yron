@@ -254,6 +254,9 @@ services:
       timeout: 3s
       retries: 10
       start_period: 5s
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 128
     restart: unless-stopped
 
   redis:

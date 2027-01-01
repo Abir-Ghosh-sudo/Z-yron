@@ -117,3 +117,11 @@ Streamable HTTP servers. External MCP tools are checked against their advertised
 JSON Schema; destructive or non-read-only tools require an explicit local opt-in.
 The Z-yron API still enforces user ownership, scope snapshots, server RBAC and
 task approval. See apps/cli/README.md for discovery and connection commands.
+
+
+### Self-hosted deployment verification
+
+After running Docker Compose on your own host, use
+scripts/verify_self_hosted_deployment.py to check container health and the NVD,
+CISA KEV and GHSA feed freshness. It requires a knowledge-read token and never
+prints the token.
