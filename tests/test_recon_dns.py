@@ -59,7 +59,23 @@ async def test_dns_query_failure_is_reported_as_empty_record_set(monkeypatch) ->
 
 @pytest.mark.asyncio
 async def test_subdomain_discovery_respects_explicit_scope_permission(monkeypatch) -> None:
-    from tests.test_recon import _scope
+    from datetime import UTC, datetime, timedelta
+    from zyron_api.policy.scope import AuthorizationDeclaration, AuthorizedTarget, ScopeSnapshot
+
+    now = datetime.now(UTC)
+    scope = ScopeSnapshot(
+        snapshot_id="scope_recon_dns_test_1234567890",
+        owner_id="test-owner",
+        created_at=now,
+        authorization=AuthorizationDeclaration(
+            authorization_ref="AUTH-RECON-DNS-TEST",
+            authorized_by="test-owner",
+            confirmed=True,
+            valid_until=now + timedelta(hours=1),
+        ),
+        targets=(AuthorizedTarget(origin="https://example.com", allow_subdomains=True),),
+        allowed_test_categories=("recon",),
+    )
 
     async def resolve(host: str) -> tuple[str, ...]:
         if host == "www.example.com":
@@ -92,7 +108,7 @@ async def test_subdomain_discovery_respects_explicit_scope_permission(monkeypatc
     monkeypatch.setattr(recon.asyncio, "open_connection", open_connection)
 
     result = await recon.run_recon(
-        "https://example.com", scope_snapshot=_scope(allow_subdomains=True),
+        "https://example.com", scope_snapshot=scope,
     )
 
     assert result["subdomains"] == [{
