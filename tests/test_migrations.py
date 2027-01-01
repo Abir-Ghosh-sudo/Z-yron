@@ -82,3 +82,18 @@ def test_immutable_scope_migration_checks_owner_project_and_authorization() -> N
     assert "NEW.snapshot_json ->> 'project_id' IS DISTINCT FROM NEW.project_id::TEXT" in sql
     assert "project_ownership_status" in sql
     assert "authorization_records" in sql
+
+
+def test_recon_asset_and_scope_permission_migrations_exist_and_enforce_bounds() -> None:
+    root = Path(__file__).resolve().parents[1] / "infra" / "postgres"
+    names = {path.name for path in root.glob("*.sql")}
+    assert "027_scan_asset_graph.sql" in names
+    assert "028_scope_discovery_permissions.sql" in names
+    asset_sql = (root / "027_scan_asset_graph.sql").read_text(encoding="utf-8")
+    scope_sql = (root / "028_scope_discovery_permissions.sql").read_text(encoding="utf-8")
+    assert "scan_asset_observations" in asset_sql
+    assert "scan_asset_relationships" in asset_sql
+    assert "UNIQUE (scan_id, asset_key)" in asset_sql
+    assert "allow_certificate_transparency" in scope_sql
+    assert "allow_recursive_crawl" in scope_sql
+    assert "allowed_service_ports" in scope_sql
