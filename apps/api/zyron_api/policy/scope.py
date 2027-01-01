@@ -29,6 +29,22 @@ class AuthorizedTarget(BaseModel):
 
     origin: str = Field(min_length=8, max_length=2048)
     allow_subdomains: bool = False
+    allow_certificate_transparency: bool = False
+    allow_recursive_crawl: bool = False
+    allow_javascript_discovery: bool = False
+    allowed_service_ports: tuple[int, ...] = Field(default=(), max_length=64)
+    max_crawl_pages: int = Field(default=25, ge=1, le=100)
+    max_crawl_depth: int = Field(default=2, ge=0, le=4)
+
+    @model_validator(mode="after")
+    def validate_discovery_permissions(self) -> AuthorizedTarget:
+        if self.allow_javascript_discovery and not self.allow_recursive_crawl:
+            raise ValueError("JavaScript discovery requires recursive crawl authorization")
+        if len(set(self.allowed_service_ports)) != len(self.allowed_service_ports):
+            raise ValueError("Duplicate authorized service ports are not allowed")
+        if any(port < 1 or port > 65535 for port in self.allowed_service_ports):
+            raise ValueError("Authorized service ports must be between 1 and 65535")
+        return self
 
     @field_validator("origin")
     @classmethod
@@ -142,7 +158,7 @@ def create_scope_snapshot(
         "authorized_by": request.authorization.authorized_by,
         "valid_until": request.authorization.valid_until.isoformat(),
         "targets": sorted(
-            [{"origin": item.origin, "allow_subdomains": item.allow_subdomains} for item in request.targets],
+            [item.model_dump(mode="json") for item in request.targets],
             key=lambda item: item["origin"],
         ),
         "categories": sorted(request.allowed_test_categories),
@@ -176,6 +192,21 @@ def project_targets_allow_scope(
         if registered_subdomains is None:
             return False
         if target.allow_subdomains and registered_subdomains is not True:
+            return False
+        for permission in (
+            "allow_certificate_transparency", "allow_recursive_crawl",
+            "allow_javascript_discovery",
+        ):
+            if getattr(target, permission) and item.get(permission) is not True:
+                return False
+        registered_ports = item.get("allowed_service_ports", [])
+        if not isinstance(registered_ports, list) or not set(target.allowed_service_ports).issubset(
+            {port for port in registered_ports if isinstance(port, int)}
+        ):
+            return False
+        if target.max_crawl_pages > int(item.get("max_crawl_pages", 0) or 0):
+            return False
+        if target.max_crawl_depth > int(item.get("max_crawl_depth", 0) or 0):
             return False
     return True
 
