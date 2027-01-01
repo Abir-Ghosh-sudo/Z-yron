@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 
 from zyron_api.findings.evidence_collector import (
     finding_identity,
