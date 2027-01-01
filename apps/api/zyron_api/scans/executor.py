@@ -34,6 +34,7 @@ from zyron_api.persistence.normalized_evidence import record_normalized_evidence
 from zyron_api.persistence.findings import record_pipeline_finding
 from zyron_api.orchestration.engine import OrchestrationEngine
 from zyron_api.orchestration.models import AgentTask, TaskStatus, WorkflowPlan
+from zyron_api.sandbox.scan_dispatch import execute_configured_sandbox_scan
 
 CHECK_ID = "ZY-PASSIVE-HTTP-HEADERS-001"
 SECURITY_HEADERS = (
@@ -230,6 +231,11 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         raise ScopeError("Persisted authorized scope was not found")
     if snapshot.owner_id != owner_id:
         raise ScopeError("Scope owner does not match scan requester")
+
+    # Optional dedicated scanner execution is part of this leased scan coroutine.
+    # Lease loss cancels the coroutine and the mTLS client forwards cancellation
+    # to the remote worker, which kills only this scan-owned container.
+    await execute_configured_sandbox_scan(scan, snapshot)
 
     plan = build_scan_plan(snapshot)
     for planned_task in plan.tasks:
