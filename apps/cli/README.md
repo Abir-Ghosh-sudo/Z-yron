@@ -6,8 +6,8 @@ The bridge connects a user-managed local agent CLI to the Z-yron Universal Agent
 
 From the repository root:
 
-    python -m pip install httpx
-    PYTHONPATH=apps/cli python -m zyron_cli --api-url https://your-zyron-api.example --token "$ZYRON_AGENT_TOKEN" --command claude --arg=-p
+    python -m pip install -e apps/cli
+    zyron-agent-bridge --api-url https://your-zyron-api.example --token "$ZYRON_AGENT_TOKEN" --provider claude-code
 
 For Codex or Gemini, use --command codex or --command gemini. Supply fixed CLI arguments with repeated --arg options where the installed CLI supports non-interactive mode. Confirm the exact flags and output behavior for your installed CLI version.
 

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zyron-agent-bridge"
+version = "0.1.0"
+description = "Local BYO agent CLI and MCP bridge for Z-yron"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.27,<1.0"]
+
+[project.scripts]
+zyron-agent-bridge = "zyron_cli.agent_bridge:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["zyron_cli*"]

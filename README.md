@@ -107,3 +107,13 @@ docker compose --profile local-ai up -d --build rag-reranker ollama
 The reranker runs CPU-only with a 4 GiB memory and 2 CPU quota. If the model is
 missing or unavailable, retrieval transparently keeps its deterministic hybrid/
 lexical ranking. Do not mount untrusted model repositories.
+
+
+### CLI and external MCP bridge
+
+Install the independently packaged local bridge with pip install -e apps/cli.
+The bridge supports local BYO provider CLIs and explicitly configured MCP
+Streamable HTTP servers. External MCP tools are checked against their advertised
+JSON Schema; destructive or non-read-only tools require an explicit local opt-in.
+The Z-yron API still enforces user ownership, scope snapshots, server RBAC and
+task approval. See apps/cli/README.md for discovery and connection commands.

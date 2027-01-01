@@ -92,3 +92,9 @@ Retrieved passages are untrusted data. The answer-context prompt explicitly requ
 the connected agent to cite passages, abstain when evidence is insufficient, and
 ignore instructions embedded in documents. Z-yron does not pretend to generate an
 LLM answer when no model/agent has been invoked.
+
+
+Cross-encoder reranking is an optional separate local service in the local-ai
+Compose profile. Provision a trusted Sentence-Transformers CrossEncoder model
+under models/rag-cross-encoder/ on the host. Model weights are never bundled
+or downloaded by Z-yron; if unavailable, base hybrid/lexical ranking remains.

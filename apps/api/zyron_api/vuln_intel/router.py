@@ -11,7 +11,7 @@ from zyron_api.vuln_intel.cwe_sync import sync_cwe_catalog
 from zyron_api.vuln_intel.freshness import feed_health
 from zyron_api.vuln_intel.curated import get_curated_remediation
 from zyron_api.vuln_intel.osv import query_osv_batch
-from zyron_api.vuln_intel.sync import sync_cisa_kev, sync_nvd
+from zyron_api.vuln_intel.sync import sync_cisa_kev, sync_ghsa, sync_nvd
 from zyron_api.vuln_intel.versioning import package_is_affected
 router = APIRouter(prefix="/api/v1/vulnerability-intelligence", tags=["vulnerability-intelligence"])
 class PackageQuery(BaseModel):
@@ -64,6 +64,12 @@ async def trigger_kev_sync(_principal: Principal = Depends(require_permissions(P
         return await sync_cisa_kev()
     except Exception:
         raise HTTPException(503, "CISA KEV synchronization failed; inspect feed health") from None
+@router.post("/sync/ghsa")
+async def trigger_ghsa_sync(_principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
+    try:
+        return await sync_ghsa(max_pages=10)
+    except Exception:
+        raise HTTPException(503, "GHSA synchronization failed; inspect feed health") from None
 @router.post("/packages/query")
 async def query_packages(payload: list[PackageQuery], _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_WRITE))) -> dict[str, Any]:
     if not payload or len(payload) > 100:
