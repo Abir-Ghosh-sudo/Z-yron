@@ -198,6 +198,28 @@ def _status_issues(status_code: int) -> list[str]:
     return []
 
 
+def _browser_issue_indicators(browser_result: dict[str, Any]) -> list[str]:
+    """Normalize browser metadata into conservative, non-confirming triage indicators."""
+    issues: set[str] = set()
+    for item in browser_result.get("cookie_security_findings", []):
+        if not isinstance(item, dict):
+            continue
+        for issue in item.get("issues", []):
+            if isinstance(issue, str) and issue in {
+                "secure-attribute-absent", "httponly-attribute-absent",
+                "samesite-attribute-absent", "samesite-none-without-secure",
+            }:
+                issues.add(f"cookie-{issue}")
+    for item in browser_result.get("dom_security_findings", []):
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "inline-event-handlers-present":
+            issues.add("dom-inline-event-handler")
+        elif item.get("type") == "javascript-url-attributes-present":
+            issues.add("dom-javascript-url")
+    return sorted(issues)
+
+
 async def execute_scan(scan: dict[str, Any]) -> None:
     """Execute a scope-planned scanner/agent DAG under the immutable scope snapshot."""
     scan_id = UUID(str(scan["scan_id"]))
@@ -392,16 +414,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                         "non_destructive": True,
                     },
                 )
-                browser_issues: list[str] = []
-                for item in browser_result["cookie_security_findings"]:
-                    for issue in item.get("issues", []):
-                        browser_issues.append(f"cookie-{issue}")
-                for item in browser_result["dom_security_findings"]:
-                    if item.get("type") == "inline-event-handlers-present":
-                        browser_issues.append("dom-inline-event-handler")
-                    elif item.get("type") == "javascript-url-attributes-present":
-                        browser_issues.append("dom-javascript-url")
-                browser_issues = sorted(set(browser_issues))
+                browser_issues = _browser_issue_indicators(browser_result)
                 return {
                     "target_origin": planned.target_origin,
                     "scanner": planned.tool_id,
