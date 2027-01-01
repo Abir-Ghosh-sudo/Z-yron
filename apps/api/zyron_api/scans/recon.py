@@ -12,6 +12,8 @@ import secrets
 import socket
 from ipaddress import ip_address
 from pathlib import Path
+
+import httpx
 from urllib.parse import urlsplit
 
 from zyron_api.policy.network import validate_resolved_addresses
@@ -265,6 +267,46 @@ async def _probe_subdomain(label: str, hostname: str, semaphore: asyncio.Semapho
     return {"hostname": candidate, "addresses": list(found), "source": "bounded_candidate_check"}
 
 
+async def _certificate_transparency(hostname: str) -> list[str]:
+    """Fetch bounded passive CT observations; never probes discovered names."""
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(6.0), follow_redirects=False,
+            headers={"Accept": "application/json", "User-Agent": "Z-yron-Passive-CT/1.0"},
+        ) as client:
+            response = await client.get(
+                "https://crt.sh/", params={"q": f"%.{hostname}", "output": "json"},
+            )
+            response.raise_for_status()
+            if len(response.content) > 1_000_000:
+                return []
+            rows = response.json()
+    except (httpx.HTTPError, ValueError):
+        return []
+    if not isinstance(rows, list):
+        return []
+    discovered: set[str] = set()
+    suffix = f".{hostname.lower()}"
+    for row in rows[:2000]:
+        if not isinstance(row, dict):
+            continue
+        names = row.get("name_value", "")
+        if not isinstance(names, str):
+            continue
+        for candidate in names.splitlines():
+            candidate = candidate.strip().lower().rstrip(".")
+            if candidate.startswith("*."):
+                candidate = candidate[2:]
+            try:
+                normalized = candidate.encode("idna").decode("ascii")
+            except UnicodeError:
+                continue
+            if normalized == hostname.lower() or normalized.endswith(suffix):
+                if len(normalized) <= 253 and len(discovered) < 500:
+                    discovered.add(normalized)
+    return sorted(discovered)
+
+
 async def run_recon(origin: str, *, scope_snapshot: ScopeSnapshot) -> dict[str, object]:
     """Collect DNS, permitted subdomains, service, HTTP and asset-graph metadata."""
     enforce_scope(origin, scope_snapshot)
@@ -298,26 +340,45 @@ async def run_recon(origin: str, *, scope_snapshot: ScopeSnapshot) -> dict[str, 
     }
 
     target = next(item for item in scope_snapshot.targets if item.origin == origin)
-    subdomains: list[dict[str, object]] = []
+    subdomains: list[dict[str, object]] = list(ct_subdomains)
     if target.allow_subdomains:
         semaphore = asyncio.Semaphore(MAX_CONCURRENT_PROBES)
         candidates = await asyncio.gather(*(
             _probe_subdomain(label, hostname, semaphore)
             for label in SUBDOMAIN_LABELS[:MAX_SUBDOMAIN_CANDIDATES]
         ))
-        subdomains = [item for item in candidates if item is not None]
+        subdomains.extend(item for item in candidates if item is not None)
+    subdomains = list({str(item["hostname"]): item for item in subdomains}.values())
 
-    # This is intentionally a single-port service reachability check: scope is an
-    # HTTP(S) origin, not a blanket authorization for arbitrary port enumeration.
-    try:
-        _, writer = await asyncio.wait_for(
-            asyncio.open_connection(host=addresses[0], port=port), timeout=2.0,
-        )
-        writer.close()
-        await writer.wait_closed()
-        port_state = "open"
-    except (OSError, TimeoutError):
-        port_state = "closed_or_filtered"
+    # Port checks are restricted to explicit per-target authorization plus the
+    # origin's own port. No default/common-port sweep is performed.
+    service_ports = sorted({port, *target.allowed_service_ports})
+    semaphore = asyncio.Semaphore(MAX_CONCURRENT_PROBES)
+
+    async def check_port(candidate_port: int) -> dict[str, object]:
+        async with semaphore:
+            try:
+                _, writer = await asyncio.wait_for(
+                    asyncio.open_connection(host=addresses[0], port=candidate_port), timeout=2.0,
+                )
+                writer.close()
+                await writer.wait_closed()
+                state = "open"
+            except (OSError, TimeoutError):
+                state = "closed_or_filtered"
+            return {
+                "host": hostname, "port": candidate_port, "transport": "tcp",
+                "state": state,
+                "scope_basis": "authorized_origin_port" if candidate_port == port
+                    else "explicit_scope_service_port",
+            }
+
+    services = await asyncio.gather(*(check_port(candidate_port) for candidate_port in service_ports))
+    ct_names = await _certificate_transparency(hostname) if target.allow_certificate_transparency else []
+    ct_subdomains = [
+        {"hostname": name, "source": "certificate_transparency", "passive_only": True}
+        for name in ct_names if name != hostname
+    ]
 
     technology: dict[str, object] = {
         "http_server": None, "powered_by": None, "content_type": None,
@@ -371,10 +432,7 @@ async def run_recon(origin: str, *, scope_snapshot: ScopeSnapshot) -> dict[str, 
         "authorization_scope": scope_snapshot.snapshot_id,
         "dns": dns,
         "subdomains": subdomains,
-        "services": [{
-            "host": hostname, "port": port, "transport": "tcp",
-            "state": port_state, "scope_basis": "authorized_origin_port",
-        }],
+        "services": services,
         "technology_fingerprint": technology,
         "endpoints": endpoints,
         "asset_graph": {"assets": assets, "relationships": edges},
@@ -382,8 +440,10 @@ async def run_recon(origin: str, *, scope_snapshot: ScopeSnapshot) -> dict[str, 
             "dns_record_types": list(DNS_RECORD_TYPES) + ["PTR"],
             "subdomain_candidates_checked": len(SUBDOMAIN_LABELS[:MAX_SUBDOMAIN_CANDIDATES])
                 if target.allow_subdomains else 0,
+            "certificate_transparency_enabled": target.allow_certificate_transparency,
+            "certificate_transparency_names": len(ct_names),
             "subdomain_discovery_exhaustive": False,
-            "service_ports_checked": [port],
+            "service_ports_checked": service_ports,
             "service_discovery_exhaustive": False,
             "http_paths_checked": list(DISCOVERY_PATHS),
             "response_bodies_read": 0,
@@ -391,8 +451,9 @@ async def run_recon(origin: str, *, scope_snapshot: ScopeSnapshot) -> dict[str, 
         },
         "limitations": [
             "Subdomain discovery uses a bounded candidate set; it is not exhaustive and performs no brute-force wordlist scan or zone transfer.",
-            "Only the explicitly authorized origin port is checked; arbitrary port enumeration requires a separate explicit port-range authorization model.",
-            "HTTP discovery is header-only; response bodies, robots directives and sitemap contents are not fetched or parsed.",
+            "Only the origin port and explicitly authorized service ports are checked; no port sweep is performed.",
+            "Certificate Transparency names are passive observations only and are never probed automatically.",
+            "HTTP discovery is header-only; recursive crawling is performed only by the separately authorized browser adapter.",
             "DNS answers are public metadata and do not independently establish ownership or authorization.",
         ],
     }
