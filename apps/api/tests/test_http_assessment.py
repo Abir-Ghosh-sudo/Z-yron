@@ -76,3 +76,13 @@ def test_cors_parser_reports_invalid_credentials_and_multiple_origins():
 def test_hsts_parser_rejects_duplicate_and_short_max_age():
     assert http.hsts_issues({"strict-transport-security": "max-age=10"}, "https") == ["hsts-short-max-age"]
     assert http.hsts_issues({"strict-transport-security": "max-age=31536000; max-age=1"}, "https") == ["hsts-duplicate-directive"]
+
+
+def test_browser_dast_indicators_map_to_conservative_techniques():
+    from zyron_api.scans.http_assessment import issue_technique_id
+
+    assert issue_technique_id("cookie-secure-attribute-absent") == 19
+    assert issue_technique_id("dom-inline-event-handler") == 2
+    assert issue_technique_id("dom-javascript-url") == 2
+    assert issue_technique_id("cors-wildcard-origin") == 23
+    assert issue_technique_id("clickjacking-frame-protection-absent") == 24
