@@ -17,6 +17,7 @@ RUN uv sync --no-dev --frozen \
     && uv pip install --python .venv/bin/python -r apps/api/requirements-rag-pdf.txt \
     && uv pip install --python .venv/bin/python -r apps/api/requirements-security-ast.txt \
     && uv pip install --python .venv/bin/python -r apps/api/requirements-browser.txt \
+    && uv pip install --python .venv/bin/python -r apps/api/requirements-versioning.txt \
     && .venv/bin/playwright install --with-deps chromium
 
 EXPOSE 8000

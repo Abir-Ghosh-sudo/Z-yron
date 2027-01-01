@@ -72,6 +72,9 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --extra dev --frozen
 
+      - name: Install ecosystem-native versioning engine
+        run: uv pip install --python .venv/bin/python -r apps/api/requirements-versioning.txt
+
       - name: Apply PostgreSQL migrations
         run: uv run --frozen python -m zyron_api.persistence.migrations
 
