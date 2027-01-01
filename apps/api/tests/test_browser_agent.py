@@ -184,3 +184,24 @@ def test_dom_security_metadata_ignores_invalid_counts() -> None:
         "inline_handler_count": "many",
         "javascript_url_count": None,
     }, "https://staging.example.test/") == []
+
+
+def test_browser_cookie_and_dom_indicators_are_bounded_review_signals():
+    from zyron_api.scans.browser_agent import (
+        _analyze_cookie_metadata, _analyze_dom_security_metadata,
+    )
+
+    cookies = _analyze_cookie_metadata([
+        {"name": "session", "secure": False, "http_only": False, "same_site": None}
+    ])
+    assert cookies[0]["issues"] == [
+        "httponly-attribute-absent", "samesite-attribute-absent", "secure-attribute-absent",
+    ]
+    dom = _analyze_dom_security_metadata(
+        {"inline_handler_count": 2, "javascript_url_count": 1},
+        "https://staging.example.test/",
+    )
+    assert {item["type"] for item in dom} == {
+        "inline-event-handlers-present", "javascript-url-attributes-present",
+    }
+    assert all(item["review_required"] is True for item in dom)
