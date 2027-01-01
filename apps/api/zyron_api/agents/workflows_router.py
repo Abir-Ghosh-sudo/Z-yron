@@ -14,6 +14,7 @@ from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission, has_permissions
 from zyron_api.agents.permissions import UnknownAgentCapability, permissions_for_capabilities
 from zyron_api.orchestration.engine import OrchestrationEngine
+from zyron_api.orchestration.assessment_plan import build_assessment_plan
 from zyron_api.orchestration.models import AgentTask, WorkflowPlan
 from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.workflows import (
@@ -55,10 +56,58 @@ class WorkflowExecuteRequest(BaseModel):
     max_concurrency: int = Field(default=4, ge=1, le=16)
 
 
+class AssessmentWorkflowRequest(BaseModel):
+    """Select registered specialist connections for the standard assessment DAG."""
+    model_config = ConfigDict(extra="forbid")
+    scope_snapshot_id: str = Field(min_length=8, max_length=100)
+    agent_connections: dict[str, UUID] = Field(min_length=3, max_length=15)
+    approved_roles: list[str] = Field(default_factory=list, max_length=15)
+    max_concurrency: int = Field(default=4, ge=1, le=16)
+
+
 class AgentTaskFailure(RuntimeError):
     def __init__(self, error_code: str) -> None:
         self.error_code = error_code
         super().__init__(error_code)
+
+
+@router.post("/workflows/execute-assessment")
+async def execute_assessment_workflow(
+    payload: AssessmentWorkflowRequest,
+    principal: Principal = Depends(require_permissions(Permission.AGENT_MANAGE)),
+) -> dict[str, object]:
+    """Build and execute the standard non-destructive specialist assessment DAG."""
+    try:
+        plan = build_assessment_plan(
+            workflow_id=str(uuid4()),
+            owner_id=principal.user_id,
+            scope_snapshot_id=payload.scope_snapshot_id,
+            agent_connections={role: str(connection_id)
+                               for role, connection_id in payload.agent_connections.items()},
+            approved_roles=frozenset(payload.approved_roles),
+            max_concurrency=payload.max_concurrency,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    execution = WorkflowExecuteRequest(
+        scope_snapshot_id=payload.scope_snapshot_id,
+        max_concurrency=payload.max_concurrency,
+        tasks=[
+            WorkflowTaskInput(
+                task_id=task.task_id,
+                connection_id=UUID(task.agent_id),
+                objective=task.objective,
+                depends_on=list(task.depends_on),
+                required_capabilities=list(task.required_capabilities),
+                timeout_seconds=task.timeout_seconds,
+                max_attempts=task.max_attempts,
+                approval_confirmed=not task.approval_required,
+            )
+            for task in plan.tasks
+        ],
+    )
+    return await execute_workflow(execution, principal)
 
 
 @router.get("/workflows/{workflow_id}")
