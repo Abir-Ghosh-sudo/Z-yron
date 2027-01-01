@@ -125,6 +125,26 @@ async def claim_recoverable_workflows(
             return [dict(row) for row in await cur.fetchall()]
 
 
+async def renew_workflow_lease(
+    *, workflow_id: UUID, owner_id: str, lease_seconds: int = 60,
+) -> bool:
+    """Renew an active workflow lease without changing its checkpoint version."""
+    if not 5 <= lease_seconds <= 900:
+        raise ValueError("workflow lease must be between 5 and 900 seconds")
+    async with connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """UPDATE agent_workflows
+                      SET lease_until=NOW() + (%s * INTERVAL '1 second'),
+                          updated_at=NOW()
+                    WHERE workflow_id=%s AND owner_id=%s
+                      AND status IN ('pending','running')
+                    RETURNING workflow_id""",
+                (lease_seconds, workflow_id, owner_id),
+            )
+            return await cur.fetchone() is not None
+
+
 async def append_agent_message(
     *, workflow_id: UUID, owner_id: str, sender_task_id: str,
     recipient_task_id: str | None, message_type: str, payload: dict[str, Any],
