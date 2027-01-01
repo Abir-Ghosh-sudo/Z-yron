@@ -8,7 +8,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from zyron_api.persistence.vuln_intel import list_feed_state, record_feed_result, upsert_advisories
 from zyron_api.vuln_intel.schemas import AdvisoryRecord
-from zyron_api.vuln_intel.sources import fetch_cisa_kev, fetch_nvd_page, normalize_nvd
+from zyron_api.vuln_intel.sources import fetch_cisa_kev, fetch_ghsa_page, fetch_nvd_page, normalize_ghsa, normalize_nvd
 logger = logging.getLogger(__name__)
 async def sync_nvd(*, max_pages: int = 10) -> dict[str, int]:
     if not 1 <= max_pages <= 20:
@@ -99,6 +99,35 @@ async def sync_cisa_kev() -> dict[str, int]:
         raise
 
 
+async def sync_ghsa(*, max_pages: int = 10) -> dict[str, int]:
+    """Incrementally synchronize reviewed GHSA records using durable feed state."""
+    if not 1 <= max_pages <= 20:
+        raise ValueError("max_pages must be between 1 and 20")
+    state = {row["source"]: row for row in await list_feed_state()}.get("ghsa", {})
+    cursor = state.get("last_modified_cursor") or datetime.now(UTC) - timedelta(days=30)
+    newest, seen, saved = cursor, 0, 0
+    try:
+        for page in range(1, max_pages + 1):
+            items = await fetch_ghsa_page(updated_since=cursor, page=page, per_page=100)
+            seen += len(items)
+            records = [record for item in items if (record := normalize_ghsa(item)) is not None]
+            saved += await upsert_advisories(records)
+            for record in records:
+                if record.source_modified_at and record.source_modified_at > newest:
+                    newest = record.source_modified_at
+            if len(items) < 100:
+                break
+            await asyncio.sleep(1.1 if not os.getenv("GHSA_API_TOKEN", "").strip() else 0.2)
+        else:
+            raise RuntimeError("GHSA_PAGE_BUDGET_EXCEEDED")
+        await record_feed_result(source="ghsa", seen=seen, upserted=saved, modified_cursor=newest)
+        return {"records_seen": seen, "records_upserted": saved}
+    except Exception:
+        logger.exception("GHSA feed synchronization failed")
+        await record_feed_result(source="ghsa", seen=seen, upserted=saved, error_code="GHSA_SYNC_FAILED")
+        raise
+
+
 async def run_vulnerability_intelligence_worker(*, interval_seconds: int = 21600) -> None:
     if not 300 <= interval_seconds <= 86400:
         raise ValueError("interval_seconds must be between 300 and 86400")
@@ -111,4 +140,8 @@ async def run_vulnerability_intelligence_worker(*, interval_seconds: int = 21600
             await sync_cisa_kev()
         except Exception:
             logger.exception("CISA KEV sync will retry on next interval")
+        try:
+            await sync_ghsa()
+        except Exception:
+            logger.exception("GHSA sync will retry on next interval")
         await asyncio.sleep(interval_seconds)

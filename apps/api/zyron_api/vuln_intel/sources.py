@@ -15,6 +15,7 @@ from zyron_api.vuln_intel.schemas import AdvisoryRecord
 
 NVD_ENDPOINT = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 KEV_ENDPOINT = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+GHSA_ENDPOINT = "https://api.github.com/advisories"
 MAX_RESPONSE_BYTES = 20 * 1024 * 1024
 
 def _timestamp(value: Any) -> datetime | None:
@@ -44,43 +45,70 @@ def normalize_nvd(item: dict[str, Any]) -> AdvisoryRecord | None:
             if isinstance(value, str) and re.fullmatch(r"CWE-[0-9]{1,6}", value.upper()):
                 weaknesses.add(value.upper())
     affected: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def expression_for_node(node: dict[str, Any]) -> dict[str, Any]:
+        operator = str(node.get("operator", "OR")).upper()
+        if operator not in {"AND", "OR"}:
+            operator = "OR"
+        children: list[dict[str, Any]] = []
+        matches = node.get("cpeMatch", [])
+        if isinstance(matches, list):
+            for match in matches:
+                if not isinstance(match, dict):
+                    continue
+                criteria = match.get("criteria")
+                if not isinstance(criteria, str) or not criteria.startswith("cpe:2.3:"):
+                    continue
+                children.append({
+                    "kind": "cpe", "criteria": criteria,
+                    "vulnerable": match.get("vulnerable") is True,
+                    "versionStartIncluding": match.get("versionStartIncluding"),
+                    "versionStartExcluding": match.get("versionStartExcluding"),
+                    "versionEndIncluding": match.get("versionEndIncluding"),
+                    "versionEndExcluding": match.get("versionEndExcluding"),
+                })
+        nested = node.get("children", node.get("nodes", []))
+        if isinstance(nested, list):
+            children.extend(expression_for_node(child) for child in nested if isinstance(child, dict))
+        return {"kind": "operator", "operator": operator,
+                "negate": node.get("negate") is True, "children": children}
+
     configurations = cve.get("configurations", [])
-    def visit(nodes: list[Any]) -> None:
-        for node in nodes:
-            if not isinstance(node, dict):
+    expressions = []
+    if isinstance(configurations, list):
+        for configuration in configurations:
+            if isinstance(configuration, dict):
+                expressions.append(expression_for_node({
+                    "operator": configuration.get("operator", "OR"),
+                    "negate": configuration.get("negate") is True,
+                    "nodes": configuration.get("nodes", []),
+                }))
+
+    def collect_vulnerable_leaves(expression: dict[str, Any]) -> None:
+        for child in expression.get("children", []):
+            if child.get("kind") == "operator":
+                collect_vulnerable_leaves(child)
                 continue
-            for match in node.get("cpeMatch", []) if isinstance(node.get("cpeMatch"), list) else []:
-                if not isinstance(match, dict) or match.get("vulnerable") is not True:
-                    continue
-                criteria = str(match.get("criteria", ""))
-                parts = criteria.split(":")
-                if len(parts) < 6 or parts[2] != "a":
-                    continue
-                # Excluding lower bounds cannot be represented as inclusive events.
-                if match.get("versionStartExcluding"):
-                    continue
-                name = f"{parts[3]}:{parts[4]}"
-                key = ("cpe", name)
-                record = affected.setdefault(key, {"ecosystem": "cpe", "name": name, "ranges": [], "versions": [], "fixed_versions": []})
-                start = match.get("versionStartIncluding")
-                events = []
-                if start:
-                    events.append({"introduced": str(start)})
-                elif parts[5] == "*":
-                    events.append({"introduced": "0"})
-                elif parts[5] != "-":
-                    events.append({"introduced": str(parts[5])})
-                if match.get("versionEndExcluding"):
-                    events.append({"fixed": str(match["versionEndExcluding"])})
-                elif match.get("versionEndIncluding"):
-                    events.append({"last_affected": str(match["versionEndIncluding"])})
-                if events:
-                    record["ranges"].append({"type": "ECOSYSTEM", "events": events})
-                if match.get("versionEndExcluding"):
-                    record["fixed_versions"].append(str(match["versionEndExcluding"]))
-            visit(node.get("children", []) if isinstance(node.get("children"), list) else [])
-            visit(node.get("nodes", []) if isinstance(node.get("nodes"), list) else [])
-    visit(configurations if isinstance(configurations, list) else [])
+            if child.get("vulnerable") is not True:
+                continue
+            parts = str(child.get("criteria", "")).split(":")
+            if len(parts) < 6 or parts[2] not in {"a", "o", "h"}:
+                continue
+            name = f"{parts[3]}:{parts[4]}"
+            record = affected.setdefault(
+                ("cpe", name),
+                {"ecosystem": "cpe", "name": name, "ranges": [],
+                 "versions": [], "fixed_versions": []},
+            )
+            record["ranges"].append({
+                "type": "NVD_CPE_CONFIGURATION", "expression": expression,
+            })
+            fixed = child.get("versionEndExcluding")
+            if isinstance(fixed, str):
+                record["fixed_versions"].append(fixed)
+
+    for expression in expressions:
+        collect_vulnerable_leaves(expression)
     score = None
     metrics = cve.get("metrics", {})
     for key in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
@@ -150,4 +178,112 @@ async def fetch_cisa_kev() -> dict[str, Any]:
     payload = json.loads(data)
     if not isinstance(payload, dict) or not isinstance(payload.get("vulnerabilities"), list):
         raise ValueError("Invalid CISA KEV response")
+    return payload
+
+
+def normalize_ghsa(item: dict[str, Any]) -> AdvisoryRecord | None:
+    """Normalize a reviewed GitHub Security Advisory with source provenance."""
+    identifier = item.get("ghsa_id")
+    if not isinstance(identifier, str) or not re.fullmatch(
+        r"GHSA-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}",
+        identifier, re.I,
+    ):
+        return None
+    aliases = []
+    cve_id = item.get("cve_id")
+    if isinstance(cve_id, str) and re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", cve_id, re.I):
+        aliases.append(cve_id.upper())
+    cwes = []
+    raw_cwes = item.get("cwes", [])
+    if isinstance(raw_cwes, list):
+        for entry in raw_cwes:
+            value = entry.get("cwe_id") if isinstance(entry, dict) else None
+            if isinstance(value, str) and re.fullmatch(r"CWE-[0-9]{1,6}", value, re.I):
+                cwes.append(value.upper())
+    ecosystem_aliases = {
+        "pip": "PyPI", "pypi": "PyPI", "npm": "npm", "maven": "Maven",
+        "rubygems": "RubyGems", "nuget": "NuGet", "go": "Go",
+        "rust": "crates.io", "composer": "Packagist", "erlang": "Hex",
+        "pub": "Pub", "swift": "SwiftURL",
+    }
+    affected = []
+    vulnerabilities = item.get("vulnerabilities", [])
+    if isinstance(vulnerabilities, list):
+        for vulnerability in vulnerabilities[:200]:
+            if not isinstance(vulnerability, dict):
+                continue
+            package = vulnerability.get("package")
+            if not isinstance(package, dict):
+                continue
+            ecosystem, name = package.get("ecosystem"), package.get("name")
+            if not isinstance(ecosystem, str) or not isinstance(name, str) or not name.strip():
+                continue
+            ecosystem = ecosystem_aliases.get(ecosystem.casefold(), ecosystem)
+            raw_range = vulnerability.get("vulnerable_version_range")
+            first_patched = vulnerability.get("first_patched_version")
+            fixed = first_patched.get("identifier") if isinstance(first_patched, dict) else None
+            affected.append({
+                "ecosystem": ecosystem, "name": name.strip()[:300],
+                "ranges": ([{"type": "GHSA_RANGE", "raw": raw_range[:512]}]
+                           if isinstance(raw_range, str) and raw_range.strip() else []),
+                "versions": [],
+                "fixed_versions": [fixed] if isinstance(fixed, str) and fixed else [],
+            })
+    cvss = item.get("cvss")
+    score = cvss.get("score") if isinstance(cvss, dict) else None
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 10:
+        score = None
+    severity = str(item.get("severity") or "unknown").casefold()
+    if severity not in {"critical", "high", "medium", "low", "unknown"}:
+        severity = "unknown"
+    references = item.get("references", [])
+    refs = [entry["url"] for entry in references
+            if isinstance(entry, dict) and isinstance(entry.get("url"), str)] if isinstance(references, list) else []
+    published, modified = item.get("published_at"), item.get("updated_at") or item.get("published_at")
+    raw = json.dumps(item, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return AdvisoryRecord(
+        advisory_id=identifier.upper(), source="ghsa", aliases=aliases,
+        title=str(item.get("summary") or identifier)[:500],
+        summary=str(item.get("summary") or "")[:12000],
+        details=str(item.get("description") or "")[:50000],
+        severity=severity, cvss_score=float(score) if score is not None else None,
+        cwes=sorted(set(cwes)), affected=affected, references=refs,
+        published_at=_timestamp(published), modified_at=_timestamp(modified),
+        withdrawn=_timestamp(item.get("withdrawn_at")) is not None,
+        source_modified_at=_timestamp(modified),
+        raw_digest=hashlib.sha256(raw.encode()).hexdigest(),
+    )
+
+
+async def fetch_ghsa_page(
+    *, updated_since: datetime, page: int = 1, per_page: int = 100,
+) -> list[dict[str, Any]]:
+    """Fetch one bounded page from GitHub's public reviewed advisory feed."""
+    if updated_since.tzinfo is None or not 1 <= page <= 100 or not 1 <= per_page <= 100:
+        raise ValueError("Invalid GHSA feed pagination")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "Z-yron-Vulnerability-Intelligence/1.0",
+    }
+    token = os.getenv("GHSA_API_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    params = {
+        "type": "reviewed", "updated": f">={updated_since.astimezone(UTC).date().isoformat()}",
+        "sort": "updated", "direction": "asc", "per_page": per_page, "page": page,
+    }
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(30, connect=5), follow_redirects=False, headers=headers,
+    ) as client:
+        async with client.stream("GET", GHSA_ENDPOINT, params=params) as response:
+            response.raise_for_status()
+            data = bytearray()
+            async for chunk in response.aiter_bytes():
+                data.extend(chunk)
+                if len(data) > MAX_RESPONSE_BYTES:
+                    raise ValueError("GHSA response exceeded size limit")
+    payload = json.loads(data)
+    if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
+        raise ValueError("Invalid GHSA feed response")
     return payload
