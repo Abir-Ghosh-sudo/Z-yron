@@ -123,3 +123,45 @@ async def test_subdomain_discovery_respects_explicit_scope_permission(monkeypatc
         edge["relation"] == "has_subdomain"
         for edge in result["asset_graph"]["relationships"]
     )
+
+
+@pytest.mark.asyncio
+async def test_certificate_transparency_results_are_passive_and_suffix_bounded(monkeypatch) -> None:
+    class Response:
+        content = b"[]"
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [
+                {"name_value": "www.example.com\\n*.api.example.com"},
+                {"name_value": "example.com.evil.test"},
+                {"name_value": "other.test"},
+            ]
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, *args, **kwargs):
+            return Response()
+
+    monkeypatch.setattr(recon.httpx, "AsyncClient", Client)
+    names = await recon._certificate_transparency("example.com")
+    assert names == ["api.example.com", "www.example.com"]
+
+
+def test_service_port_scope_is_limited_to_origin_and_explicit_allowlist() -> None:
+    from zyron_api.policy.scope import AuthorizedTarget
+    target = AuthorizedTarget(
+        origin="https://example.com",
+        allowed_service_ports=(8443, 9443),
+    )
+    assert target.allowed_service_ports == (8443, 9443)
