@@ -100,6 +100,9 @@ services:
       - ollama_data:/root/.ollama
     expose:
       - "11434"
+    mem_limit: ${ZYRON_OLLAMA_MEMORY_LIMIT:-4g}
+    cpus: ${ZYRON_OLLAMA_CPU_LIMIT:-2.0}
+    pids_limit: 128
     healthcheck:
       test: ["CMD", "ollama", "list"]
       interval: 15s
@@ -129,8 +132,8 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 64
-    mem_limit: 4g
-    cpus: 2.0
+    mem_limit: ${ZYRON_RERANKER_MEMORY_LIMIT:-4g}
+    cpus: ${ZYRON_RERANKER_CPU_LIMIT:-2.0}
     init: true
     restart: unless-stopped
 

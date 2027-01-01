@@ -125,3 +125,11 @@ After running Docker Compose on your own host, use
 scripts/verify_self_hosted_deployment.py to check container health and the NVD,
 CISA KEV and GHSA feed freshness. It requires a knowledge-read token and never
 prints the token.
+
+
+### Deploy on your own Docker host
+
+Run bash scripts/deploy_self_hosted.sh after configuring .env and provisioning
+the verifier secret files. The script does not wipe persistent volumes. Use
+scripts/verify_self_hosted_deployment.py after feeds have completed their first
+sync to verify NVD, CISA KEV and GHSA freshness.
