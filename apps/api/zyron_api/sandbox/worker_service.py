@@ -11,7 +11,7 @@ import ssl
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from uuid import UUID
 
 from zyron_api.sandbox.policy import SandboxLimits
@@ -29,6 +29,8 @@ _JOB_ID = re.compile(r"^[a-f0-9-]{36}$")
 _EXECUTION_SLOTS = BoundedSemaphore(2)
 _MAX_CONNECTIONS = 8
 _REQUEST_TIMEOUT_SECONDS = 10
+_ACTIVE_JOB_IDS: set[str] = set()
+_JOB_LOCK = Lock()
 
 
 def _certificate_common_names(certificate: dict[str, object]) -> frozenset[str]:
@@ -153,9 +155,19 @@ class _Handler(BaseHTTPRequestHandler):
             if not _EXECUTION_SLOTS.acquire(blocking=False):
                 self._reply(429, {"error": "worker_at_capacity"})
                 return
+            claimed = False
             try:
+                with _JOB_LOCK:
+                    if job_id in _ACTIVE_JOB_IDS:
+                        self._reply(409, {"error": "job_already_running"})
+                        return
+                    _ACTIVE_JOB_IDS.add(job_id)
+                    claimed = True
                 self._execute(job_id, image, tuple(command), archive)
             finally:
+                if claimed:
+                    with _JOB_LOCK:
+                        _ACTIVE_JOB_IDS.discard(job_id)
                 _EXECUTION_SLOTS.release()
         except (KeyError, TypeError, ValueError, WorkspaceTransferError) as exc:
             self._reply(400, {"error": str(exc)[:160] or "invalid_request"})
