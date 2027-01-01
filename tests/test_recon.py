@@ -41,6 +41,10 @@ async def test_recon_returns_dns_service_fingerprint_and_asset_graph(monkeypatch
     async def request(origin: str, *, method: str, path: str):
         return 200, {"server": "example-http", "content-type": "application/json"}, "93.184.216.34"
 
+    async def dns_records(host: str):
+        return {kind: [] for kind in recon.DNS_RECORD_TYPES}
+
+    monkeypatch.setattr(recon, "_query_dns_records", dns_records)
     monkeypatch.setattr(recon, "_resolve", resolve)
     monkeypatch.setattr(recon, "_ptr", ptr)
     monkeypatch.setattr(recon, "_request_headers", request)
