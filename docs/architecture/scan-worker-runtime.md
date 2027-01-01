@@ -31,3 +31,8 @@ The currently executable scanner is passive HTTP response metadata. Scope-aware 
 7. On executor failure, retry with bounded delay until `max_attempts`, then fail.
 
 Agents and model output never grant authorization or choose network destinations.
+
+
+## Optional remote sandbox scanner stage
+
+When ZYRON_SANDBOX_SCAN_ENABLED is true, execute_scan dispatches the operator-configured, digest-pinned scanner command through the mTLS sandbox client before the ordinary planned scanner DAG. The context is derived from the immutable owner-bound scope snapshot. The call remains inside the scan executor coroutine, so the PostgreSQL worker lease heartbeat governs its lifetime. Lease loss cancels the request and triggers remote container termination. A remote scanner result is persisted as untrusted execution evidence only; a parser/verifier must separately validate any findings.
