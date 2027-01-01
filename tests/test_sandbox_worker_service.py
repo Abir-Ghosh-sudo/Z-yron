@@ -1,3 +1,5 @@
+from http.server import BaseHTTPRequestHandler
+
 from zyron_api.sandbox.worker_service import _BoundedThreadingHTTPServer, _certificate_common_names, _client_is_allowed
 
 
@@ -15,6 +17,11 @@ def test_worker_rejects_missing_or_untrusted_certificate_names():
 
 
 def test_worker_connection_pool_is_bounded():
-    server = object.__new__(_BoundedThreadingHTTPServer)
-    assert server.daemon_threads is True
-    assert server.block_on_close is True
+    server = _BoundedThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler, frozenset({"zyron-api-prod"}))
+    try:
+        assert server.daemon_threads is True
+        assert server.block_on_close is True
+        assert server._connection_slots.acquire(blocking=False)
+        server._connection_slots.release()
+    finally:
+        server.server_close()
