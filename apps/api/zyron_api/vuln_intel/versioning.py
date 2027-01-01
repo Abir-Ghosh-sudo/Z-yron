@@ -29,7 +29,7 @@ _SCHEMES = {
     "hex": "hex", "erlang": "hex",
     "debian": "deb", "ubuntu": "deb",
     "alpine": "apk", "alpine linux": "apk",
-    "red hat": "rpm", "red hat enterprise linux": "rpm", "rhel": "rpm", "fedora": "rpm",
+    "rpm": "rpm", "red hat": "rpm", "red hat enterprise linux": "rpm", "rhel": "rpm", "fedora": "rpm",
     "rocky linux": "rpm", "almalinux": "rpm", "amazon linux": "rpm",
     "oracle linux": "rpm", "suse": "rpm", "suse linux enterprise server": "rpm",
     "opensuse": "rpm", "photon": "rpm", "photon os": "rpm",
