@@ -20,6 +20,13 @@ from zyron_api.scans import http_assessment
 MAX_RESPONSE_HEADERS = 16_384
 PROBE_ORIGIN = "https://zyron-assessment.invalid"
 API_SCHEMA_PATHS = ("/openapi.json", "/swagger.json")
+SAFE_DISCOVERY_PATHS = frozenset({
+    "/", "/robots.txt", "/sitemap.xml", "/openapi.json", "/swagger.json",
+    "/swagger.yaml", "/api-docs", "/redoc", "/.well-known/security.txt",
+    "/.well-known/openid-configuration", "/.well-known/oauth-authorization-server",
+    "/.well-known/change-password", "/graphql", "/graphiql",
+    "/api", "/api/v1", "/health", "/status", "/metrics",
+})
 
 
 async def _resolve_public(hostname: str, port: int) -> tuple[IPv4Address | IPv6Address, ...]:
@@ -32,7 +39,7 @@ async def _request_headers(
     origin: str, *, method: str, path: str, extra_headers: tuple[tuple[str, str], ...] = (),
 ) -> tuple[int, dict[str, str], str]:
     """Send a single bounded HTTP request and return headers only."""
-    if method not in {"GET", "OPTIONS"} or path not in {"/", *API_SCHEMA_PATHS, "/robots.txt", "/sitemap.xml", "/.well-known/security.txt"}:
+    if method not in {"GET", "OPTIONS"} or path not in SAFE_DISCOVERY_PATHS:
         raise ValueError("Unsupported safe assessment request")
     parsed = urlsplit(origin)
     hostname = parsed.hostname
