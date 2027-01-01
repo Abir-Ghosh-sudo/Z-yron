@@ -1,7 +1,6 @@
 import pytest
 
 from zyron_api.orchestration.assessment_plan import build_assessment_plan
-from zyron_api.orchestration.models import TaskStatus
 
 
 def connections(*roles):
