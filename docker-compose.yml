@@ -72,6 +72,17 @@ services:
       - ${ZYRON_SANDBOX_TLS_DIR:?Set ZYRON_SANDBOX_TLS_DIR to a directory containing server.crt, server.key and client-ca.crt}:/run/zyron-tls:ro
     expose:
       - "9443"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 768m
+    cpus: 1.5
+    init: true
     restart: unless-stopped
 
   api:
