@@ -95,7 +95,9 @@ async def load_workflow_checkpoint(
             return dict(row) if row is not None else None
 
 
-async def claim_recoverable_workflows(*, limit: int = 20, lease_seconds: int = 60) -> list[dict[str, Any]]:
+async def claim_recoverable_workflows(
+    *, limit: int = 20, lease_seconds: int = 60, owner_id: str | None = None,
+) -> list[dict[str, Any]]:
     """Claim stale in-flight workflows with SKIP LOCKED to prevent double recovery."""
     if not 1 <= limit <= 100 or not 5 <= lease_seconds <= 900:
         raise ValueError("invalid workflow recovery lease bounds")
@@ -106,6 +108,7 @@ async def claim_recoverable_workflows(*, limit: int = 20, lease_seconds: int = 6
                        SELECT workflow_id FROM agent_workflows
                         WHERE status IN ('pending','running')
                           AND (lease_until IS NULL OR lease_until < NOW())
+                          AND (%s IS NULL OR owner_id = %s)
                         ORDER BY updated_at
                         FOR UPDATE SKIP LOCKED LIMIT %s
                    )
@@ -117,7 +120,7 @@ async def claim_recoverable_workflows(*, limit: int = 20, lease_seconds: int = 6
                    RETURNING workflow.workflow_id, workflow.owner_id,
                              workflow.scope_snapshot_id, workflow.status,
                              workflow.plan_json, workflow.state_json, workflow.version""",
-                (limit, lease_seconds),
+                (owner_id, owner_id, limit, lease_seconds),
             )
             return [dict(row) for row in await cur.fetchall()]
 
@@ -223,7 +226,8 @@ async def checkpoint_workflow_progress(
         async with conn.cursor() as cur:
             await cur.execute(
                 """UPDATE agent_workflows
-                      SET state_json=%s::jsonb, version=version+1, updated_at=NOW()
+                      SET state_json=%s::jsonb, version=version+1, updated_at=NOW(),
+                       lease_until=NOW() + INTERVAL '60 seconds'
                     WHERE workflow_id=%s AND owner_id=%s AND version=%s
                       AND status IN ('pending','running')
                     RETURNING version""",
