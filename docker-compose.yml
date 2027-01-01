@@ -141,8 +141,11 @@ services:
       REDIS_URL: redis://redis:6379/0
       ZYRON_EVIDENCE_VERIFIER_IDS: ${ZYRON_EVIDENCE_VERIFIER_IDS:-}
       ZYRON_EVIDENCE_VERIFIER_HMAC_KEY_FILE: /run/secrets/evidence_hmac_key
+      ZYRON_EVIDENCE_VERIFIER_SERVICE_TOKEN_FILE: /run/secrets/evidence_verifier_service_token
+      ZYRON_EVIDENCE_VERIFIER_URL: http://evidence-verifier:9444
     secrets:
       - evidence_hmac_key
+      - evidence_verifier_service_token
     networks:
       - default
       - verifier_internal
