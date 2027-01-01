@@ -64,7 +64,7 @@ def _complete_persistent_job(job_id: str) -> None:
 
 
 def _validate_image_provenance(image: str) -> None:
-    allowed = {item.strip() for item in _required("ZYRON_SANDBOX_ALLOWED_IMAGES").replace(",", "\\n").splitlines() if item.strip()}
+    allowed = {item.strip() for item in _required("ZYRON_SANDBOX_ALLOWED_IMAGES").split(",") if item.strip()}
     if image not in allowed:
         raise ValueError("image_digest_not_allowlisted")
     manifest_path = Path(_required("ZYRON_SANDBOX_IMAGE_SIGNATURES"))
