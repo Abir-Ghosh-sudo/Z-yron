@@ -113,9 +113,12 @@ async def finding_context(payload: FindingContextRequest, _principal: Principal 
                     for component in supplied_inventory
                 ):
                     inventory = [
-                        *supplied_inventory,
-                        {"ecosystem": "cpe", "name": payload.package, "version": payload.version},
+                        component for component in supplied_inventory
+                        if str(component.get("name", "")).casefold() != payload.package.casefold()
                     ]
+                    inventory.append({
+                        "ecosystem": "cpe", "name": payload.package, "version": payload.version,
+                    })
                 matches.append(package_is_affected(
                     ecosystem=ecosystem,
                     package_name=payload.package,
