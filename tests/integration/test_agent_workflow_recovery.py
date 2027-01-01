@@ -100,6 +100,13 @@ async def test_workflow_database_lease_recovers_after_simulated_worker_crash():
             state={"results": {}, "events": [{"event": "task.started", "task_id": "recon"}]},
             status="running",
         )
+        # Simulate a process crash after the durable initial checkpoint.
+        async with connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "UPDATE agent_workflows SET lease_until=NOW()-INTERVAL '1 second' WHERE workflow_id=%s",
+                    (workflow_id,),
+                )
         first_claim = await claim_recoverable_workflows(limit=10, lease_seconds=30, owner_id=owner)
         claimed = [item for item in first_claim if item["workflow_id"] == workflow_id]
         assert len(claimed) == 1
