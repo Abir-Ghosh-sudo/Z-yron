@@ -221,3 +221,37 @@ def test_scope_rejects_invalid_or_duplicate_service_ports() -> None:
             origin="https://example.test",
             allowed_service_ports=(70000,),
         )
+
+
+def test_project_registration_must_cover_every_enhanced_recon_permission() -> None:
+    from zyron_api.policy.scope import AuthorizedTarget, project_targets_allow_scope
+
+    requested = AuthorizedTarget(
+        origin="https://example.test",
+        allow_certificate_transparency=True,
+        allow_recursive_crawl=True,
+        allow_javascript_discovery=True,
+        allowed_service_ports=(8443,),
+        max_crawl_pages=30,
+        max_crawl_depth=3,
+    )
+    registered = [{
+        "origin": "https://example.test",
+        "allow_subdomains": False,
+        "allow_certificate_transparency": True,
+        "allow_recursive_crawl": True,
+        "allow_javascript_discovery": True,
+        "allowed_service_ports": [8443, 9443],
+        "max_crawl_pages": 40,
+        "max_crawl_depth": 3,
+    }]
+    assert project_targets_allow_scope([requested], registered)
+    assert not project_targets_allow_scope(
+        [requested], [{**registered[0], "allow_javascript_discovery": False}],
+    )
+    assert not project_targets_allow_scope(
+        [requested], [{**registered[0], "allowed_service_ports": [9443]}],
+    )
+    assert not project_targets_allow_scope(
+        [requested], [{**registered[0], "max_crawl_pages": 20}],
+    )
