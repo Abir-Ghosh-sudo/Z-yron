@@ -139,6 +139,10 @@ services:
       PYTHONPATH: /app/apps/api
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zyron}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-zyron}
       REDIS_URL: redis://redis:6379/0
+      ZYRON_EVIDENCE_VERIFIER_IDS: ${ZYRON_EVIDENCE_VERIFIER_IDS:-}
+      ZYRON_EVIDENCE_VERIFIER_HMAC_KEY_FILE: /run/secrets/evidence_hmac_key
+    secrets:
+      - evidence_hmac_key
     ports:
       - "${APP_PORT:-8000}:8000"
     depends_on:
@@ -148,6 +152,8 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      evidence-verifier:
+        condition: service_started
     restart: unless-stopped
 
   postgres:
@@ -182,3 +188,13 @@ volumes:
   postgres_data:
   redis_data:
   sandbox_job_state:
+
+secrets:
+  evidence_hmac_key:
+    file: ${ZYRON_EVIDENCE_HMAC_KEY_FILE:-./secrets/evidence-hmac-key}
+  evidence_verifier_service_token:
+    file: ${ZYRON_EVIDENCE_VERIFIER_SERVICE_TOKEN_FILE:-./secrets/evidence-verifier-service-token}
+
+networks:
+  verifier_internal:
+    internal: true
