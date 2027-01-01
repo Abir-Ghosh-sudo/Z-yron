@@ -43,6 +43,15 @@ services:
       PYTHONPATH: /app/apps/api
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zyron}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-zyron}
       REDIS_URL: redis://redis:6379/0
+      ZYRON_SANDBOX_WORKER_URL: ${ZYRON_SANDBOX_WORKER_URL:-}
+      ZYRON_SANDBOX_CA: /run/zyron-sandbox-client/ca.crt
+      ZYRON_SANDBOX_CLIENT_CERT: /run/zyron-sandbox-client/client.crt
+      ZYRON_SANDBOX_CLIENT_KEY: /run/zyron-sandbox-client/client.key
+      ZYRON_SANDBOX_SCAN_ENABLED: ${ZYRON_SANDBOX_SCAN_ENABLED:-0}
+      ZYRON_SANDBOX_SCAN_IMAGE: ${ZYRON_SANDBOX_SCAN_IMAGE:-}
+      ZYRON_SANDBOX_SCAN_COMMAND: ${ZYRON_SANDBOX_SCAN_COMMAND:-[]}
+    volumes:
+      - ${ZYRON_SANDBOX_CLIENT_TLS_DIR:-/tmp/zyron-sandbox-client-tls}:/run/zyron-sandbox-client:ro
     command: ["uv", "run", "--frozen", "python", "-m", "zyron_api.worker_main"]
     depends_on:
       migrate:
