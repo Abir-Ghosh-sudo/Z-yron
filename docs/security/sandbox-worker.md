@@ -38,3 +38,10 @@ uv run --frozen pytest -q tests/integration/test_sandbox_docker.py
 ```
 
 The standard CI suite intentionally does not mount a Docker socket or run hostile containers.
+
+
+## Image admission, replay protection and crash cleanup
+
+The worker accepts only exact digest references listed in ZYRON_SANDBOX_ALLOWED_IMAGES (one reference per line). Each digest must also have a detached Ed25519 signature in the JSON map at /run/zyron-trust/image-signatures.json; signatures cover the exact ASCII image reference and are verified against the PEM public key at /run/zyron-trust/image-signing-ed25519.pub. Keep the trust directory read-only and distribute the signing private key only through the trusted build/release system.
+
+A SQLite WAL ledger on the persistent sandbox_job_state volume records job IDs before execution and rejects duplicate active/completed submissions. A crashed in-flight job remains unavailable until its one-hour lease expires; it can then be retried. Every runtime container has the com.zyron.managed=true ownership label. Worker startup removes only containers carrying that exact label, so unrelated host containers are not selected. This cleanup assumes the dedicated worker host is exclusively assigned to this sandbox service.
