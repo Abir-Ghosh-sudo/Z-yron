@@ -23,6 +23,7 @@ from zyron_api.policy.network import validate_resolved_addresses
 from zyron_api.policy.scope import ScopeError, enforce_scope
 from zyron_api.scans import http_assessment
 from zyron_api.scans.safe_http_dast import assess_safe_http_dast
+from zyron_api.scans.recon import run_recon
 from zyron_api.scans.browser_agent import run_browser_assessment
 from zyron_api.scans.planner import build_scan_plan
 from zyron_api.scans.evidence import normalize_evidence, calculate_confidence
@@ -246,7 +247,7 @@ async def execute_scan(scan: dict[str, Any]) -> None:
     async def scanner_executor(task: AgentTask, _results: dict[str, Any], _scope_id: str) -> dict[str, Any]:
         nonlocal last_scan_at
         planned = task_lookup[task.task_id]
-        if planned.tool_id not in {"passive_http_metadata", "safe_http_dast", "browser_surface_discovery"}:
+        if planned.tool_id not in {"passive_http_metadata", "safe_http_dast", "browser_surface_discovery", "reconnaissance"}:
             raise RuntimeError("SCANNER_ADAPTER_NOT_REGISTERED")
         enforce_scope(planned.target_origin, snapshot)
         loop = asyncio.get_running_loop()
@@ -256,11 +257,48 @@ async def execute_scan(scan: dict[str, Any]) -> None:
         last_scan_at = loop.time()
 
         try:
+            if planned.tool_id == "reconnaissance":
+                recon_result = await run_recon(
+                    planned.target_origin, scope_snapshot=snapshot,
+                )
+                await record_scan_evidence(
+                    scan_id=scan_id, target_origin=planned.target_origin,
+                    check_id="ZY-RECON-001", outcome="observed",
+                    details={
+                        "scope_snapshot_id": snapshot.snapshot_id,
+                        "scanner": planned.tool_id,
+                        "dns": recon_result["dns"],
+                        "subdomains": recon_result["subdomains"],
+                        "services": recon_result["services"],
+                        "technology_fingerprint": recon_result["technology_fingerprint"],
+                        "endpoints": recon_result["endpoints"],
+                        "asset_graph": recon_result["asset_graph"],
+                        "coverage": recon_result["coverage"],
+                        "limitations": recon_result["limitations"],
+                        "non_destructive": True,
+                    },
+                )
+                return {
+                    "target_origin": planned.target_origin,
+                    "scanner": planned.tool_id,
+                    "issues": [],
+                    "dns": recon_result["dns"],
+                    "subdomains": recon_result["subdomains"],
+                    "services": recon_result["services"],
+                    "technology_fingerprint": recon_result["technology_fingerprint"],
+                    "endpoints": recon_result["endpoints"],
+                    "asset_graph": recon_result["asset_graph"],
+                    "coverage": recon_result["coverage"],
+                    "limitations": recon_result["limitations"],
+                }
             if planned.tool_id == "browser_surface_discovery":
                 browser_result = await run_browser_assessment(
                     planned.target_origin,
                     scope_snapshot=snapshot,
-                    max_pages=10,
+                    max_pages=min(10, snapshot.targets[
+                        next(i for i, item in enumerate(snapshot.targets)
+                             if item.origin == planned.target_origin)
+                    ].max_crawl_pages),
                     timeout_ms=15_000,
                 )
                 await record_scan_evidence(
