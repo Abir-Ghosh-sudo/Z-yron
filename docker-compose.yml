@@ -143,6 +143,9 @@ services:
       ZYRON_EVIDENCE_VERIFIER_HMAC_KEY_FILE: /run/secrets/evidence_hmac_key
     secrets:
       - evidence_hmac_key
+    networks:
+      - default
+      - verifier_internal
     ports:
       - "${APP_PORT:-8000}:8000"
     depends_on:
