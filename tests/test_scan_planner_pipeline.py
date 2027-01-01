@@ -193,3 +193,22 @@ def test_browser_scan_is_not_planned_without_staging_authorization():
         task.status == "unsupported" and "browser" in task.tool_id
         for task in plan.tasks
     )
+
+
+def test_recon_scope_plans_reconnaissance_and_evidence_review() -> None:
+    plan = build_scan_plan(scope(("recon",)))
+    scanner = next(
+        task for task in plan.tasks
+        if task.kind == "scanner" and task.status == "planned"
+    )
+    reviewer = next(
+        task for task in plan.tasks
+        if task.kind == "agent" and task.status == "planned"
+    )
+    assert scanner.tool_id == "reconnaissance"
+    assert reviewer.depends_on == (scanner.task_id,)
+
+
+def test_recon_is_not_planned_without_explicit_recon_mode() -> None:
+    plan = build_scan_plan(scope(("passive",)))
+    assert not any(task.tool_id == "reconnaissance" for task in plan.tasks)
