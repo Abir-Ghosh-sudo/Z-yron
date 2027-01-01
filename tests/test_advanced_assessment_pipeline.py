@@ -21,7 +21,7 @@ def observation(adapter: str, facts: dict[str, object], provenance: str) -> Obse
     )
 
 
-def test_all_eleven_advanced_adapters_are_registered():
+def test_all_sixteen_advanced_adapters_are_registered():
     assert len(ADAPTERS) == 16
     assert {TECHNIQUES[item.technique] for item in ADAPTERS.values()} == {
         1, 2, 4, 5, 11, 14, 21, 22, 34, 35, 36, 37, 38, 39, 40, 41
@@ -164,3 +164,40 @@ def test_core_injection_staging_adapters_reject_non_staging_observations(techniq
     facts = {key: False for key in adapter.required}
     with pytest.raises(ValidationInputError, match="staging"):
         adapter.evaluate(observation("collector", facts, "fixture"))
+
+
+@pytest.mark.parametrize(
+    ("technique", "facts"),
+    [
+        ("sqli", {
+            "staging_harness": True, "control_result_fingerprint": "same",
+            "test_result_fingerprint": "same", "database_error_class": "none",
+            "differential_reproduced": False, "canary_id": "sql-safe-01",
+        }),
+        ("xss", {
+            "staging_harness": True, "canary_id": "xss-safe-01",
+            "rendered_canary_id": "xss-safe-01", "html_encoded": True,
+            "executable_context_observed": False, "sink_fingerprint": "sink-safe",
+        }),
+        ("ssrf", {
+            "staging_harness": True, "callback_id": "callback-safe-01",
+            "callback_observed": False, "callback_source_verified": False,
+            "controlled_callback_destination": True, "internal_destination_accessed": False,
+        }),
+        ("ssti", {
+            "staging_harness": True, "canary_id": "ssti-safe-01",
+            "literal_control_fingerprint": "same", "rendered_output_fingerprint": "same",
+            "template_evaluation_observed": False,
+        }),
+        ("command_injection", {
+            "staging_harness": True, "canary_id": "cmd-safe-01",
+            "execution_canary_observed": False, "execution_audit_verified": False,
+            "side_effects_detected": False,
+        }),
+    ],
+)
+def test_core_injection_staging_adapters_pass_secure_control_fixtures(technique, facts):
+    result = ADAPTERS[technique].evaluate(
+        observation("secure-control-fixture", facts, "secure-fixture-run"),
+    )
+    assert result.outcome == "no_issue_observed"
