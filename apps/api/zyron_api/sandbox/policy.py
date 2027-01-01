@@ -69,6 +69,8 @@ def build_docker_argv(
 
     args = [
         "docker", "run", "--rm", "--pull=never",
+        "--label", "com.zyron.managed=true",
+        "--label", "com.zyron.job-id=" + (container_name or "unassigned"),
         "--network=none",
         "--ipc=private",
         "--cgroupns=private",
