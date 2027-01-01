@@ -231,8 +231,9 @@ class _Handler(BaseHTTPRequestHandler):
                         return
                     _ACTIVE_JOB_IDS.add(job_id)
                     claimed = True
-                self._execute(job_id, image, tuple(command), archive)
+                result_payload = self._execute(job_id, image, tuple(command), archive)
                 _complete_persistent_job(job_id)
+                self._reply(200, result_payload)
             finally:
                 if claimed:
                     with _JOB_LOCK:
@@ -243,7 +244,7 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:
             self._reply(500, {"error": "sandbox_execution_failed"})
 
-    def _execute(self, job_id: str, image: str, command: tuple[str, ...], archive: bytes) -> None:
+    def _execute(self, job_id: str, image: str, command: tuple[str, ...], archive: bytes) -> dict[str, object]:
         with tempfile.TemporaryDirectory(prefix="zyron-sandbox-") as temporary:
             root = Path(temporary)
             workspace = root / "workspace"
@@ -261,7 +262,7 @@ class _Handler(BaseHTTPRequestHandler):
                 output_path=output,
             ))
             artifacts = create_output_archive(output)
-            self._reply(200, {
+            return {
                 "job_id": job_id,
                 "exit_code": result.exit_code,
                 "stdout_b64": base64.b64encode(result.stdout).decode("ascii"),
@@ -270,7 +271,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "stderr_truncated": result.stderr_truncated,
                 "artifacts_b64": base64.b64encode(artifacts).decode("ascii"),
                 "artifacts_sha256": hashlib.sha256(artifacts).hexdigest(),
-            })
+            }
 
 
 def main() -> None:
