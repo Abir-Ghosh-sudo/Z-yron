@@ -29,6 +29,7 @@ from zyron_api.scans.planner import build_scan_plan
 from zyron_api.scans.evidence import normalize_evidence, calculate_confidence
 from zyron_api.scans.remediation import remediation_for, remediation_with_rag
 from zyron_api.persistence.scan_tasks import persist_planned_task, finish_planned_task
+from zyron_api.persistence.asset_graph import persist_asset_graph
 from zyron_api.persistence.normalized_evidence import record_normalized_evidence
 from zyron_api.persistence.findings import record_pipeline_finding
 from zyron_api.orchestration.engine import OrchestrationEngine
@@ -260,6 +261,11 @@ async def execute_scan(scan: dict[str, Any]) -> None:
             if planned.tool_id == "reconnaissance":
                 recon_result = await run_recon(
                     planned.target_origin, scope_snapshot=snapshot,
+                )
+                await persist_asset_graph(
+                    scan_id=scan_id,
+                    scope_snapshot_id=snapshot.snapshot_id,
+                    graph=recon_result["asset_graph"],
                 )
                 await record_scan_evidence(
                     scan_id=scan_id, target_origin=planned.target_origin,
