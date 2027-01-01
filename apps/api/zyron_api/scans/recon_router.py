@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from zyron_api.auth.dependencies import Principal, require_permissions
 from zyron_api.auth.rbac import Permission
 from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
+from zyron_api.persistence.asset_graph import list_asset_history
 from zyron_api.policy.scope import ScopeError, enforce_scope
 from zyron_api.scans.recon import run_recon
 
@@ -46,3 +47,32 @@ async def execute_reconnaissance(
         raise HTTPException(status_code=403, detail=str(exc)) from None
     except (OSError, ValueError, TimeoutError) as exc:
         raise HTTPException(status_code=502, detail=f"Reconnaissance probe failed: {type(exc).__name__}") from None
+
+
+
+@router.get("/scopes/{scope_snapshot_id}/assets")
+async def read_recon_asset_history(
+    scope_snapshot_id: str,
+    limit: int = 500,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_READ)),
+) -> dict[str, object]:
+    """Return historical assets only for the authenticated owner's immutable scope."""
+    if not 1 <= limit <= 1000:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 1000")
+    try:
+        snapshot = await get_scope_snapshot(scope_snapshot_id, owner_id=principal.user_id)
+        if snapshot is None or snapshot.owner_id != principal.user_id:
+            raise HTTPException(status_code=404, detail="Owned authorized scope not found")
+        assets = await list_asset_history(
+            scope_snapshot_id=scope_snapshot_id,
+            owner_id=principal.user_id,
+            limit=limit,
+        )
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Asset graph persistence is unavailable") from None
+    return {
+        "scope_snapshot_id": scope_snapshot_id,
+        "asset_count": len(assets),
+        "assets": assets,
+        "history": True,
+    }
