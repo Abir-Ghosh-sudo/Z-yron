@@ -63,6 +63,9 @@ async def test_recon_returns_dns_service_fingerprint_and_asset_graph(monkeypatch
 
     assert result["dns"]["a_aaaa"] == ["93.184.216.34"]
     assert result["dns"]["ptr"] == ["edge.example.net"]
+    assert result["dns"]["record_types_queried"] == list(recon.DNS_RECORD_TYPES) + ["PTR"]
+    assert result["coverage"]["service_ports_checked"] == [443]
+    assert result["coverage"]["response_bodies_read"] == 0
     assert result["services"][0]["port"] == 443
     assert result["services"][0]["state"] == "open"
     assert result["technology_fingerprint"]["http_server"] == "example-http"
