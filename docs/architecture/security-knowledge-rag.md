@@ -77,10 +77,12 @@ The response contains a `job_id`; poll
 `GET /api/v1/knowledge/jobs/{job_id}` until `completed` or `failed`. Include
 `project_id` as a query parameter when project-scoping the upload.
 
-Migration 015 detects pgvector at migration time. If the extension is unavailable,
-the service remains operational with a bounded lexical/full-text candidate path. HNSW
-acceleration is currently provisioned only for 768-dimensional vectors; other vector
-dimensions remain stored as JSONB and are ranked by the application when present.
+Migration 015 detects pgvector at migration time. The default Compose database uses
+`pgvector/pgvector:pg16`, so the extension and HNSW index are available for the
+768-dimensional `nomic-embed-text` vectors. If an operator uses a PostgreSQL image
+without pgvector, the service remains operational with a bounded lexical/full-text
+candidate path. Other vector dimensions remain stored as JSONB and are ranked by the
+application when present.
 Cross-encoder model reranking remains future work. Vulnerability feed synchronization is handled by the dedicated Compose `vuln-intel-worker` service; see the vulnerability intelligence guide.
 
 ## Retrieval and trust
