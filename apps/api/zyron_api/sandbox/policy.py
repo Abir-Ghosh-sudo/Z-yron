@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 import math
 import re
 from collections.abc import Sequence
@@ -67,7 +68,7 @@ def build_docker_argv(
     if container_name is not None:
         validate_container_name(container_name)
 
-    worker_id = __import__("os").getenv("ZYRON_SANDBOX_WORKER_ID", "default")
+    worker_id = os.getenv("ZYRON_SANDBOX_WORKER_ID", "default")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", worker_id):
         raise SandboxPolicyError("worker identity label is invalid")
     args = [
