@@ -21,6 +21,7 @@ from zyron_api.persistence.audit import record_audit_event
 from zyron_api.persistence.workflows import (
     append_agent_message, checkpoint_workflow_progress, create_workflow_checkpoint,
     list_agent_messages, load_workflow_checkpoint, save_workflow_checkpoint,
+    renew_workflow_lease,
 )
 from zyron_api.persistence.agent_tasks import (
     cancel_agent_task, create_agent_task, get_agent_task,
@@ -398,9 +399,21 @@ async def execute_workflow(
         )
 
         agent_task_id = UUID(str(queued["task_id"]))
-        deadline = asyncio.get_running_loop().time() + task.timeout_seconds
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + task.timeout_seconds
+        next_lease_renewal = loop.time()
         try:
-            while asyncio.get_running_loop().time() < deadline:
+            while loop.time() < deadline:
+                if loop.time() >= next_lease_renewal:
+                    lease_ok = await renew_workflow_lease(
+                        workflow_id=UUID(workflow_id),
+                        owner_id=principal.user_id,
+                        lease_seconds=60,
+                    )
+                    if not lease_ok:
+                        await cancel_agent_task(task_id=agent_task_id, owner_id=principal.user_id)
+                        raise AgentTaskFailure("WORKFLOW_LEASE_LOST")
+                    next_lease_renewal = loop.time() + 20
                 current = await get_agent_task(
                     task_id=agent_task_id, owner_id=principal.user_id,
                 )
