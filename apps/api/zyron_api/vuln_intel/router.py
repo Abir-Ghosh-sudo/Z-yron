@@ -1,6 +1,6 @@
 """Authenticated vulnerability intelligence and finding-context API."""
 from __future__ import annotations
-from typing import Any
+from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from zyron_api.auth.dependencies import Principal, require_permissions
@@ -19,6 +19,13 @@ class PackageQuery(BaseModel):
     ecosystem: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=300)
     version: str = Field(min_length=1, max_length=128)
+class CPEInventoryComponent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ecosystem: Literal["cpe"] = "cpe"
+    name: str = Field(min_length=3, max_length=300)
+    version: str = Field(min_length=1, max_length=128)
+
+
 class FindingContextRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=3, max_length=500)
@@ -26,6 +33,7 @@ class FindingContextRequest(BaseModel):
     cwes: list[str] = Field(default_factory=list, max_length=20)
     package: str | None = Field(default=None, max_length=300)
     version: str | None = Field(default=None, max_length=128)
+    inventory: list[CPEInventoryComponent] = Field(default_factory=list, max_length=100)
 @router.get("/advisories")
 async def advisories(query: str | None = None, cwe: str | None = None, limit: int = 50, _principal: Principal = Depends(require_permissions(Permission.KNOWLEDGE_READ))) -> dict[str, Any]:
     if limit < 1 or limit > 100:
@@ -93,8 +101,29 @@ async def finding_context(payload: FindingContextRequest, _principal: Principal 
     query = " ".join([payload.title, payload.description, *payload.cwes])
     records = await retrieve_finding_knowledge(query=query, cwes=payload.cwes, package=payload.package, version=payload.version, limit=20)
     if payload.package and payload.version:
+        supplied_inventory = [item.model_dump() for item in payload.inventory]
         for record in records:
-            record["version_match"] = any(package_is_affected(ecosystem=str(item.get("ecosystem","")), package_name=payload.package or "", installed_version=payload.version or "", affected_packages=[item]) for item in record.get("affected", []))
+            matches = []
+            for affected in record.get("affected", []):
+                ecosystem = str(affected.get("ecosystem", ""))
+                inventory = supplied_inventory
+                if ecosystem.casefold() == "cpe" and not any(
+                    str(component.get("name", "")).casefold() == payload.package.casefold()
+                    and str(component.get("version", "")) == payload.version
+                    for component in supplied_inventory
+                ):
+                    inventory = [
+                        *supplied_inventory,
+                        {"ecosystem": "cpe", "name": payload.package, "version": payload.version},
+                    ]
+                matches.append(package_is_affected(
+                    ecosystem=ecosystem,
+                    package_name=payload.package,
+                    installed_version=payload.version,
+                    affected_packages=[affected],
+                    inventory=inventory,
+                ))
+            record["version_match"] = any(matches)
     curated = get_curated_remediation(payload.cwes)
     weakness_definitions = []
     for cwe_id in payload.cwes[:20]:
