@@ -117,7 +117,7 @@ async def complete_agent_task(
 ) -> dict[str, Any] | None:
     query = f"""
         UPDATE agent_tasks AS t
-        SET status = CASE WHEN %s IS NULL THEN 'succeeded' ELSE 'failed' END,
+        SET status = CASE WHEN %s::text IS NULL THEN 'succeeded' ELSE 'failed' END,
             output_json = %s::jsonb, error_code = %s,
             provider_session_id = COALESCE(%s, provider_session_id),
             execution_metadata = %s::jsonb,
