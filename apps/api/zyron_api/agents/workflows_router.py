@@ -27,6 +27,9 @@ from zyron_api.persistence.agent_tasks import (
 )
 from zyron_api.persistence.postgres import DatabaseNotConfigured, get_scope_snapshot
 from zyron_api.persistence.agents import list_agent_connections
+from zyron_api.security_testing.staging_validation import (
+    StagingValidationError, validate_staging_control,
+)
 
 router = APIRouter(prefix="/api/v1/agent-hub", tags=["multi-agent-workflows"])
 
@@ -75,10 +78,56 @@ class AgentDiscoveryRequest(BaseModel):
     ], min_length=3, max_length=15)
 
 
+class StagingProofRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope_snapshot_id: str = Field(min_length=8, max_length=100)
+    origin: str = Field(min_length=8, max_length=2048)
+    check_id: str = Field(min_length=1, max_length=64)
+
+
 class AgentTaskFailure(RuntimeError):
     def __init__(self, error_code: str) -> None:
         self.error_code = error_code
         super().__init__(error_code)
+
+
+@router.post("/staging/validate-control")
+async def validate_authorized_staging_control(
+    payload: StagingProofRequest,
+    principal: Principal = Depends(require_permissions(Permission.SCAN_CREATE)),
+) -> dict[str, object]:
+    """Run a fixed, non-destructive proof request on one explicitly authorized staging origin."""
+    try:
+        snapshot = await get_scope_snapshot(
+            payload.scope_snapshot_id, owner_id=principal.user_id,
+        )
+    except DatabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Scope persistence is unavailable") from None
+    if snapshot is None or snapshot.authorization.valid_until <= datetime.now(UTC):
+        raise HTTPException(status_code=403, detail="A live authorized scope snapshot is required")
+    target = next((item for item in snapshot.targets if item.origin == payload.origin), None)
+    if target is None:
+        raise HTTPException(status_code=403, detail="Staging origin is not in the immutable authorized scope")
+    if payload.check_id not in snapshot.allowed_test_categories:
+        raise HTTPException(status_code=403, detail="Staging check is not in the authorized test categories")
+    try:
+        result = await validate_staging_control(
+            origin=payload.origin,
+            check_id=payload.check_id,
+            authorization_id=snapshot.authorization.authorization_ref,
+        )
+    except StagingValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    await record_audit_event(
+        actor_id=principal.user_id,
+        action="staging.validation",
+        resource_type="scope_snapshot",
+        resource_id=payload.scope_snapshot_id,
+        outcome="completed",
+        details={"origin": payload.origin, "check_id": payload.check_id,
+                 "authorization_ref": snapshot.authorization.authorization_ref},
+    )
+    return result
 
 
 @router.post("/workflows/discover-assessment-agents")
