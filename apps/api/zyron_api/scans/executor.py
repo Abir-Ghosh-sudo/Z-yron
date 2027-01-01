@@ -262,6 +262,32 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                 recon_result = await run_recon(
                     planned.target_origin, scope_snapshot=snapshot,
                 )
+                target_permissions = next(
+                    target for target in snapshot.targets
+                    if target.origin == planned.target_origin
+                )
+                crawl_result = None
+                if target_permissions.allow_recursive_crawl:
+                    crawl_result = await run_browser_assessment(
+                        planned.target_origin,
+                        scope_snapshot=snapshot,
+                        max_pages=min(100, target_permissions.max_crawl_pages),
+                        max_depth=target_permissions.max_crawl_depth,
+                        timeout_ms=15_000,
+                    )
+                    recon_result["crawl"] = {
+                        "visited_pages": crawl_result["visited_pages"],
+                        "discovered_endpoints": crawl_result["discovered_endpoints"],
+                        "api_endpoints": crawl_result["api_endpoints"],
+                        "javascript_resources": (
+                            crawl_result["javascript_resources"]
+                            if target_permissions.allow_javascript_discovery else []
+                        ),
+                        "javascript_endpoints": (
+                            crawl_result["javascript_endpoints"]
+                            if target_permissions.allow_javascript_discovery else []
+                        ),
+                    }
                 await persist_asset_graph(
                     scan_id=scan_id,
                     scope_snapshot_id=snapshot.snapshot_id,
