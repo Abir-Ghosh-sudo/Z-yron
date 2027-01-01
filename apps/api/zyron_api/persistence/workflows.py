@@ -28,10 +28,11 @@ async def create_workflow_checkpoint(
         async with conn.cursor() as cur:
             await cur.execute(
                 """INSERT INTO agent_workflows
-                (workflow_id, owner_id, scope_snapshot_id, status, plan_json, state_json)
-                VALUES (%s,%s,%s,%s,%s::jsonb,%s::jsonb)""",
+                (workflow_id, owner_id, scope_snapshot_id, status, plan_json, state_json, lease_until)
+                VALUES (%s,%s,%s,%s,%s::jsonb,%s::jsonb,
+                        CASE WHEN %s = 'running' THEN NOW() + INTERVAL '60 seconds' ELSE NULL END)""",
                 (workflow_id, owner_id, scope_snapshot_id,
-                 status, _json_object(plan), _json_object(state)),
+                 status, _json_object(plan), _json_object(state), status),
             )
             await cur.execute(
                 """INSERT INTO agent_workflow_events
