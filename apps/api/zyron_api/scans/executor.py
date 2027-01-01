@@ -288,10 +288,40 @@ async def execute_scan(scan: dict[str, Any]) -> None:
                             if target_permissions.allow_javascript_discovery else []
                         ),
                     }
+                graph = recon_result["asset_graph"]
+                for endpoint in recon_result["endpoints"]:
+                    endpoint_value = str(endpoint)
+                    endpoint_id = f"endpoint:{endpoint_value}"
+                    graph["assets"].append({
+                        "id": endpoint_id, "type": "endpoint", "value": endpoint_value,
+                    })
+                    graph["relationships"].append({
+                        "source": f"host:{urlsplit(planned.target_origin).hostname}",
+                        "relation": "exposes_endpoint", "target": endpoint_id,
+                    })
+                if crawl_result and target_permissions.allow_javascript_discovery:
+                    for script_url in crawl_result["javascript_resources"]:
+                        script_id = f"technology:{script_url}"
+                        graph["assets"].append({
+                            "id": script_id, "type": "technology", "value": script_url,
+                        })
+                        graph["relationships"].append({
+                            "source": f"host:{urlsplit(planned.target_origin).hostname}",
+                            "relation": "loads_script", "target": script_id,
+                        })
+                    for endpoint_url in crawl_result["javascript_endpoints"]:
+                        endpoint_id = f"endpoint:{endpoint_url}"
+                        graph["assets"].append({
+                            "id": endpoint_id, "type": "endpoint", "value": endpoint_url,
+                        })
+                        graph["relationships"].append({
+                            "source": f"host:{urlsplit(planned.target_origin).hostname}",
+                            "relation": "references_endpoint", "target": endpoint_id,
+                        })
                 await persist_asset_graph(
                     scan_id=scan_id,
                     scope_snapshot_id=snapshot.snapshot_id,
-                    graph=recon_result["asset_graph"],
+                    graph=graph,
                 )
                 await record_scan_evidence(
                     scan_id=scan_id, target_origin=planned.target_origin,
