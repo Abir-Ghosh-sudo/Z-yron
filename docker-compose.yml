@@ -71,6 +71,7 @@ services:
     environment:
       PYTHONPATH: /app/apps/api
       ZYRON_SANDBOX_BIND: 0.0.0.0
+      ZYRON_SANDBOX_WORKER_ID: ${ZYRON_SANDBOX_WORKER_ID:-sandbox-primary}
       ZYRON_SANDBOX_PORT: 9443
       ZYRON_SANDBOX_SERVER_CERT: /run/zyron-tls/server.crt
       ZYRON_SANDBOX_SERVER_KEY: /run/zyron-tls/server.key
