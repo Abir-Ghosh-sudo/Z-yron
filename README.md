@@ -40,11 +40,13 @@ Requirements: Python 3.11+, [uv](https://docs.astral.sh/uv/), Docker Compose, No
 
 ```bash
 cp .env.example .env
+# Generate local verifier secrets (never commit the generated ./secrets files).
+python scripts/provision_evidence_verifier_secrets.py
 # Set ZYRON_SECRET_KEY to at least 32 random bytes and POSTGRES_PASSWORD to a URL-safe random value.
 docker compose up --build
 ```
 
-Compose starts PostgreSQL and Redis, runs the checksum-verified SQL migrations, starts the API, and starts both the RAG ingestion worker and scan/outbox worker by default. Uploaded knowledge documents are parsed and indexed asynchronously; the API returns a job ID that can be polled at `/api/v1/knowledge/jobs/{job_id}`. The current scan worker path supports the operational passive HTTP metadata adapter; it must not be interpreted as full DAST. The isolated sandbox worker is deliberately opt-in and requires its dedicated mTLS certificates; enable it with `docker compose --profile sandbox up --build` only after configuring `ZYRON_SANDBOX_TLS_DIR`. Use a URL-safe database password (for example, a randomly generated hexadecimal value) so the Compose-generated connection URI is parsed correctly.
+Compose starts PostgreSQL and Redis, runs the checksum-verified SQL migrations, starts the API, the RAG ingestion worker, the scan/outbox worker, and a dedicated vulnerability-intelligence/CWE synchronization worker by default. Semantic embeddings are optional; enable the `local-ai` profile and pull `nomic-embed-text` separately as described in the RAG guide. Uploaded knowledge documents are parsed and indexed asynchronously; the API returns a job ID that can be polled at `/api/v1/knowledge/jobs/{job_id}`. The current scan worker path supports the operational passive HTTP metadata adapter; it must not be interpreted as full DAST. The isolated sandbox worker is deliberately opt-in and requires its dedicated mTLS certificates; enable it with `docker compose --profile sandbox up --build` only after configuring `ZYRON_SANDBOX_TLS_DIR`. Use a URL-safe database password (for example, a randomly generated hexadecimal value) so the Compose-generated connection URI is parsed correctly.
 
 The API liveness endpoint is `http://localhost:8000/health`; dependency readiness is reported by `http://localhost:8000/ready`. The web application is under `apps/web`.
 
